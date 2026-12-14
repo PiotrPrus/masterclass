@@ -1,7 +1,8 @@
 # Masterclass – Course Content Schema
 
 The app is a course player. Each course lives in its own folder `courses/<courseId>/` at the repository root:
-`course.json` (title, colours, level names – see existing courses) plus one JSON file per module: `m01.json` … `m12.json`.
+`course.json` (title, colours, level names – see existing courses) plus one JSON file per module: `m01.json`, `m02.json`, … (any number up to `m30.json`).
+Course sizes used so far: overview 3 modules × 3 lessons, medium 6 × 5, deep dive 12 × 6 (all three existing courses).
 `tools/pack_course.py` packs a folder into a `<courseId>.mcourse` file that the app imports ("Add course…").
 Files must be valid UTF-8 JSON (no comments, no trailing commas). Ids (module, lesson, question) must be unique within a course.
 
@@ -24,12 +25,12 @@ Each lesson = ~30 minutes of focused learning. Explain with analogies, diagrams,
   "description": "2-3 sentences what the learner will be able to do after this module.",
   "icon": "🧭",
   "color": "#7C5CFF",
-  "lessons": [ <Lesson>, ... ],          // 6 lessons
+  "lessons": [ <Lesson>, ... ],          // 3-6 lessons, same number in every module
   "checkpoint": {
     "title": "Checkpoint: The AI Landscape",
     "description": "One sentence.",
     "passPercent": 70,
-    "questions": [ <Question>, ... ]      // 15 questions, mix of easy/medium/hard, covering ALL lessons
+    "questions": [ <Question>, ... ]      // 15 questions (12 in an overview course), mix of easy/medium/hard, covering ALL lessons
   }
 }
 ```

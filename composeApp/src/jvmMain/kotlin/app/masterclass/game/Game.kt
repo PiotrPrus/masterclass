@@ -23,9 +23,21 @@ object Levels {
         Level(12, "AI Hero", 18500, "🦸"),
     )
 
-    /** The default thresholds with a course's own titles (falls back to the default titles). */
-    fun named(names: List<app.masterclass.model.LevelName>): List<Level> =
-        all.mapIndexed { i, l -> names.getOrNull(i)?.let { l.copy(title = it.title, emoji = it.emoji) } ?: l }
+    /** Lesson count the default thresholds are tuned for (12 modules x 6 lessons). */
+    private const val REFERENCE_LESSONS = 72
+
+    /**
+     * The default thresholds with a course's own titles (falls back to the default titles).
+     * Thresholds scale with course size, so a short course can still reach the top level.
+     */
+    fun named(names: List<app.masterclass.model.LevelName>, lessonCount: Int = REFERENCE_LESSONS): List<Level> {
+        val scale = if (lessonCount <= 0) 1.0 else minOf(1.0, lessonCount.toDouble() / REFERENCE_LESSONS)
+        return all.mapIndexed { i, l ->
+            val min = if (i == 0) 0 else maxOf(i * 50, (l.minXp * scale / 50).toInt() * 50)
+            val base = l.copy(minXp = min)
+            names.getOrNull(i)?.let { base.copy(title = it.title, emoji = it.emoji) } ?: base
+        }
+    }
 
     fun forXp(xp: Int, table: List<Level> = all): Level = table.last { xp >= it.minXp }
     fun next(level: Level, table: List<Level> = all): Level? = table.getOrNull(level.number)

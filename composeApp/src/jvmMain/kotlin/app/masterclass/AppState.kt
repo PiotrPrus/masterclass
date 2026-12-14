@@ -57,7 +57,7 @@ class AppState(val course: Course, val store: ProgressStore = ProgressStore(cour
     val info get() = course.info
     var progress by mutableStateOf(store.load())
         private set
-    val levels: List<Level> = Levels.named(course.info.levels)
+    val levels: List<Level> = Levels.named(course.info.levels, course.lessons.size)
     var screen by mutableStateOf<Screen>(Screen.Home)
     private val backStack = ArrayDeque<Screen>()
     var celebration by mutableStateOf<Celebration?>(null)

@@ -1,6 +1,6 @@
 # Mobile BLE – Zero to Hero: Curriculum
 
-Second course in the Masterclass app. Folder: `composeApp/src/main/resources/courses/ble/`, files `m01.json` … `m12.json`,
+Second course in the Masterclass app. Folder: `courses/ble/`, files `m01.json` … `m12.json`,
 module ids `b01` … `b12`, lesson ids `b01-l1` …, question ids `b01-l1-q1`, checkpoint `b01-cp-q1`.
 Format: see `CONTENT_SCHEMA.md` (same schema as the AI course, plus the `code` block).
 
