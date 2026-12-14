@@ -1,0 +1,2841 @@
+{
+ "id": "f10",
+ "number": 10,
+ "title": "Bezpieczeństwo i governance",
+ "subtitle": "Kto co widzi, czemu ufać i jak tego pilnować w całej organizacji",
+ "description": "Po tym module zaprojektujesz warstwowe bezpieczeństwo w Fabric: od tenant settings i ról w workspace, przez RLS w modelu, T-SQL i OneLake security, po etykiety poufności i DLP z Microsoft Purview. Uporządkujesz tenant domenami, endorsement i OneLake catalog, będziesz wiedzieć, gdzie szukać audytu i raportów admina, i złożysz własny playbook governance.",
+ "icon": "🛡️",
+ "color": "#64748B",
+ "lessons": [
+  {
+   "id": "f10-l1",
+   "title": "Warstwy bezpieczeństwa: tenant settings, role w workspace, uprawnienia do elementów, udostępnianie",
+   "subtitle": "Jeden link \"dla wszystkich w organizacji\" i pół firmy widzi pensje. Poznaj warstwy, które decydują, kto co może w Fabric.",
+   "minutes": 30,
+   "objectives": [
+    "Opiszesz warstwy bezpieczeństwa Fabric: Entra ID, tenant settings, workspace, element, dane",
+    "Rozróżnisz cztery role w workspace i wskażesz, co każda może zrobić z danymi w OneLake",
+    "Wyjaśnisz uprawnienia do elementów (Read, ReadData, ReadAll, Build, Write, Reshare) i sposoby udostępniania",
+    "Zastosujesz zasadę najmniejszych uprawnień i nadawanie ról grupom zamiast osobom"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Analityczka udostępnia raport płacowy przyciskiem \"Share\" i wybiera link \"People in your organization\", bo \"tak szybciej\". Raport ma RLS, więc spokojnie? Niestety model nie miał roli dla działu HR i link pozwolił każdemu, kto go dostał, zobaczyć dane. Po tygodniu link krąży w trzech czatach.\n\nW Power BI znasz role w workspace, udostępnianie i RLS. Fabric dokłada do tego dane w OneLake, które można czytać przez Spark, SQL i Direct Lake. Warstw jest więcej, więc łatwiej o dziurę, ale też łatwiej zbudować porządny model, jeśli wiesz, jak warstwy na siebie zachodzą."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Biurowiec",
+     "text": "Myśl o Fabric jak o **biurowcu**. **Microsoft Entra ID** to recepcja: sprawdza, kim jesteś (logowanie, MFA, Conditional Access). **Tenant settings** to regulamin budynku: co w ogóle wolno robić (np. czy wolno wynosić dokumenty na zewnątrz). **Rola w workspace** to karta dostępu na piętro. **Uprawnienie do elementu** to klucz do konkretnego pokoju. **Bezpieczeństwo na poziomie danych** (RLS, OneLake security) to sejf w pokoju, który otwiera tylko część szuflad. Jeśli zostawisz otwarte drzwi na piętro, zamki w pokojach niewiele dadzą."
+    },
+    {
+     "type": "heading",
+     "text": "Warstwy od zewnątrz do środka"
+    },
+    {
+     "type": "diagram",
+     "kind": "nested",
+     "title": "Warstwy bezpieczeństwa Fabric",
+     "caption": "Każda warstwa wewnętrzna działa tylko wtedy, gdy zewnętrzna wpuściła użytkownika. Sieć (private links, ochrona ruchu wychodzącego) to dodatkowa warstwa obok tych.",
+     "items": [
+      {
+       "label": "Microsoft Entra ID",
+       "sub": "logowanie, MFA, Conditional Access"
+      },
+      {
+       "label": "Tenant settings",
+       "sub": "co wolno w całej organizacji"
+      },
+      {
+       "label": "Workspace roles",
+       "sub": "Admin, Member, Contributor, Viewer"
+      },
+      {
+       "label": "Item permissions",
+       "sub": "Read, ReadData, ReadAll, Build, Write"
+      },
+      {
+       "label": "Data-level security",
+       "sub": "RLS, OLS, CLS, OneLake security"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "**Uwierzytelnianie** zawsze odbywa się przez Microsoft Entra ID, więc działają twoje firmowe polityki: MFA, Conditional Access, blokady urządzeń. **Tenant settings** w portalu administracyjnym decydują, czy funkcje są włączone i dla kogo (np. tworzenie elementów Fabric, eksport do Excel, \"Publish to web\", udostępnianie gościom). Wiele ustawień można zawęzić do grup zabezpieczeń, a część delegować do administratorów capacity, domen i workspace'ów (lekcja 5)."
+    },
+    {
+     "type": "heading",
+     "text": "Role w workspace: control plane i dostęp do danych"
+    },
+    {
+     "type": "text",
+     "text": "Role w workspace są dokładnie te same co w Power BI, ale w Fabric mają większe konsekwencje, bo dotyczą też Lakehouse'ów, Warehouse'ów i notebooków. Dokumentacja rozróżnia dwie płaszczyzny: **control plane** (co możesz zrobić z elementem: tworzyć, konfigurować, udostępniać, usuwać) i **data plane** (jakie dane możesz zobaczyć lub zmienić). Admin, Member i Contributor mają dostęp do odczytu i zapisu **wszystkich danych** w workspace. Viewer domyślnie nie czyta danych w OneLake bezpośrednio, chyba że dostanie rolę OneLake security."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Rola",
+      "Dodaje adminów",
+      "Dodaje członków",
+      "Edytuje OneLake security",
+      "Tworzy elementy, pisze dane",
+      "Czyta dane w OneLake"
+     ],
+     "rows": [
+      [
+       "Admin",
+       "tak",
+       "tak",
+       "tak",
+       "tak",
+       "tak"
+      ],
+      [
+       "Member",
+       "nie",
+       "tak",
+       "tak",
+       "tak",
+       "tak"
+      ],
+      [
+       "Contributor",
+       "nie",
+       "nie",
+       "nie",
+       "tak",
+       "tak"
+      ],
+      [
+       "Viewer",
+       "nie",
+       "nie",
+       "nie",
+       "nie",
+       "nie (chyba że przez rolę OneLake security)"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Contributor to nie jest rola dla odbiorców",
+     "text": "Częsty błąd przeniesiony z Power BI: \"dajmy analitykom Contributor, żeby mogli budować raporty\". W Fabric Contributor może czytać i zapisywać wszystkie dane w Lakehouse'ach i Warehouse'ach tego workspace, uruchamiać notebooki i ładować tabele. **RLS w modelu semantycznym nie dotyczy** osób z prawem edycji modelu. Odbiorcom dawaj aplikację lub rolę Viewer, a twórcom raportów osobny workspace BI (moduł 9, lekcja 5)."
+    },
+    {
+     "type": "heading",
+     "text": "Uprawnienia do elementów i udostępnianie"
+    },
+    {
+     "type": "text",
+     "text": "Zamiast wpuszczać kogoś do całego workspace, możesz **udostępnić pojedynczy element** (\"Share\" lub \"Manage permissions\"). Użytkownik widzi wtedy tylko ten element, nie inne elementy workspace. Zestaw uprawnień zależy od typu elementu. Dla modeli semantycznych znasz **Build** (tworzenie własnych raportów na modelu) i **Reshare**. Dla Lakehouse i Warehouse dochodzą uprawnienia do danych przez różne silniki."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Uprawnienie",
+      "Widzi metadane elementu",
+      "Dane przez SQL",
+      "Dane w OneLake (Spark, API)"
+     ],
+     "rows": [
+      [
+       "Read",
+       "tak",
+       "nie",
+       "nie"
+      ],
+      [
+       "ReadData",
+       "nie",
+       "tak (zależnie od trybu SQL endpoint)",
+       "nie"
+      ],
+      [
+       "ReadAll",
+       "nie",
+       "nie",
+       "tak, przez rolę DefaultReader"
+      ],
+      [
+       "Write",
+       "tak",
+       "tak",
+       "tak"
+      ],
+      [
+       "Build (model)",
+       "tak",
+       "nd.",
+       "nd., pozwala budować raporty na modelu"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Udostępnianie linkiem ma trzy typowe zakresy: \"People in your organization\" (każdy, kto dostanie link), \"People with existing access\" i \"Specific people\". Administrator może w tenant settings wyłączyć linki dla całej organizacji. Dla odbiorców biznesowych nadal najczystszym kanałem jest **aplikacja** (org app) z grupami odbiorców (audiences), a nie dziesiątki pojedynczych udostępnień."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f10-l1-c1",
+      "type": "single",
+      "question": "Data scientist ma tylko rolę Viewer w workspace z Lakehouse i nie może czytać plików z notebooka Spark w innym workspace. Co jest właściwym, minimalnym rozwiązaniem?",
+      "options": [
+       "Wyłączyć tenant setting dotyczący OneLake",
+       "Dać mu rolę Contributor w workspace",
+       "Nadać mu ReadAll na Lakehouse (dostęp przez DefaultReader) albo rolę OneLake security na potrzebne tabele",
+       "Dać mu rolę Admin, żeby sam to ustawił"
+      ],
+      "answer": [
+       2
+      ],
+      "explanation": "Viewer domyślnie nie czyta danych w OneLake. Minimalny dostęp to ReadAll (przez rolę DefaultReader) albo dedykowana rola OneLake security z wybranymi tabelami. Contributor i Admin dają dużo więcej (zapis, zarządzanie), a wyłączanie ustawień niczego nie nadaje."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Dobre praktyki, które oszczędzają kłopotów"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Grupy, nie osoby**: role w workspace i uprawnienia nadawaj grupom zabezpieczeń Entra ID. Odejście pracownika załatwia wtedy HR, nie ty.",
+      "**Najmniejsze uprawnienia**: Viewer + aplikacja dla odbiorców, Contributor dla twórców, Member i Admin dla wąskiej grupy właścicieli.",
+      "**Rozdzielaj workspace'y** według tego, kto ma mieć jaki dostęp (dane vs BI, domeny).",
+      "**Pilnuj tenant settings**: \"Publish to web\", eksport, udostępnianie gościom i linki \"dla organizacji\" włączaj świadomie i dla grup.",
+      "**Usługi bez kont osobistych**: automatyzacja na service principal, dostęp do źródeł przez workspace identity (moduł 9, lekcja 4)."
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj warstwę do pytania, na które odpowiada",
+     "pairs": [
+      {
+       "left": "Microsoft Entra ID",
+       "right": "Kim jesteś i czy logujesz się bezpiecznie?"
+      },
+      {
+       "left": "Tenant settings",
+       "right": "Czy ta funkcja jest w ogóle dozwolona w firmie?"
+      },
+      {
+       "left": "Workspace role",
+       "right": "Co możesz robić z całym workspace?"
+      },
+      {
+       "left": "Item permission",
+       "right": "Do którego elementu masz dostęp i jakim silnikiem?"
+      },
+      {
+       "left": "RLS / OneLake security",
+       "right": "Które wiersze i kolumny zobaczysz?"
+      }
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: uprawnienia",
+     "cards": [
+      {
+       "front": "Control plane",
+       "back": "Uprawnienia do zarządzania elementami: tworzenie, konfiguracja, udostępnianie, usuwanie."
+      },
+      {
+       "front": "Data plane",
+       "back": "Uprawnienia do samych danych: odczyt i zapis tabel, plików, wierszy, kolumn."
+      },
+      {
+       "front": "ReadAll",
+       "back": "Dostęp do danych Lakehouse w OneLake (Spark, API) przez rolę DefaultReader."
+      },
+      {
+       "front": "ReadData",
+       "back": "Dostęp do danych przez SQL analytics endpoint."
+      },
+      {
+       "front": "Build",
+       "back": "Prawo do tworzenia własnych raportów na modelu semantycznym."
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twoja firma chce, żeby 300 handlowców oglądało raporty sprzedażowe, 5 analityków budowało nowe raporty na tym samym modelu, a 3 inżynierów danych utrzymywało Lakehouse. Jak rozdzielisz uprawnienia?",
+     "answer": "Inżynierowie: rola Contributor (lub Member dla lidera) w workspace z danymi. Analitycy: Contributor w osobnym workspace BI oraz uprawnienie Build na modelu (lub dostęp do danych gold przez ReadData / OneLake security, jeśli budują własne modele). Handlowcy: aplikacja z grupą odbiorców, bez roli w workspace; RLS w modelu ogranicza ich do swoich regionów. Wszystko nadane grupom Entra ID, nie osobom."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Daj mu Viewera i appkę**\" to standard dla odbiorców. \"**Contributor widzi wszystko w lakehousie**\" to ostrzeżenie przed nadawaniem tej roli za szeroko. \"**Sprawdź, kto ma Build**\" pada przy audycie modeli. \"**Wyłącz linki dla całej organizacji**\" to prośba do admina tenanta. \"**Nadawaj na grupy, nie na ludzi**\" to zasada każdego audytu. A \"**to jest control plane, nie data plane**\" usłyszysz, gdy ktoś myli prawo do zarządzania elementem z prawem do danych."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Bezpieczeństwo w Fabric ma warstwy: Entra ID, tenant settings, role w workspace, uprawnienia do elementów i bezpieczeństwo danych.",
+      "Admin, Member i Contributor mają dostęp do wszystkich danych w workspace; Viewer domyślnie nie czyta danych w OneLake.",
+      "Uprawnienia do elementów (Read, ReadData, ReadAll, Build, Write, Reshare) pozwalają dać dostęp do jednego elementu i jednego silnika.",
+      "RLS w modelu nie chroni przed osobami z prawem edycji: Contributor nie jest rolą dla odbiorców.",
+      "Nadawaj uprawnienia grupom, stosuj najmniejsze uprawnienia i używaj aplikacji dla odbiorców."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Microsoft Entra ID",
+     "definition": "Usługa tożsamości Microsoft (dawniej Azure AD), przez którą uwierzytelniasz się do Fabric; obsługuje MFA i Conditional Access."
+    },
+    {
+     "term": "Tenant settings",
+     "definition": "Ustawienia administratora Fabric włączające lub wyłączające funkcje dla całej organizacji lub wybranych grup."
+    },
+    {
+     "term": "Workspace roles",
+     "definition": "Cztery role (Admin, Member, Contributor, Viewer) obejmujące wszystkie elementy workspace."
+    },
+    {
+     "term": "Item permissions",
+     "definition": "Uprawnienia do pojedynczego elementu, nadawane przez udostępnienie lub stronę Manage permissions."
+    },
+    {
+     "term": "Control plane",
+     "definition": "Płaszczyzna zarządzania elementami: tworzenie, konfiguracja, udostępnianie, usuwanie."
+    },
+    {
+     "term": "Data plane",
+     "definition": "Płaszczyzna dostępu do samych danych: tabel, plików, wierszy i kolumn."
+    },
+    {
+     "term": "ReadAll",
+     "definition": "Uprawnienie do odczytu danych Lakehouse bezpośrednio z OneLake (Spark, API), realizowane przez rolę DefaultReader."
+    },
+    {
+     "term": "Build permission",
+     "definition": "Uprawnienie do tworzenia nowych raportów i zapytań na istniejącym modelu semantycznym."
+    },
+    {
+     "term": "Least privilege",
+     "definition": "Zasada najmniejszych uprawnień: każdy dostaje tylko to, czego potrzebuje do pracy."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Microsoft Fabric security overview",
+     "url": "https://learn.microsoft.com/en-us/fabric/security/security-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Przegląd wszystkich warstw bezpieczeństwa: tożsamość, sieć, dostęp, dane."
+    },
+    {
+     "title": "Roles in workspaces in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/roles-workspaces",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Pełna tabela uprawnień ról w workspace."
+    },
+    {
+     "title": "Permission model",
+     "url": "https://learn.microsoft.com/en-us/fabric/security/permission-model",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Jak łączą się role w workspace, uprawnienia do elementów i uprawnienia silników."
+    },
+    {
+     "title": "Data security in OneLake",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/security/get-started-security",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Control plane kontra data plane, tabela ról i uprawnień do elementów."
+    },
+    {
+     "title": "Power BI implementation planning: Security",
+     "url": "https://learn.microsoft.com/en-us/power-bi/guidance/powerbi-implementation-planning-security-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Planowanie bezpieczeństwa dla twórców i odbiorców treści."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f10-l1-q1",
+     "type": "single",
+     "question": "Analityk ma rolę Contributor w workspace. Model semantyczny w tym workspace ma RLS ograniczający regiony. Co zobaczy analityk w raporcie?",
+     "options": [
+      "Nic, Contributor nie może oglądać raportów",
+      "Wszystkie dane, bo RLS w modelu nie dotyczy osób z prawem edycji modelu",
+      "Tylko swój region, jak każdy",
+      "Błąd, bo RLS i Contributor się wykluczają"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "RLS w modelu semantycznym działa dla odbiorców bez prawa edycji (Viewer, Read). Contributor, Member i Admin mogą edytować model, więc RLS ich nie ogranicza. Dlatego odbiorcom nie daje się ról edycyjnych."
+    },
+    {
+     "id": "f10-l1-q2",
+     "type": "multi",
+     "question": "Które role w workspace mają domyślnie dostęp do odczytu danych w OneLake? (wybierz wszystkie)",
+     "options": [
+      "Admin",
+      "Contributor",
+      "Viewer",
+      "Member"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Admin, Member i Contributor czytają i zapisują wszystkie dane w workspace. Viewer potrzebuje dodatkowego dostępu, np. ReadAll lub roli OneLake security."
+    },
+    {
+     "id": "f10-l1-q3",
+     "type": "truefalse",
+     "question": "Udostępnienie pojedynczego elementu (Share) pozwala użytkownikowi zobaczyć także inne elementy w tym workspace.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Udostępniony element jest widoczny bez członkostwa w workspace; inne elementy pozostają niewidoczne."
+    },
+    {
+     "id": "f10-l1-q4",
+     "type": "single",
+     "question": "Odchodzi pracownik, który miał bezpośrednio przypisane role w 40 workspace'ach. Jaka praktyka zapobiegłaby ręcznemu sprzątaniu?",
+     "options": [
+      "Nadawanie wszystkim roli Admin",
+      "Wyłączenie MFA",
+      "Nadawanie ról grupom zabezpieczeń Entra ID",
+      "Używanie wyłącznie My workspace"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Gdy role są nadawane grupom, usunięcie osoby z grupy (często automatyczne w procesach HR) odbiera dostęp wszędzie. Pozostałe opcje pogarszają bezpieczeństwo."
+    },
+    {
+     "id": "f10-l1-q5",
+     "type": "single",
+     "question": "Gdzie decydujesz, czy w organizacji w ogóle wolno używać \"Publish to web\"?",
+     "options": [
+      "W tenant settings w portalu administracyjnym",
+      "W roli workspace",
+      "W ustawieniach raportu",
+      "W RLS modelu"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "\"Publish to web\" to funkcja kontrolowana przez tenant settings (najlepiej wyłączona lub ograniczona do wąskiej grupy). Ustawienia raportu i role nie mogą jej włączyć, jeśli tenant ją blokuje."
+    }
+   ]
+  },
+  {
+   "id": "f10-l2",
+   "title": "Bezpieczeństwo danych: RLS/OLS w modelu, w Warehouse i w OneLake security",
+   "subtitle": "Zabezpieczyłeś model RLS-em, a analityk przez SQL endpoint widzi wszystkie wiersze. Gdzie egzekwować bezpieczeństwo, gdy dane mają wiele drzwi?",
+   "minutes": 30,
+   "objectives": [
+    "Wskażesz trzy miejsca egzekwowania bezpieczeństwa danych: model semantyczny, silnik SQL i OneLake security",
+    "Wyjaśnisz, jak działają role OneLake security (tabele, foldery, RLS, CLS, DefaultReader) i kogo dotyczą",
+    "Dobierzesz mechanizm do ścieżki dostępu: raport, SQL, Spark, Direct Lake",
+    "Rozpoznasz pułapki: DirectQuery fallback, role z prawem edycji, dziury przez inne silniki"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Masz piękny model z RLS: każdy kierownik regionu widzi tylko swój region. Po miesiącu ktoś z działu finansów podłącza Excel do \"SQL analytics endpoint\" Lakehouse'a i robi `SELECT * FROM fact_sales`. Widzi wszystko. RLS w modelu nie ma z tym nic wspólnego, bo zapytanie w ogóle nie przechodzi przez model.\n\nW Power BI dane miały zwykle jedne drzwi: model semantyczny. W Fabric te same tabele Delta w OneLake są dostępne przez model, przez SQL, przez Spark, przez API, przez shortcut z innego workspace. Każde drzwi trzeba zabezpieczyć albo zabezpieczyć dane u źródła."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Budynek z wieloma wejściami",
+     "text": "Wyobraź sobie archiwum z trzema wejściami: główne (raport i model), boczne (SQL) i rampa rozładunkowa (Spark, API). Strażnik przy głównym wejściu sprawdza przepustki bardzo dokładnie, ale boczne drzwi są otwarte. **RLS w modelu** to strażnik przy jednym wejściu. **Bezpieczeństwo SQL** to strażnik przy drugim. **OneLake security** to zamki na samych szafach w archiwum: działają niezależnie od tego, którędy ktoś wszedł."
+    },
+    {
+     "type": "heading",
+     "text": "Trzy miejsca egzekwowania"
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Jedne dane, wiele dróg dostępu",
+     "caption": "OneLake security działa przy danych i jest respektowana przez silniki Fabric. RLS w modelu i T-SQL działają tylko na swojej ścieżce.",
+     "nodes": [
+      {
+       "id": "ol",
+       "label": "Tabele Delta w OneLake",
+       "x": 50,
+       "y": 85,
+       "sub": "OneLake security: role, RLS, CLS"
+      },
+      {
+       "id": "sm",
+       "label": "Model semantyczny",
+       "x": 12,
+       "y": 45,
+       "sub": "RLS/OLS w DAX"
+      },
+      {
+       "id": "sql",
+       "label": "SQL analytics endpoint",
+       "x": 50,
+       "y": 45,
+       "sub": "GRANT, RLS, CLS, DDM"
+      },
+      {
+       "id": "spark",
+       "label": "Spark / notebook",
+       "x": 88,
+       "y": 45,
+       "sub": "czyta przez OneLake"
+      },
+      {
+       "id": "u1",
+       "label": "Odbiorca raportu",
+       "x": 12,
+       "y": 8
+      },
+      {
+       "id": "u2",
+       "label": "Analityk SQL / Excel",
+       "x": 50,
+       "y": 8
+      },
+      {
+       "id": "u3",
+       "label": "Data scientist",
+       "x": 88,
+       "y": 8
+      }
+     ],
+     "edges": [
+      {
+       "from": "u1",
+       "to": "sm"
+      },
+      {
+       "from": "u2",
+       "to": "sql"
+      },
+      {
+       "from": "u3",
+       "to": "spark"
+      },
+      {
+       "from": "sm",
+       "to": "ol",
+       "label": "Direct Lake"
+      },
+      {
+       "from": "sql",
+       "to": "ol"
+      },
+      {
+       "from": "spark",
+       "to": "ol"
+      }
+     ],
+     "height": 80
+    },
+    {
+     "type": "heading",
+     "text": "1. Model semantyczny: RLS i OLS, które znasz"
+    },
+    {
+     "type": "text",
+     "text": "W modelu definiujesz **role** z filtrami DAX (RLS) oraz ukrywasz tabele i kolumny (OLS, zwykle przez Tabular Editor lub TMDL). Działa to dla trybów Import, DirectQuery i Direct Lake, ale **tylko dla zapytań przez model** i tylko dla użytkowników bez prawa edycji modelu (Viewer, uprawnienie Read/Build). To dalej podstawowe narzędzie dla raportów, bo pozwala filtrować dynamicznie po `USERPRINCIPALNAME()` i tabelach mapujących."
+    },
+    {
+     "type": "code",
+     "language": "dax",
+     "title": "Rola RLS w modelu: dynamiczny filtr po użytkowniku",
+     "code": "-- Rola \"Kierownicy regionów\", filtr na tabeli DimRegion\nDimRegion[RegionId]\n    IN CALCULATETABLE (\n        VALUES ( UserRegion[RegionId] ),\n        UserRegion[UPN] = USERPRINCIPALNAME ()\n    )",
+     "caption": "Tabela `UserRegion` mapuje adresy UPN użytkowników na regiony. Filtr zostawia w `DimRegion` tylko regiony przypisane do zalogowanej osoby, a relacje propagują filtr na fakty. To ten sam wzorzec, którego używasz w Power BI od lat."
+    },
+    {
+     "type": "heading",
+     "text": "2. Silnik SQL: Warehouse i SQL analytics endpoint"
+    },
+    {
+     "type": "text",
+     "text": "Przez T-SQL zabezpieczasz dostęp na ścieżce SQL: `GRANT`/`DENY` na obiektach, **RLS** przez funkcję predykatu i security policy, **CLS** przez uprawnienia do kolumn oraz **dynamic data masking**. Szczegóły i składnię znasz z modułu 4 (lekcja 5). W skrócie: chroni to każdego, kto czyta przez SQL (Excel, SSMS, raporty DirectQuery), ale nie Spark, który czyta pliki Delta bezpośrednio z OneLake."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "RLS w Warehouse: predykat i polityka",
+     "code": "CREATE FUNCTION sec.fn_region(@RegionId int)\nRETURNS TABLE WITH SCHEMABINDING\nAS RETURN\n    SELECT 1 AS allowed\n    FROM sec.UserRegion AS u\n    WHERE u.RegionId = @RegionId\n      AND u.UPN = USER_NAME();\nGO\nCREATE SECURITY POLICY sec.SalesByRegion\nADD FILTER PREDICATE sec.fn_region(RegionId) ON dbo.fact_sales\nWITH (STATE = ON);",
+     "caption": "Funkcja zwraca wiersz tylko wtedy, gdy region z tabeli faktów jest przypisany do bieżącego użytkownika (`USER_NAME()` zwraca jego UPN). Polityka bezpieczeństwa dokleja ten predykat do każdego zapytania na `fact_sales` wykonywanego przez SQL."
+    },
+    {
+     "type": "heading",
+     "text": "3. OneLake security: zamki na samych danych"
+    },
+    {
+     "type": "text",
+     "text": "**OneLake security** (GA w 2026 roku) to model ról zdefiniowanych **na elemencie** (np. Lakehouse), egzekwowany spójnie przez silniki Fabric: Spark, SQL analytics endpoint, Direct Lake on OneLake i inne. Role tworzą użytkownicy z rolą Admin lub Member w workspace. Każda rola ma cztery składniki: **uprawnienie** (Read lub ReadWrite), **typ** (tylko Grant), **dane** (tabele, schematy, foldery, z opcjonalnym RLS i CLS na tabelach) oraz **członków** (użytkownicy, grupy, tożsamości nieosobowe).\n\nDwa kluczowe fakty: role OneLake security dotyczą **Viewerów i osób z uprawnieniem Read** do elementu. Admin, Member i Contributor i tak mają pełny dostęp do danych. Każdy Lakehouse ma też rolę **DefaultReader**, która daje dostęp wszystkim z uprawnieniem ReadAll; jeśli chcesz ograniczyć dostęp, edytujesz lub usuwasz tę rolę."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Pułapki przy łączeniu warstw",
+     "text": "**DirectQuery fallback**: model \"Direct Lake on SQL\" korzysta z SQL analytics endpoint; jeśli tam działa RLS lub inne zabezpieczenia SQL, zapytania mogą przejść w DirectQuery i zwolnić (moduł 8, lekcja 3). **Direct Lake on OneLake** respektuje OneLake security bez ścieżki przez SQL. **Shortcut**: bezpieczeństwo folderów dla shortcutu wynika z ról zdefiniowanych w elemencie, gdzie dane naprawdę leżą. **Ograniczenia**: sprawdzaj listę limitów OneLake security (np. wymagania co do wersji Spark i schematów w Lakehouse), bo zmienia się z każdym wydaniem."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Ścieżka dostępu",
+      "Gdzie egzekwować",
+      "Uwagi"
+     ],
+     "rows": [
+      [
+       "Raport Power BI (Import/DQ)",
+       "RLS/OLS w modelu semantycznym",
+       "Nie chroni przed edytorami modelu"
+      ],
+      [
+       "Raport na Direct Lake on OneLake",
+       "OneLake security (+ ewentualnie RLS w modelu)",
+       "Spójne z innymi silnikami"
+      ],
+      [
+       "Raport na Direct Lake on SQL",
+       "SQL lub RLS w modelu",
+       "Uwaga na DirectQuery fallback"
+      ],
+      [
+       "Excel, SSMS, narzędzia SQL",
+       "T-SQL (GRANT, RLS, CLS, DDM) lub OneLake security",
+       "Zabezpieczenia SQL nie działają dla Spark"
+      ],
+      [
+       "Notebook Spark, API OneLake",
+       "OneLake security",
+       "Wymagane role dla Viewerów/Read"
+      ]
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f10-l2-c1",
+      "type": "single",
+      "question": "Zespół data science (rola Viewer) ma w notebookach widzieć tabelę `fact_sales` tylko dla regionu Północ i bez kolumny `Margin`. Gdzie to skonfigurujesz?",
+      "options": [
+       "Rola OneLake security na Lakehouse z RLS (region) i CLS (bez Margin), z zespołem jako członkami",
+       "Rola Contributor z ukrytą kolumną",
+       "RLS w modelu semantycznym",
+       "Dynamic data masking w Warehouse"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Spark czyta bezpośrednio z OneLake, więc model i zabezpieczenia SQL nie zadziałają. OneLake security obsługuje RLS i CLS na tabelach i dotyczy Viewerów. Contributor ma pełny dostęp do danych, więc ukrywanie czegokolwiek jest wtedy bezskuteczne."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Strategia: gdzie egzekwować co"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Zabezpiecz u źródła, gdy wiele silników czyta te same dane**: OneLake security na Lakehouse warstwy gold.",
+      "**RLS w modelu dla raportów**, szczególnie gdy reguły zależą od logiki biznesowej i tabel mapujących.",
+      "**T-SQL w Warehouse**, gdy dane leżą w Warehouse i konsumenci korzystają z SQL.",
+      "**Nie dawaj ról edycyjnych odbiorcom**: żadna z tych warstw nie chroni przed Contributorem.",
+      "**Testuj jako użytkownik**: \"View as\" w modelu, `EXECUTE AS` w SQL, konto testowe dla OneLake security."
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj mechanizm do miejsca",
+     "pairs": [
+      {
+       "left": "Filtr DAX z USERPRINCIPALNAME()",
+       "right": "Model semantyczny"
+      },
+      {
+       "left": "CREATE SECURITY POLICY",
+       "right": "Warehouse / SQL endpoint"
+      },
+      {
+       "left": "Rola z tabelami, RLS i CLS na Lakehouse",
+       "right": "OneLake security"
+      },
+      {
+       "left": "Ukrycie tabeli w modelu",
+       "right": "OLS"
+      },
+      {
+       "left": "Maskowanie PESEL-u w wynikach SQL",
+       "right": "Dynamic data masking"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twój Lakehouse gold jest czytany przez model Direct Lake (raporty dla 500 osób), przez Excel analityków finansowych i przez notebooki zespołu ML. Wymaganie: każdy widzi tylko swoje spółki. Jak to zaprojektujesz, żeby nie utrzymywać trzech kopii tych samych reguł?",
+     "answer": "Reguły wierszy definiuję raz, w OneLake security na Lakehouse gold (role per grupa spółek, RLS na tabelach faktów i wymiarach), a wszyscy odbiorcy dostają dostęp jako Viewer lub Read, nigdy Contributor. Model buduję jako Direct Lake on OneLake, żeby respektował te role. Excel korzysta z SQL analytics endpoint w trybie respektującym tożsamość użytkownika i OneLake security. Notebooki ML czytają przez OneLake z tymi samymi rolami. RLS w modelu dodaję tylko, jeśli potrzebuję logiki, której nie da się wyrazić w OneLake security. Na koniec testuję każdą ścieżkę kontem testowym."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**RLS w modelu to nie bezpieczeństwo danych, tylko raportu**\" usłyszysz od architektów Fabric. \"**Zamknij to w OneLake security**\" znaczy: zdefiniuj rolę na Lakehouse, a nie w każdym silniku osobno. \"**Usuń DefaultReadera**\" to prośba o odebranie domyślnego dostępu wszystkim z ReadAll. \"**Spadło do DirectQuery przez RLS na endpoincie**\" to klasyczna diagnoza wolnego raportu Direct Lake on SQL. A \"**kto jest Contributorem, ten widzi wszystko**\" to najkrótsze podsumowanie tej lekcji."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "W Fabric dane mają wiele drzwi: model, SQL, Spark, API. Każda ścieżka potrzebuje zabezpieczenia albo zabezpieczenia u źródła.",
+      "RLS/OLS w modelu chroni tylko zapytania przez model i nie dotyczy osób z prawem edycji.",
+      "T-SQL (GRANT, RLS, CLS, DDM) chroni ścieżkę SQL, ale nie Spark.",
+      "OneLake security (GA) definiuje role na elemencie z tabelami, RLS i CLS; egzekwują je silniki Fabric; dotyczy Viewerów i Read.",
+      "Rola DefaultReader daje dostęp wszystkim z ReadAll; uważaj też na DirectQuery fallback przy Direct Lake on SQL."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Row-level security (RLS)",
+     "definition": "Ograniczenie widocznych wierszy w zależności od użytkownika; istnieje w modelu (DAX), w SQL (security policy) i w OneLake security."
+    },
+    {
+     "term": "Object-level security (OLS)",
+     "definition": "Ukrywanie całych tabel lub kolumn w modelu semantycznym przed wybranymi rolami."
+    },
+    {
+     "term": "Column-level security (CLS)",
+     "definition": "Ograniczenie dostępu do wybranych kolumn, w SQL przez uprawnienia, w OneLake security na tabelach."
+    },
+    {
+     "term": "Dynamic data masking (DDM)",
+     "definition": "Maskowanie wartości wrażliwych kolumn w wynikach zapytań SQL dla użytkowników bez uprawnienia UNMASK."
+    },
+    {
+     "term": "OneLake security",
+     "definition": "Model ról zdefiniowanych na elemencie (np. Lakehouse), z dostępem do tabel/folderów oraz RLS i CLS, egzekwowany przez silniki Fabric."
+    },
+    {
+     "term": "DefaultReader",
+     "definition": "Domyślna rola OneLake security w Lakehouse, dająca dostęp do danych wszystkim z uprawnieniem ReadAll."
+    },
+    {
+     "term": "Security policy",
+     "definition": "Obiekt T-SQL, który dokleja predykat filtrujący (RLS) do zapytań na wskazanej tabeli."
+    },
+    {
+     "term": "USERPRINCIPALNAME()",
+     "definition": "Funkcja DAX zwracająca UPN zalogowanego użytkownika; podstawa dynamicznego RLS."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Row-level security (RLS) with Power BI",
+     "url": "https://learn.microsoft.com/en-us/fabric/security/service-admin-row-level-security",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "RLS w modelach semantycznych: role, testowanie, kogo dotyczy."
+    },
+    {
+     "title": "Object-level security (OLS)",
+     "url": "https://learn.microsoft.com/en-us/fabric/security/service-admin-object-level-security",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Ukrywanie tabel i kolumn w modelu."
+    },
+    {
+     "title": "Row-level security in Fabric data warehousing",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/row-level-security",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Składnia T-SQL RLS w Warehouse i SQL analytics endpoint."
+    },
+    {
+     "title": "How OneLake security controls data access",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/security/data-access-control-model",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 25,
+     "note": "Pełny model OneLake security: role, DefaultReader, shortcuty, ograniczenia."
+    },
+    {
+     "title": "Create and manage OneLake security roles",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/security/create-manage-roles",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Tworzenie ról, członkowie, RLS i CLS krok po kroku."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f10-l2-q1",
+     "type": "single",
+     "question": "Model ma poprawny RLS, ale analityk przez Excel podłączony do SQL analytics endpoint widzi wszystkie wiersze. Dlaczego?",
+     "options": [
+      "Excel zawsze ignoruje bezpieczeństwo",
+      "Zapytanie SQL nie przechodzi przez model, więc jego RLS nie działa; trzeba zabezpieczyć ścieżkę SQL lub dane w OneLake",
+      "Analityk ma rolę Viewer",
+      "RLS w modelu jest zepsuty"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "RLS modelu dotyczy tylko zapytań przez model. SQL endpoint to inne drzwi do tych samych danych: potrzebne są zabezpieczenia T-SQL albo OneLake security."
+    },
+    {
+     "id": "f10-l2-q2",
+     "type": "single",
+     "question": "Kogo dotyczą role OneLake security?",
+     "options": [
+      "Tylko użytkowników spoza organizacji",
+      "Wszystkich, łącznie z Adminami workspace",
+      "Tylko service principali",
+      "Użytkowników z rolą Viewer lub uprawnieniem Read do elementu; Admin, Member i Contributor mają pełny dostęp"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Role OneLake security nadają dostęp osobom bez ról edycyjnych. Admin, Member i Contributor już mają odczyt i zapis wszystkich danych w workspace."
+    },
+    {
+     "id": "f10-l2-q3",
+     "type": "truefalse",
+     "question": "Usunięcie roli DefaultReader w Lakehouse z OneLake security odbiera dostęp do danych osobom, które miały tylko uprawnienie ReadAll.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Przy włączonym OneLake security ReadAll działa przez rolę DefaultReader. Po jej usunięciu trzeba przypisać tych użytkowników do innej roli."
+    },
+    {
+     "id": "f10-l2-q4",
+     "type": "multi",
+     "question": "Które mechanizmy chronią dane odczytywane przez notebook Spark z Lakehouse? (wybierz wszystkie poprawne)",
+     "options": [
+      "Security policy w SQL analytics endpoint",
+      "OneLake security z RLS i CLS",
+      "Brak roli edycyjnej w workspace połączony z odpowiednią rolą OneLake security",
+      "RLS w modelu semantycznym"
+     ],
+     "answer": [
+      1,
+      2
+     ],
+     "explanation": "Spark czyta bezpośrednio z OneLake, więc działają role OneLake security (i tylko dla osób bez ról edycyjnych). RLS w modelu i polityki SQL działają na innych ścieżkach."
+    },
+    {
+     "id": "f10-l2-q5",
+     "type": "single",
+     "question": "Raport Direct Lake on SQL nagle zwolnił po dodaniu RLS w SQL analytics endpoint. Co się najpewniej stało?",
+     "options": [
+      "Model przełączył się na Import",
+      "Zapytania przeszły w DirectQuery fallback z powodu zabezpieczeń na ścieżce SQL",
+      "Capacity została zatrzymana",
+      "RLS usunął indeksy"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Direct Lake on SQL przy zabezpieczeniach SQL może korzystać z DirectQuery, co zwykle oznacza wolniejsze zapytania. Rozwiązaniem bywa Direct Lake on OneLake z OneLake security albo RLS w modelu."
+    }
+   ]
+  },
+  {
+   "id": "f10-l3",
+   "title": "\"Domains\", endorsement i \"OneLake catalog\"",
+   "subtitle": "Czternaście modeli o nazwie \"Sprzedaż\". Który jest prawdziwy? Domeny porządkują, endorsement buduje zaufanie, a katalog pozwala to znaleźć.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, czym są domeny i subdomeny w Fabric, kto nimi zarządza i czego nie zmieniają (dostępu)",
+    "Rozróżnisz poziomy endorsement: Promoted, Certified, Master data i wskażesz, kto może je nadać",
+    "Opiszesz sekcje \"OneLake catalog\": Explore, Govern i Secure oraz rolę tagów, lineage i impact analysis"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Nowa osoba w zespole finansów szuka modelu ze sprzedażą. W wyszukiwarce widzi czternaście wyników: \"Sprzedaż\", \"Sprzedaż (2)\", \"Sprzedaż_test\", \"Sprzedaż Marka\", \"Sprzedaż NOWY\". Wybiera ten z najnowszą datą. Za tydzień zarząd dostaje prezentację z liczbami z modelu, który ktoś zrobił na szkolenie.\n\nTo nie jest problem bezpieczeństwa, tylko **zaufania i odnajdywania**. Fabric ma na to trzy narzędzia: **domeny** (porządek według obszarów biznesu), **endorsement** (oznaczenie, czemu można ufać) i **OneLake catalog** (miejsce, w którym tego szukasz)."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Biblioteka",
+     "text": "Domeny to **działy biblioteki**: historia, biologia, literatura. Endorsement to **naklejki**: \"polecane przez autora\" (Promoted), \"zatwierdzone przez bibliotekarza\" (Certified), \"wydanie źródłowe, wzorcowe\" (Master data). OneLake catalog to **katalog biblioteczny**, w którym filtrujesz po dziale i naklejce. Ważne: dział biblioteki nie decyduje, kto ma wstęp do czytelni. Tak samo domena nie nadaje dostępu."
+    },
+    {
+     "type": "heading",
+     "text": "Domeny: porządek według biznesu"
+    },
+    {
+     "type": "text",
+     "text": "**Domena** grupuje dane z jednego obszaru biznesu, np. Sprzedaż, Finanse, HR. To fabricowa wersja idei **data mesh**: dane należą do domen, które za nie odpowiadają. Do domeny przypisujesz **workspace'y**, a wszystkie elementy w nich dziedziczą przypisanie. Domenę możesz podzielić na **subdomeny** (np. Finanse → Kontroling, Księgowość).\n\nDomeny dają dwie rzeczy: **lepsze odnajdywanie** (filtr domeny w OneLake catalog, obraz domeny) i **federacyjny governance**: część tenant settings można **delegować** na poziom domeny, np. kto może certyfikować elementy. Domena **nie zmienia** widoczności ani dostępu: o tym nadal decydują role w workspace i uprawnienia do elementów."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Przykładowa struktura domen",
+     "caption": "Workspace należy do jednej domeny lub subdomeny. Elementy dziedziczą przypisanie po workspace.",
+     "root": {
+      "label": "Tenant: Contoso",
+      "sub": "domeny tworzy Fabric admin",
+      "children": [
+       {
+        "label": "Sprzedaż",
+        "sub": "admin domeny: dyrektor sprzedaży",
+        "children": [
+         {
+          "label": "SALES-Data-PROD",
+          "sub": "workspace"
+         },
+         {
+          "label": "SALES-BI-PROD",
+          "sub": "workspace"
+         }
+        ]
+       },
+       {
+        "label": "Finanse",
+        "sub": "domena z subdomenami",
+        "children": [
+         {
+          "label": "Kontroling",
+          "sub": "subdomena"
+         },
+         {
+          "label": "Księgowość",
+          "sub": "subdomena"
+         }
+        ]
+       },
+       {
+        "label": "HR",
+        "sub": "certyfikacja delegowana do HR",
+        "children": [
+         {
+          "label": "HR-BI-PROD",
+          "sub": "workspace"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Rola",
+      "Kto to zwykle jest",
+      "Co może"
+     ],
+     "rows": [
+      [
+       "Fabric admin",
+       "Zespół platformy",
+       "Tworzy i usuwa domeny, wyznacza adminów i kontrybutorów, przypisuje workspace'y"
+      ],
+      [
+       "Domain admin",
+       "Właściciel biznesowy obszaru",
+       "Edytuje opis i obraz domeny, kontrybutorów, przypisania, nadpisuje delegowane ustawienia"
+      ],
+      [
+       "Domain contributor",
+       "Admin workspace w danym obszarze",
+       "Przypisuje swoje workspace'y do domeny (w ustawieniach workspace)"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Endorsement: trzy poziomy zaufania"
+    },
+    {
+     "type": "text",
+     "text": "Endorsement to plakietka na elemencie, widoczna w wyszukiwaniu, katalogu i listach (elementy z plakietką są często pokazywane wyżej). Są trzy poziomy, a każdy oznacza coś innego."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Plakietka",
+      "Co znaczy",
+      "Kto nadaje",
+      "Na czym"
+     ],
+     "rows": [
+      [
+       "Promoted",
+       "Autor uważa, że element jest gotowy do ponownego użycia",
+       "Każdy z prawem zapisu do elementu",
+       "Wszystkie elementy poza dashboardami"
+      ],
+      [
+       "Certified",
+       "Autoryzowany recenzent potwierdził zgodność ze standardami organizacji",
+       "Osoby wskazane przez admina (lub admina domeny)",
+       "Wszystkie elementy poza dashboardami"
+      ],
+      [
+       "Master data",
+       "Dane wzorcowe, jedno źródło prawdy, np. lista klientów",
+       "Osoby wskazane przez admina",
+       "Tylko elementy z danymi (Lakehouse, model, ...)"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Certyfikacja to proces, nie kliknięcie",
+     "text": "Certyfikacja i Master data muszą zostać włączone przez admina Fabric w tenant settings, a certyfikację można delegować do adminów domen (każda domena ma wtedy własnych recenzentów). Plakietka ma sens tylko wtedy, gdy stoi za nią **udokumentowany proces**: checklista (opisy miar, testy, właściciel, odświeżanie, bezpieczeństwo), kto recenzuje i jak często przegląda się certyfikaty. Bez tego \"Certified\" szybko traci znaczenie."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f10-l3-c1",
+      "type": "single",
+      "question": "Analityk chce, by jego model był widoczny jako \"zaufany\" dla całej firmy. Nie jest na liście certyfikujących. Co może zrobić sam, a co wymaga innych?",
+      "options": [
+       "Może nadać Master data, bo model zawiera dane",
+       "Może oznaczyć model jako Promoted; o Certified musi poprosić (request certification) osoby wyznaczone przez admina",
+       "Nic, endorsement nadaje tylko Microsoft",
+       "Może sam nadać Certified, jeśli ma rolę Admin w workspace"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Promoted nadaje każdy z prawem zapisu do elementu. Certified i Master data nadają wyłącznie osoby wskazane przez admina Fabric (lub admina domeny przy delegacji). Rola w workspace tego nie zmienia."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "\"OneLake catalog\": jedno miejsce do szukania i zarządzania"
+    },
+    {
+     "type": "text",
+     "text": "**OneLake catalog** (dawniej \"OneLake data hub\") to centralny katalog elementów, do których masz dostęp. Ma trzy sekcje. **Explore**: wyszukiwanie i filtrowanie po domenie, typie, endorsement, tagach i właścicielu; szczegóły elementu, opis, lineage i podgląd. **Govern**: stan governance twoich danych (widok \"My items\") lub całego tenanta dla adminów: wskaźniki (insights), **rekomendowane działania** i raport Govern; z tej sekcji dostępne są też doświadczenia administracyjne (konfiguracja tenanta, workspace'y, capacity). **Secure**: przegląd i zarządzanie bezpieczeństwem danych, do których masz uprawnienia."
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "OneLake catalog",
+     "caption": "Govern i Secure rozwijają się szybko i są udostępniane regionami. Gdy w twoim regionie ich brak, te same funkcje znajdziesz w Admin portal.",
+     "items": [
+      {
+       "label": "Explore",
+       "sub": "znajdź, filtruj, oceń element"
+      },
+      {
+       "label": "Govern",
+       "sub": "insights i rekomendowane działania"
+      },
+      {
+       "label": "Secure",
+       "sub": "role i dostęp do danych"
+      },
+      {
+       "label": "Domeny",
+       "sub": "filtr i kontekst biznesowy"
+      },
+      {
+       "label": "Endorsement i tagi",
+       "sub": "sygnały zaufania i kategorie"
+      },
+      {
+       "label": "Lineage",
+       "sub": "skąd dane i co od nich zależy"
+      }
+     ],
+     "center": "OneLake catalog"
+    },
+    {
+     "type": "text",
+     "text": "**Tagi** to definiowane przez admina etykiety tekstowe (np. \"Finanse\", \"PII\", \"Raport zarządczy\"), które właściciele danych przypinają do elementów, a odbiorcy filtrują po nich w katalogu. **Lineage** (widok pochodzenia) pokazuje przepływ: źródło → pipeline → Lakehouse → model → raport. **Impact analysis** odpowiada na pytanie \"co się zepsuje, jeśli zmienię ten element?\" i pozwala powiadomić właścicieli zależnych treści."
+    },
+    {
+     "type": "order",
+     "title": "Od chaosu do zaufanego katalogu",
+     "prompt": "Ułóż kroki wdrożenia w sensownej kolejności.",
+     "items": [
+      "Zaprojektuj domeny z biznesem i CoE",
+      "Utwórz domeny i wyznacz adminów domen",
+      "Przypisz workspace'y do domen",
+      "Włącz certyfikację i deleguj ją do domen",
+      "Ustal proces i checklistę certyfikacji",
+      "Certyfikuj kluczowe modele i oznacz dane wzorcowe"
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: odnajdywanie i zaufanie",
+     "cards": [
+      {
+       "front": "Domain",
+       "back": "Grupa workspace'ów z jednego obszaru biznesu; porządkuje i pozwala delegować ustawienia, nie nadaje dostępu."
+      },
+      {
+       "front": "Promoted",
+       "back": "Autor poleca element do ponownego użycia."
+      },
+      {
+       "front": "Certified",
+       "back": "Element zatwierdzony przez autoryzowanego recenzenta jako zgodny ze standardami."
+      },
+      {
+       "front": "Master data",
+       "back": "Dane wzorcowe: autorytatywne źródło prawdy dla danego obszaru."
+      },
+      {
+       "front": "Impact analysis",
+       "back": "Lista elementów zależnych, na które wpłynie zmiana danego elementu."
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Szef mówi: \"Przypiszmy workspace HR do domeny HR, wtedy dane płacowe będą bezpieczne\". Co mu odpowiesz?",
+     "answer": "Przypisanie do domeny porządkuje i pozwala delegować część ustawień (np. certyfikację), ale nie zmienia dostępu ani widoczności elementów. Bezpieczeństwo danych płacowych zapewniają role w workspace (wąska grupa), uprawnienia do elementów, RLS/OneLake security i etykiety poufności (lekcja 4). Domena jest dobrym krokiem organizacyjnym, ale nie zastępuje kontroli dostępu."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Bierz tylko certyfikowane modele**\" to częsta zasada dla twórców raportów self-service. \"**To jest master data, nie kopiuj, rób shortcut**\" mówi właściciel danych wzorcowych. \"**Kto jest domain adminem finansów?**\" pada, gdy trzeba coś certyfikować. \"**Zrób impact analysis, zanim zmienisz kolumnę**\" to dobra praktyka przed zmianą w modelu. \"**Szukaj w OneLake catalogu, nie w workspace'ach**\" to rada dla nowych osób."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Domeny grupują workspace'y według obszarów biznesu, ułatwiają odnajdywanie i pozwalają delegować część ustawień; nie nadają dostępu.",
+      "Role domen: Fabric admin tworzy, domain admin zarządza, domain contributor przypisuje swoje workspace'y.",
+      "Endorsement: Promoted (autor), Certified (wyznaczeni recenzenci), Master data (dane wzorcowe, wyznaczone osoby).",
+      "OneLake catalog ma sekcje Explore, Govern i Secure; tagi, lineage i impact analysis pomagają ocenić element.",
+      "Plakietka Certified ma wartość tylko z procesem i checklistą za nią."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Domain",
+     "definition": "Logiczna grupa workspace'ów z jednego obszaru biznesu; służy do odnajdywania i federacyjnego governance."
+    },
+    {
+     "term": "Subdomain",
+     "definition": "Podział domeny na mniejsze obszary, np. Finanse → Kontroling."
+    },
+    {
+     "term": "Domain admin",
+     "definition": "Osoba zarządzająca domeną: opis, kontrybutorzy, przypisania workspace'ów i delegowane ustawienia."
+    },
+    {
+     "term": "Endorsement",
+     "definition": "Oznaczenie elementu jako godnego zaufania: Promoted, Certified lub Master data."
+    },
+    {
+     "term": "Certified",
+     "definition": "Poziom endorsement nadawany przez wyznaczonych recenzentów dla elementów spełniających standardy organizacji."
+    },
+    {
+     "term": "Master data",
+     "definition": "Poziom endorsement dla elementów z danymi, będących autorytatywnym źródłem prawdy."
+    },
+    {
+     "term": "OneLake catalog",
+     "definition": "Centralny katalog elementów Fabric (dawniej OneLake data hub) z sekcjami Explore, Govern i Secure."
+    },
+    {
+     "term": "Tags",
+     "definition": "Zdefiniowane przez admina etykiety, które właściciele przypinają do elementów, by ułatwić wyszukiwanie."
+    },
+    {
+     "term": "Lineage",
+     "definition": "Widok pochodzenia danych: jak elementy zależą od siebie od źródła do raportu."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Fabric domains",
+     "url": "https://learn.microsoft.com/en-us/fabric/governance/domains",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Pojęcia, role i delegowanie ustawień w domenach."
+    },
+    {
+     "title": "Best practices for planning and creating domains",
+     "url": "https://learn.microsoft.com/en-us/fabric/governance/domains-best-practices",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Jak zaprojektować domeny w organizacji."
+    },
+    {
+     "title": "Endorsement overview",
+     "url": "https://learn.microsoft.com/en-us/fabric/governance/endorsement-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Promoted, Certified i Master data: znaczenie i uprawnienia."
+    },
+    {
+     "title": "Discover and explore Fabric items in the OneLake catalog",
+     "url": "https://learn.microsoft.com/en-us/fabric/governance/onelake-catalog-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Praca z katalogiem: wyszukiwanie, filtry, szczegóły elementów."
+    },
+    {
+     "title": "Tags in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/governance/tags-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak admin definiuje tagi i jak ich używać."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f10-l3-q1",
+     "type": "truefalse",
+     "question": "Przypisanie workspace do domeny ogranicza widoczność jego elementów do członków tej domeny.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Domena nie wpływa na widoczność ani dostęp. Decydują o nich role w workspace i uprawnienia do elementów. Wszyscy w tenancie widzą też listę domen."
+    },
+    {
+     "id": "f10-l3-q2",
+     "type": "single",
+     "question": "Kto może nadać plakietkę Promoted?",
+     "options": [
+      "Tylko admin Fabric",
+      "Każdy użytkownik z prawem zapisu do elementu",
+      "Każdy użytkownik z rolą Viewer",
+      "Tylko domain admin"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Promoted to sygnał od autora: wystarczy prawo zapisu. Certified i Master data wymagają wyznaczenia przez admina."
+    },
+    {
+     "id": "f10-l3-q3",
+     "type": "single",
+     "question": "Lista klientów z systemu CRM w Lakehouse ma być oznaczona jako jedyne autorytatywne źródło. Która plakietka?",
+     "options": [
+      "Promoted",
+      "Żadna, służy do tego domena",
+      "Certified",
+      "Master data"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Master data oznacza dane wzorcowe (np. klienci, kody produktów). Certified mówi o zgodności ze standardami jakości, ale nie o roli źródła prawdy."
+    },
+    {
+     "id": "f10-l3-q4",
+     "type": "multi",
+     "question": "Co znajdziesz w OneLake catalog? (wybierz wszystkie)",
+     "options": [
+      "Sekcję Explore do wyszukiwania i filtrowania elementów",
+      "Sekcję Secure związaną z bezpieczeństwem danych",
+      "Sekcję Govern z insights i rekomendowanymi działaniami",
+      "Edytor DAX do pisania miar"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Katalog ma sekcje Explore, Govern i Secure. Miary piszesz w modelu (Desktop, web modeling, TMDL view), nie w katalogu."
+    },
+    {
+     "id": "f10-l3-q5",
+     "type": "single",
+     "question": "Chcesz zmienić nazwę kolumny w modelu i boisz się, że coś się zepsuje. Która funkcja pomoże najbardziej?",
+     "options": [
+      "Endorsement",
+      "Subdomeny",
+      "Tagi",
+      "Impact analysis"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Impact analysis pokazuje elementy zależne (raporty, inne modele, dashboardy) i pozwala powiadomić ich właścicieli. Pozostałe funkcje nie mówią nic o zależnościach."
+    }
+   ]
+  },
+  {
+   "id": "f10-l4",
+   "title": "Microsoft Purview: sensitivity labels, DLP, lineage i \"Purview hub\"",
+   "subtitle": "Etykieta \"Poufne\" na raporcie to dopiero początek. Zobacz, jak etykiety wędrują z danymi, jak DLP łapie PESEL-e w Lakehouse i gdzie dziś szukać raportów z governance.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, czym są sensitivity labels z Microsoft Purview Information Protection i jak przechodzą na elementy zależne i eksporty",
+    "Opiszesz działanie polityk DLP dla Fabric i Power BI oraz protection policies opartych na etykietach",
+    "Wskażesz, które funkcje są w licencji Fabric, a które wymagają licencji Microsoft Purview",
+    "Odnajdziesz raporty o etykietach i DLP: dawny \"Purview hub\" i dzisiejszą sekcję \"Govern\" w OneLake catalog"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Raport z danymi klientów ma w Power BI Service etykietę \"Poufne\". Handlowiec eksportuje dane do Excela i wysyła plik do partnera. Czy etykieta pojechała razem z plikiem? Czy partner może go otworzyć? A jeśli ktoś wrzuci do Lakehouse CSV z numerami PESEL, czy ktokolwiek się o tym dowie?\n\nOdpowiedzi daje **Microsoft Purview**: rodzina usług Microsoft do ochrony informacji, zgodności i governance danych. Fabric jest z nią mocno zintegrowany. Jako deweloper Power BI pewnie widziałeś już etykiety poufności w Desktop; w tej lekcji zobaczysz cały obraz."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Pieczątka i bramka na poczcie",
+     "text": "**Sensitivity label** to pieczątka \"POUFNE\" przybita do dokumentu: jest widoczna, wędruje razem z kopią i może uruchamiać szyfrowanie, więc otworzy ją tylko uprawniona osoba. **DLP** (data loss prevention) to bramka kontrolna na poczcie firmowej: skanuje przesyłki, a gdy znajdzie w nich numery kart czy PESEL-e, przykleja ostrzeżenie, alarmuje ochronę albo zatrzymuje paczkę. Pieczątkę przybija człowiek lub automat; bramka działa sama."
+    },
+    {
+     "type": "heading",
+     "text": "Sensitivity labels: klasyfikacja, która podróżuje"
+    },
+    {
+     "type": "text",
+     "text": "Etykiety poufności definiuje zespół compliance w **Microsoft Purview Information Protection**, wspólnie dla całej organizacji (te same etykiety co w Word, Outlook, Teams). Fabric pozwala je stosować do elementów: modeli, raportów, Lakehouse'ów, Warehouse'ów i wielu innych. Wymaga to odpowiedniej licencji Purview, a do etykietowania elementów Power BI także licencji Pro lub PPU.\n\nSiła etykiet leży w automatyzacji pokrycia: **etykieta domyślna** dla nowych elementów, **etykietowanie obowiązkowe** (nie zapiszesz bez etykiety), **dziedziczenie ze źródeł danych**, **dziedziczenie w dół** (downstream inheritance: etykieta modelu przechodzi na raporty i dashboardy zależne) oraz **etykietowanie programowe** przez API administratora."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Jak etykieta wędruje z danymi",
+     "caption": "Dziedziczenie w dół przenosi etykietę na elementy zależne, a eksport przez wspierane ścieżki zachowuje etykietę i jej ochronę w pliku.",
+     "nodes": [
+      {
+       "id": "lh",
+       "label": "Lakehouse gold",
+       "x": 10,
+       "y": 50,
+       "sub": "etykieta: Poufne"
+      },
+      {
+       "id": "sm",
+       "label": "Model semantyczny",
+       "x": 40,
+       "y": 50,
+       "sub": "dziedziczy: Poufne"
+      },
+      {
+       "id": "rp",
+       "label": "Raport",
+       "x": 68,
+       "y": 25,
+       "sub": "dziedziczy: Poufne"
+      },
+      {
+       "id": "ds",
+       "label": "Dashboard",
+       "x": 68,
+       "y": 78,
+       "sub": "dziedziczy: Poufne"
+      },
+      {
+       "id": "xl",
+       "label": "Eksport do Excel/PDF",
+       "x": 92,
+       "y": 50,
+       "sub": "plik z etykietą i szyfrowaniem"
+      }
+     ],
+     "edges": [
+      {
+       "from": "lh",
+       "to": "sm",
+       "label": "dziedziczenie"
+      },
+      {
+       "from": "sm",
+       "to": "rp",
+       "label": "w dół"
+      },
+      {
+       "from": "sm",
+       "to": "ds",
+       "label": "w dół"
+      },
+      {
+       "from": "rp",
+       "to": "xl",
+       "label": "eksport"
+      }
+     ],
+     "height": 60
+    },
+    {
+     "type": "text",
+     "text": "Gdy etykieta ma w Purview skonfigurowaną ochronę (szyfrowanie), **zabezpieczenie zostaje w pliku po eksporcie** przez wspierane ścieżki (np. Excel, PDF, PowerPoint, pobranie .pbix). Partner spoza firmy nie otworzy takiego pliku, jeśli nie ma uprawnień w polityce etykiety. Dodatkowo **protection policies** w Fabric pozwalają powiązać etykietę z kontrolą dostępu: elementy z etykietą \"Ściśle poufne\" mogą otwierać tylko wskazani użytkownicy i grupy, a wszyscy pozostali są blokowani, nawet jeśli mają rolę w workspace."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Etykieta to nie RLS",
+     "text": "Etykieta mówi, **jak wrażliwy jest element** i jak go chronić, gdy opuszcza system. Nie filtruje wierszy i nie zastępuje ról. Model z etykietą \"Poufne\" bez RLS pokaże wszystkie dane każdemu, kto ma do niego dostęp. Myśl warstwowo: role i RLS/OneLake security decydują o dostępie (lekcje 1–2), etykiety o klasyfikacji i ochronie poza Fabric."
+    },
+    {
+     "type": "heading",
+     "text": "DLP: automatyczne wykrywanie wrażliwych danych"
+    },
+    {
+     "type": "text",
+     "text": "**Polityki DLP dla Fabric i Power BI** definiuje zespół compliance w portalu Microsoft Purview. Polityka określa **warunki** (np. typy informacji wrażliwych jak numery kart płatniczych, numery identyfikacyjne, albo konkretne etykiety) i **działania**. Działania to: **policy tip** (ostrzeżenie widoczne przy elemencie dla właściciela), **alert** w portalu Purview, **e-mail** do administratorów i wskazanych osób oraz **ograniczenie dostępu** do elementu.\n\nModel semantyczny jest sprawdzany przy publikacji, ponownej publikacji i odświeżeniu; elementy Fabric takie jak Lakehouse, SQL database czy mirrored database przy zmianach danych. Uwaga praktyczna: ewaluacja DLP zużywa capacity i jest rozliczana według modelu Purview, a modele publikowane lub odświeżane przez service principal nie są oceniane."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Cykl ochrony informacji",
+     "caption": "Klasyfikacja i etykieta dają kontekst, DLP i protection policies egzekwują zasady, audyt i raporty zamykają pętlę.",
+     "items": [
+      {
+       "label": "Odkryj",
+       "sub": "gdzie są wrażliwe dane?"
+      },
+      {
+       "label": "Sklasyfikuj",
+       "sub": "etykieta: domyślna, dziedziczona"
+      },
+      {
+       "label": "Chroń",
+       "sub": "szyfrowanie, protection policies"
+      },
+      {
+       "label": "Zapobiegaj",
+       "sub": "DLP: tip, alert, blokada"
+      },
+      {
+       "label": "Monitoruj",
+       "sub": "Purview Audit, raport Govern"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Funkcja",
+      "Odpowiada na pytanie",
+      "Licencja"
+     ],
+     "rows": [
+      [
+       "Sensitivity labels",
+       "Jak wrażliwy jest element i jak go chronić poza Fabric?",
+       "Purview Information Protection (+ Pro/PPU dla Power BI)"
+      ],
+      [
+       "Protection policies",
+       "Kto w ogóle może otworzyć element z tą etykietą?",
+       "Purview"
+      ],
+      [
+       "DLP",
+       "Czy w danych pojawiły się informacje wrażliwe i co z tym zrobić?",
+       "Purview"
+      ],
+      [
+       "Purview Audit",
+       "Kto co zrobił i kiedy?",
+       "Purview Audit (Standard/Premium)"
+      ],
+      [
+       "Endorsement, domeny, lineage",
+       "Czemu ufać i skąd pochodzą dane?",
+       "W licencji Fabric"
+      ]
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f10-l4-c1",
+      "type": "single",
+      "question": "Ktoś wgrał do Lakehouse plik z numerami kart płatniczych. Zespół compliance chce, by właściciel dostał ostrzeżenie przy elemencie, a oni alert. Czego użyją?",
+      "options": [
+       "Domeny z delegacją ustawień",
+       "Endorsement Certified",
+       "RLS w modelu semantycznym",
+       "Polityki DLP z warunkiem na typ informacji wrażliwej i działaniami: policy tip + alert"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Wykrywanie wrażliwej treści i powiadomienia to zadanie DLP. Endorsement mówi o jakości, RLS o filtrach wierszy, a domeny o organizacji."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Purview i lineage poza Fabric"
+    },
+    {
+     "type": "text",
+     "text": "Fabric ma własny **lineage** i **impact analysis** (lekcja 3). Gdy organizacja chce widzieć dane w szerszym kontekście (Fabric plus SQL Server, Snowflake, SAP, pliki), używa katalogu **Microsoft Purview** (Data Map i Unified Catalog), który skanuje tenant Fabric i pokazuje elementy i ich pochodzenie obok innych źródeł. Fabric oferuje też \"live view\" (preview), w którym Purview pokazuje elementy Fabric bez pełnego skanowania. Metadane do zewnętrznych katalogów udostępniają **scanner APIs** (metadata scanning)."
+    },
+    {
+     "type": "heading",
+     "text": "\"Purview hub\" i co się z nim stało"
+    },
+    {
+     "type": "text",
+     "text": "Przez długi czas punktem wejścia był **Microsoft Purview hub** w Fabric: strona z raportami o pokryciu etykietami, endorsement i dopasowaniach DLP, z linkami do portalu Purview. W 2026 roku Microsoft skonsolidował te informacje w sekcji **Govern** w **OneLake catalog**. Raport Govern pokazuje m.in. pokrycie etykietami (najczęstsze etykiety i procent elementów bez etykiety), elementy ocenione przez polityki DLP i naruszenia, a także endorsement i opisy. Dokumentacja \"Purview hub\" przekierowuje dziś do opisu sekcji Govern. Jeśli w starszych materiałach (i na egzaminie) zobaczysz \"Purview hub\", myśl: \"raporty governance, dziś w Govern\"."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj funkcję do celu",
+     "pairs": [
+      {
+       "left": "Sensitivity label",
+       "right": "Klasyfikacja i ochrona, która podróżuje z eksportem"
+      },
+      {
+       "left": "Downstream inheritance",
+       "right": "Etykieta modelu przechodzi na raporty"
+      },
+      {
+       "left": "Protection policy",
+       "right": "Blokuje dostęp wszystkim spoza listy dla etykiety"
+      },
+      {
+       "left": "DLP policy tip",
+       "right": "Ostrzeżenie dla właściciela o wrażliwych danych"
+      },
+      {
+       "left": "Sekcja Govern",
+       "right": "Raport pokrycia etykietami i DLP"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Szefowa bezpieczeństwa pyta: \"Mamy RLS na wszystkich modelach, po co nam jeszcze etykiety i DLP?\". Jak odpowiesz?",
+     "answer": "RLS ogranicza, które wiersze widzi użytkownik w modelu, ale nie mówi nic o tym, co dzieje się z danymi, gdy już je zobaczył i wyeksportował. Etykieta z szyfrowaniem chroni plik po wyjściu z Fabric, protection policy blokuje dostęp do całych elementów o danej klasyfikacji, a DLP wykrywa wrażliwe dane tam, gdzie nikt ich nie zaplanował (np. CSV z PESEL-ami w Lakehouse), i alarmuje. To różne warstwy: dostęp, klasyfikacja i wykrywanie."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Model nie ma labela**\" to częste znalezisko w raporcie Govern. \"**Włączmy mandatory labeling**\" znaczy: bez etykiety nie zapiszesz. \"**DLP odpaliło na lakehousie**\" mówi ktoś, kto dostał policy tip. \"**Etykieta poszła w dół**\" opisuje downstream inheritance. \"**To jest w Purview, pogadaj z compliance**\" przypomina, że polityki etykiet i DLP definiuje zespół zgodności, nie zespół BI. A \"**Purview hub przeniósł się do Govern**\" usłyszysz od kogoś, kto szuka starego raportu."
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: Purview",
+     "cards": [
+      {
+       "front": "Sensitivity label",
+       "back": "Etykieta poufności z Purview Information Protection; może szyfrować i podróżuje z eksportem."
+      },
+      {
+       "front": "Mandatory labeling",
+       "back": "Ustawienie wymagające nadania etykiety przed zapisem elementu."
+      },
+      {
+       "front": "DLP",
+       "back": "Data loss prevention: wykrywanie wrażliwych danych i działania (tip, alert, blokada)."
+      },
+      {
+       "front": "Protection policy",
+       "back": "Polityka Purview kontrolująca dostęp do elementów Fabric na podstawie etykiety."
+      },
+      {
+       "front": "Govern (OneLake catalog)",
+       "back": "Sekcja z raportami i rekomendacjami governance; przejęła rolę dawnego Purview hub."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Sensitivity labels klasyfikują elementy, dziedziczą się ze źródeł i w dół, a z szyfrowaniem chronią dane po eksporcie.",
+      "Protection policies blokują dostęp do elementów z daną etykietą wszystkim spoza wskazanej listy.",
+      "DLP wykrywa wrażliwe informacje w modelach i elementach Fabric i reaguje: policy tip, alert, e-mail, ograniczenie dostępu.",
+      "Etykiety, protection policies, DLP i Audit wymagają licencji Purview; endorsement, domeny i lineage są w Fabric.",
+      "Raporty dawnego Purview hub znajdziesz dziś w sekcji Govern w OneLake catalog."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Microsoft Purview",
+     "definition": "Rodzina usług Microsoft do ochrony informacji, zgodności i governance danych, zintegrowana z Fabric."
+    },
+    {
+     "term": "Sensitivity label",
+     "definition": "Etykieta poufności z Purview Information Protection nadawana elementom; może wymuszać szyfrowanie i podróżuje z eksportem."
+    },
+    {
+     "term": "Downstream inheritance",
+     "definition": "Automatyczne przenoszenie etykiety z elementu na elementy od niego zależne, np. z modelu na raporty."
+    },
+    {
+     "term": "Mandatory labeling",
+     "definition": "Ustawienie wymagające nadania etykiety przed zapisem lub publikacją elementu."
+    },
+    {
+     "term": "Data loss prevention (DLP)",
+     "definition": "Polityki wykrywające wrażliwe informacje w danych i uruchamiające działania: ostrzeżenie, alert, ograniczenie dostępu."
+    },
+    {
+     "term": "Policy tip",
+     "definition": "Ostrzeżenie widoczne przy elemencie, informujące właściciela o dopasowaniu polityki DLP."
+    },
+    {
+     "term": "Protection policy",
+     "definition": "Polityka Purview, która dla elementów z daną etykietą zostawia dostęp tylko wskazanym użytkownikom i grupom."
+    },
+    {
+     "term": "Purview hub",
+     "definition": "Dawny punkt wejścia w Fabric z raportami o etykietach, endorsement i DLP; dziś te informacje są w sekcji Govern OneLake catalog."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Information protection in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/governance/information-protection",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Etykiety w Fabric: wymagania, dziedziczenie, eksport, ograniczenia."
+    },
+    {
+     "title": "Get started with DLP policies for Fabric and Power BI",
+     "url": "https://learn.microsoft.com/en-us/purview/dlp-powerbi-get-started",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Jak działają polityki DLP, kiedy są oceniane i jakie mają działania."
+    },
+    {
+     "title": "Protection policies in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/governance/protection-policies-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Kontrola dostępu do elementów na podstawie etykiet."
+    },
+    {
+     "title": "Use Microsoft Purview to govern Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/governance/microsoft-purview-fabric",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Przegląd integracji Purview z Fabric, w tym katalog i audyt."
+    },
+    {
+     "title": "Power BI implementation planning: Information protection and DLP",
+     "url": "https://learn.microsoft.com/en-us/power-bi/guidance/powerbi-implementation-planning-info-protection",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Planowanie etykiet i DLP z perspektywy wdrożenia Power BI/Fabric."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f10-l4-q1",
+     "type": "single",
+     "question": "Model ma etykietę \"Poufne\" z szyfrowaniem. Użytkownik eksportuje dane z raportu do Excela i wysyła plik osobie spoza firmy. Co się stanie?",
+     "options": [
+      "Plik otworzy się normalnie, etykiety nie działają poza Fabric",
+      "Plik zostanie automatycznie usunięty po 24 godzinach",
+      "Eksport jest zawsze zablokowany dla elementów z etykietą",
+      "Plik zachowa etykietę i szyfrowanie; osoba bez uprawnień w polityce etykiety go nie otworzy"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Przy wspieranych ścieżkach eksportu etykieta i ochrona zostają w pliku. Eksport nie jest automatycznie blokowany (to decyzja tenant settings), a pliki się nie samousuwają."
+    },
+    {
+     "id": "f10-l4-q2",
+     "type": "truefalse",
+     "question": "Etykieta \"Poufne\" na modelu semantycznym automatycznie ogranicza widoczne wiersze do danych z działu użytkownika.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Etykieta klasyfikuje i chroni element, ale nie filtruje wierszy. Do tego służy RLS lub OneLake security."
+    },
+    {
+     "id": "f10-l4-q3",
+     "type": "multi",
+     "question": "Jakie działania może wykonać polityka DLP dla Fabric i Power BI? (wybierz wszystkie)",
+     "options": [
+      "Dodać policy tip do elementu",
+      "Ograniczyć dostęp do elementu",
+      "Zarejestrować alert w portalu Purview i wysłać e-mail",
+      "Automatycznie usunąć wrażliwe kolumny z tabeli"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "DLP ostrzega, alarmuje i może ograniczyć dostęp. Nie modyfikuje danych w tabelach."
+    },
+    {
+     "id": "f10-l4-q4",
+     "type": "single",
+     "question": "Gdzie w 2026 roku szukasz raportu o pokryciu elementów etykietami poufności w całym tenancie?",
+     "options": [
+      "W Fabric Capacity Metrics",
+      "W Power BI Desktop",
+      "W sekcji Govern w OneLake catalog (dawny Purview hub)",
+      "W ustawieniach każdego workspace"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Raport Govern konsoliduje informacje o etykietach, DLP i endorsement, które wcześniej były w Purview hub. Capacity Metrics dotyczy zużycia CU."
+    },
+    {
+     "id": "f10-l4-q5",
+     "type": "single",
+     "question": "Co z poniższych NIE wymaga licencji Microsoft Purview?",
+     "options": [
+      "Protection policies",
+      "Sensitivity labels",
+      "Polityki DLP",
+      "Endorsement (Promoted, Certified)"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Endorsement jest wbudowany w Fabric. Etykiety, DLP i protection policies to funkcje Purview z odpowiednim licencjonowaniem."
+    }
+   ]
+  },
+  {
+   "id": "f10-l5",
+   "title": "Admin portal i monitoring: tenant settings, audit logs, \"Admin monitoring workspace\"",
+   "subtitle": "\"Kto wyeksportował te dane w zeszłym miesiącu?\" Centrum dowodzenia admina Fabric: ustawienia, logi audytu i gotowe raporty o tenancie.",
+   "minutes": 30,
+   "objectives": [
+    "Wymienisz role administracyjne w Fabric i zakres każdej z nich",
+    "Wyjaśnisz, jak działają tenant settings: grupy zabezpieczeń, delegowanie do capacity, domen i workspace'ów",
+    "Odnajdziesz aktywności użytkowników w Purview Audit i przez Activity Events API",
+    "Opiszesz \"Admin monitoring workspace\" i raport Govern oraz odróżnisz je od Monitoring hub i Capacity Metrics"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Poniedziałek. Dział prawny pyta: \"Czy ktoś eksportował dane klientów do Excela w ostatnim miesiącu? Kto i ile razy?\". W tym samym tygodniu CFO pyta, ile mamy raportów, z których nikt nie korzysta, a zespół bezpieczeństwa chce wiedzieć, czy \"Publish to web\" jest na pewno wyłączone.\n\nTo pytania do **administratora Fabric**. Nawet jeśli nim nie jesteś, jako architekt BI musisz wiedzieć, gdzie leżą te odpowiedzi i jak o nie poprosić."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Centrum dowodzenia budynku",
+     "text": "Admin Fabric ma swoje **centrum dowodzenia**. **Tenant settings** to tablica przełączników: które drzwi są otwarte i dla kogo. **Audit log** to nagranie z kamer: kto, którędy i o której przeszedł. **Admin monitoring workspace** to gotowe raporty ochrony: ile osób weszło, które pomieszczenia stoją puste, gdzie brakuje zamków. **Monitoring hub** i **Capacity Metrics** to z kolei liczniki zużycia prądu i wody: przydatne, ale to inna tablica."
+    },
+    {
+     "type": "heading",
+     "text": "Kto jest kim: role administracyjne"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Rola",
+      "Gdzie się ją nadaje",
+      "Zakres"
+     ],
+     "rows": [
+      [
+       "Fabric administrator",
+       "Rola Microsoft Entra ID (lub Power Platform admin, Global admin)",
+       "Cały tenant: tenant settings, domeny, audyt, wszystkie workspace'y"
+      ],
+      [
+       "Capacity admin",
+       "Ustawienia capacity",
+       "Przypisywanie workspace'ów, ustawienia i delegowane tenant settings na capacity"
+      ],
+      [
+       "Domain admin",
+       "Ustawienia domeny",
+       "Domena: przypisania, delegowane ustawienia, certyfikacja"
+      ],
+      [
+       "Workspace admin",
+       "Rola w workspace",
+       "Jeden workspace: role, Git, ustawienia, licencja"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Tenant settings: przełączniki dla całej organizacji"
+    },
+    {
+     "type": "text",
+     "text": "W **Admin portal** (oraz w nowszym doświadczeniu: OneLake catalog → Govern → Configurations) admin znajduje setki ustawień pogrupowanych tematycznie: Fabric, eksport i udostępnianie, integracje, Git, Copilot i Azure OpenAI, ustawienia deweloperskie (service principal), OneLake, informacje poufne i inne. Każde ustawienie ma trzy możliwe stany: **wyłączone**, **włączone dla całej organizacji** albo **włączone dla wybranych grup zabezpieczeń** (z opcją wykluczenia innych grup).\n\nCzęść ustawień można **delegować**: admin tenanta pozwala, by admin capacity, domeny lub workspace nadpisał ustawienie w swoim zakresie. Przykład: certyfikacja włączona dla tenanta, ale lista recenzentów definiowana osobno w każdej domenie."
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Kaskada ustawień",
+     "caption": "Ustawienie tenanta jest domyślne. Jeśli admin pozwolił na delegację, niższy poziom może je nadpisać w swoim zakresie.",
+     "items": [
+      {
+       "label": "Tenant",
+       "sub": "Fabric admin: ustawienia domyślne"
+      },
+      {
+       "label": "Capacity",
+       "sub": "delegowane ustawienia dla capacity"
+      },
+      {
+       "label": "Domain",
+       "sub": "delegowane ustawienia dla domeny"
+      },
+      {
+       "label": "Workspace",
+       "sub": "ustawienia workspace i delegacje"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Ustawienia, które warto sprawdzić w pierwszej kolejności",
+     "text": "\"**Users can create Fabric items**\" (kto może tworzyć elementy Fabric), \"**Publish to web**\" (publiczne linki bez logowania), eksport do Excel/CSV/PDF, \"**Allow shareable links to grant access to everyone in your organization**\", udostępnianie gościom, ustawienia service principal (\"Service principals can call Fabric public APIs\"), ustawienia Git integration i Copilot. Złota zasada: **włączaj dla grup, nie dla całej organizacji**, i opisuj, dlaczego dana grupa ma dostęp."
+    },
+    {
+     "type": "heading",
+     "text": "Audyt: kto, co, kiedy"
+    },
+    {
+     "type": "text",
+     "text": "Aktywności użytkowników w Fabric (otwarcie raportu, eksport, udostępnienie, zmiana uprawnień, utworzenie Lakehouse, uruchomienie notebooka, zmiana tenant settings) trafiają do **Microsoft Purview Audit**. Przeszukujesz je w portalu Purview (Audit → wyszukiwanie po dacie, użytkowniku, aktywności, workload Power BI/Fabric). Retencja zależy od licencji Audit (Standard ma domyślnie 180 dni, Premium dłużej).\n\nDrugą drogą jest **Activity Events API** (admin REST API Power BI/Fabric), z którego korzystają cmdlety PowerShell i narzędzia monitorujące. Zwraca zdarzenia dla jednego dnia UTC na wywołanie i sięga do 30 dni wstecz, dlatego zespoły codziennie zrzucają te dane do własnego Lakehouse lub Eventhouse i trzymają dłużej. Dostęp do danych w OneLake przez API audytuje dodatkowo **OneLake diagnostics**."
+    },
+    {
+     "type": "code",
+     "language": "powershell",
+     "title": "Eksporty raportów z jednego dnia (Activity Events API)",
+     "code": "Connect-PowerBIServiceAccount   # konto admina lub SPN z dostępem do admin API\n\n$events = Get-PowerBIActivityEvent `\n    -StartDateTime '2026-12-01T00:00:00' `\n    -EndDateTime   '2026-12-01T23:59:59' `\n    -ActivityType  'ExportReport' |\n    ConvertFrom-Json\n\n$events | Group-Object UserId |\n    Sort-Object Count -Descending |\n    Select-Object Name, Count -First 10",
+     "caption": "Moduł `MicrosoftPowerBIMgmt` loguje się do usługi, a `Get-PowerBIActivityEvent` pobiera zdarzenia eksportu raportów z jednego dnia (zakres musi mieścić się w jednym dniu UTC). Wynik JSON zamieniamy na obiekty, grupujemy po użytkowniku i pokazujemy 10 osób, które eksportowały najczęściej. W praktyce taki skrypt uruchamia się codziennie i zapisuje wynik do Lakehouse."
+    },
+    {
+     "type": "linechart",
+     "title": "Eksporty do Excela dziennie (ilustracyjnie)",
+     "caption": "Przykład tego, co widać po zebraniu danych audytowych w Lakehouse: nagły skok eksportów w jednym dniu to sygnał do sprawdzenia, kto i co eksportował.",
+     "xLabel": "Dzień grudnia",
+     "yLabel": "Liczba eksportów",
+     "series": [
+      {
+       "name": "Wszyscy użytkownicy",
+       "points": [
+        [
+         1,
+         42
+        ],
+        [
+         2,
+         38
+        ],
+        [
+         3,
+         45
+        ],
+        [
+         4,
+         40
+        ],
+        [
+         5,
+         44
+        ],
+        [
+         6,
+         12
+        ],
+        [
+         7,
+         9
+        ],
+        [
+         8,
+         41
+        ],
+        [
+         9,
+         186
+        ],
+        [
+         10,
+         47
+        ],
+        [
+         11,
+         43
+        ],
+        [
+         12,
+         39
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "\"Admin monitoring workspace\" i raport Govern"
+    },
+    {
+     "type": "text",
+     "text": "**Admin monitoring workspace** (preview) to specjalny workspace instalowany automatycznie przy pierwszym otwarciu przez admina Fabric. Zawiera model semantyczny i raport administracyjny, odświeżane codziennie. Dziś głównym doświadczeniem jest **raport Govern** w OneLake catalog: inwentarz elementów, capacity, domeny, workspace'y, użycie funkcji (feature usage and adoption), aktywności, udostępnienia, endorsement, opisy, pokrycie etykietami i aktywność DLP. Admin może udostępnić raporty osobom bez roli admina (np. zespołowi CoE) przez rolę Viewer albo zbudować własne raporty na modelu z tego workspace."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Narzędzie",
+      "Dla kogo",
+      "Na jakie pytanie odpowiada"
+     ],
+     "rows": [
+      [
+       "Tenant settings",
+       "Fabric admin",
+       "Co wolno w organizacji i komu?"
+      ],
+      [
+       "Purview Audit",
+       "Admin, compliance",
+       "Kto co zrobił i kiedy?"
+      ],
+      [
+       "Admin monitoring / Govern",
+       "Admin, CoE",
+       "Co mamy w tenancie, co jest używane, gdzie są luki?"
+      ],
+      [
+       "Monitoring hub",
+       "Każdy użytkownik",
+       "Czy moje pipeline'y, notebooki i odświeżenia działają?"
+      ],
+      [
+       "Capacity Metrics app",
+       "Admin capacity",
+       "Ile CU zużywamy i czy jest throttling? (moduł 11)"
+      ],
+      [
+       "Workspace monitoring (preview)",
+       "Zespół workspace",
+       "Szczegółowe logi i metryki elementów w Eventhouse"
+      ]
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f10-l5-c1",
+      "type": "single",
+      "question": "Dział prawny pyta, kto eksportował raport z danymi klientów 4 miesiące temu. Activity Events API zwraca dane tylko z ostatnich 30 dni, a firma nie zbierała ich wcześniej. Gdzie jeszcze szukać?",
+      "options": [
+       "W Monitoring hub",
+       "Nigdzie, dane audytowe w Fabric nie istnieją",
+       "W Fabric Capacity Metrics",
+       "W Microsoft Purview Audit, w ramach retencji wynikającej z licencji"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Purview Audit przechowuje aktywności zgodnie z retencją licencji (np. 180 dni w Audit Standard), więc 4 miesiące mieszczą się w typowej retencji. Monitoring hub pokazuje uruchomienia elementów, a Capacity Metrics zużycie CU, nie aktywności użytkowników."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Pierwszy tydzień nowego admina Fabric",
+     "prompt": "Ułóż działania w rozsądnej kolejności.",
+     "items": [
+      "Przejrzyj tenant settings i zawęź ryzykowne do grup",
+      "Uruchom Admin monitoring workspace i raport Govern",
+      "Ustaw codzienny zrzut Activity Events do Lakehouse",
+      "Udostępnij raporty administracyjne zespołowi CoE",
+      "Zaplanuj przegląd ustawień i dostępu co kwartał"
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj pytanie do narzędzia",
+     "pairs": [
+      {
+       "left": "Czy Publish to web jest wyłączone?",
+       "right": "Tenant settings"
+      },
+      {
+       "left": "Kto udostępnił raport gościowi?",
+       "right": "Purview Audit"
+      },
+      {
+       "left": "Ile elementów nie ma etykiety?",
+       "right": "Raport Govern"
+      },
+      {
+       "left": "Dlaczego mój pipeline padł w nocy?",
+       "right": "Monitoring hub"
+      },
+      {
+       "left": "Czy capacity była throttlowana?",
+       "right": "Capacity Metrics app"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twoja firma nie ma jeszcze żadnego monitoringu. Masz pół dnia. Co zrobisz najpierw i dlaczego?",
+     "answer": "Najpierw tenant settings: to one decydują o największych ryzykach (Publish to web, eksport, udostępnianie gościom, linki dla organizacji), a zmiana zajmuje minuty. Potem uruchamiam Admin monitoring workspace, żeby mieć inwentarz i raport Govern bez pisania kodu. Na koniec stawiam codzienny zrzut Activity Events do Lakehouse (notebook lub pipeline), bo API pamięta tylko 30 dni, a każdy dzień zwłoki to utracona historia, jeśli retencja Purview Audit okaże się za krótka."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Sprawdź w tenant settings, czy jest włączone dla grupy**\" to pierwsza diagnostyka, gdy funkcja \"nie działa\". \"**Zrzucamy activity log do lakehouse'a codziennie**\" to standard dojrzałych zespołów. \"**Wyciągnij to z audytu w Purview**\" mówi compliance. \"**Admin monitoring się nie odświeża**\" bywa skutkiem tego, że admin dostał rolę przez grupę, a nie bezpośrednio. \"**Nie mieszaj Monitoring hub z audytem**\" przypomina, że jedno to uruchomienia elementów, a drugie to aktywności ludzi."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Role admina: Fabric admin (tenant), capacity admin, domain admin, workspace admin; każda ma swój zakres.",
+      "Tenant settings włączaj dla grup zabezpieczeń; część z nich można delegować do capacity, domen i workspace'ów.",
+      "Aktywności użytkowników są w Purview Audit; Activity Events API sięga 30 dni, więc zbieraj dane codziennie.",
+      "Admin monitoring workspace (preview) i raport Govern dają inwentarz, użycie, udostępnienia, etykiety i DLP.",
+      "Monitoring hub (uruchomienia), Capacity Metrics (CU) i workspace monitoring to inne narzędzia niż audyt."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Fabric administrator",
+     "definition": "Rola Microsoft Entra ID dająca pełne uprawnienia administracyjne w Fabric dla całego tenanta."
+    },
+    {
+     "term": "Admin portal",
+     "definition": "Portal administracyjny Fabric z tenant settings, zarządzaniem capacity, domenami i workspace'ami."
+    },
+    {
+     "term": "Tenant setting delegation",
+     "definition": "Pozwolenie, by admin capacity, domeny lub workspace nadpisał wybrane ustawienie tenanta w swoim zakresie."
+    },
+    {
+     "term": "Microsoft Purview Audit",
+     "definition": "Usługa przechowująca i udostępniająca do przeszukiwania zdarzenia aktywności użytkowników, także z Fabric."
+    },
+    {
+     "term": "Activity Events API",
+     "definition": "Admin REST API zwracające zdarzenia aktywności z jednego dnia UTC na wywołanie, do 30 dni wstecz."
+    },
+    {
+     "term": "Admin monitoring workspace",
+     "definition": "Automatycznie instalowany workspace (preview) z modelem i raportami administracyjnymi, odświeżanymi codziennie."
+    },
+    {
+     "term": "Monitoring hub",
+     "definition": "Widok dla użytkowników pokazujący uruchomienia i status elementów, do których mają dostęp."
+    },
+    {
+     "term": "OneLake diagnostics",
+     "definition": "Funkcja rejestrująca dostęp do danych przez API OneLake do wybranego Lakehouse."
+    }
+   ],
+   "resources": [
+    {
+     "title": "What is Microsoft Fabric administration?",
+     "url": "https://learn.microsoft.com/en-us/fabric/admin/admin-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Role i narzędzia administracyjne w Fabric."
+    },
+    {
+     "title": "Tenant settings index",
+     "url": "https://learn.microsoft.com/en-us/fabric/admin/tenant-settings-index",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Pełna lista tenant settings z opisami."
+    },
+    {
+     "title": "What is the admin monitoring workspace?",
+     "url": "https://learn.microsoft.com/en-us/fabric/admin/monitoring-workspace",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Instalacja, udostępnianie i zawartość workspace monitoringu admina."
+    },
+    {
+     "title": "Track user activities in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/admin/track-user-activities",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Audyt aktywności w Purview i przez API."
+    },
+    {
+     "title": "Power BI implementation planning: Auditing and monitoring",
+     "url": "https://learn.microsoft.com/en-us/power-bi/guidance/powerbi-implementation-planning-auditing-monitoring-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Jak zaplanować audyt i monitoring na poziomie tenanta i zespołów."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f10-l5-q1",
+     "type": "single",
+     "question": "Chcesz, by tylko zespół BI-Champions mógł tworzyć elementy Fabric. Jak ustawisz \"Users can create Fabric items\"?",
+     "options": [
+      "Włączone dla wybranej grupy zabezpieczeń BI-Champions",
+      "Wyłączone, a potem nadanie roli Admin w workspace",
+      "Włączone dla całej organizacji",
+      "To ustawienie konfiguruje się w Power BI Desktop"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Tenant settings można włączyć dla wybranych grup zabezpieczeń. Rola w workspace nie omija wyłączonego ustawienia tenanta, a Desktop nie ma tych ustawień."
+    },
+    {
+     "id": "f10-l5-q2",
+     "type": "single",
+     "question": "Codzienny skrypt pobiera Activity Events. Dlaczego warto zapisywać wynik do własnego Lakehouse?",
+     "options": [
+      "Bo Purview Audit nie zawiera zdarzeń Fabric",
+      "Bo API zwraca dane tylko do 30 dni wstecz, a analiza trendów wymaga dłuższej historii",
+      "Bo inaczej capacity jest throttlowana",
+      "Bo API działa tylko w weekendy"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Activity Events API sięga do 30 dni. Własne składowanie daje dłuższą historię i wygodną analizę (Direct Lake, KQL). Purview Audit zawiera zdarzenia Fabric, ale z retencją zależną od licencji."
+    },
+    {
+     "id": "f10-l5-q3",
+     "type": "truefalse",
+     "question": "Monitoring hub pokazuje każdemu użytkownikowi wszystkie aktywności wszystkich użytkowników w tenancie.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Monitoring hub pokazuje uruchomienia (pipeline, notebook, odświeżenia) tylko dla elementów, do których użytkownik ma uprawnienia. Aktywności ludzi to domena audytu."
+    },
+    {
+     "id": "f10-l5-q4",
+     "type": "single",
+     "question": "Zespół CoE (bez roli admina) ma analizować użycie funkcji i udostępnienia w tenancie. Co zrobisz?",
+     "options": [
+      "Nadasz im rolę Fabric administrator",
+      "Udostępnisz im raporty z Admin monitoring workspace (np. rolą Viewer) lub raport Govern",
+      "Wyślesz im co miesiąc pliki CSV",
+      "Nic, raporty admina są niedostępne dla innych"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Admin może udostępnić zawartość Admin monitoring workspace osobom bez roli admina. Nadawanie roli Fabric administrator tylko do raportów łamie zasadę najmniejszych uprawnień."
+    },
+    {
+     "id": "f10-l5-q5",
+     "type": "multi",
+     "question": "Które poziomy mogą otrzymać delegowane tenant settings? (wybierz wszystkie)",
+     "options": [
+      "Workspace",
+      "Domain",
+      "Capacity",
+      "Pojedyncza wizualizacja w raporcie"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Delegacja działa na poziomach capacity, domeny i workspace (dla wybranych ustawień). Wizualizacje nie mają ustawień administracyjnych."
+    }
+   ]
+  },
+  {
+   "id": "f10-l6",
+   "title": "Governance playbook: centralnie czy self-service, centrum doskonałości, konwencje nazw",
+   "subtitle": "Ani \"wszystko przez IT\", ani \"dziki zachód\". Jak ułożyć zasady gry, żeby ludzie chcieli z nich korzystać.",
+   "minutes": 30,
+   "objectives": [
+    "Porównasz trzy strategie własności treści: business-led self-service, managed self-service i enterprise",
+    "Opiszesz rolę i modele Center of Excellence (CoE) oraz społeczności championów",
+    "Zaprojektujesz konwencje nazw dla workspace'ów, elementów i obiektów w danych",
+    "Złożysz minimalny playbook governance z elementów z całego modułu"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Firma A: każdy raport zamawia się przez ticket w IT, czas oczekiwania 6 tygodni. Biznes robi więc wszystko w Excelu i prywatnych plikach .pbix, a \"oficjalny\" BI świeci pustkami. Firma B: każdy może wszystko, w tenancie jest 4000 workspace'ów, 900 modeli \"Sprzedaż\" i nikt nie wie, które liczby są prawdziwe.\n\nObie firmy mają **problem z governance**, tylko z przeciwnych stron. Dobry governance nie polega na zakazach, tylko na tym, żeby **właściwa droga była najłatwiejsza**. W tej lekcji złożysz wszystko z modułów 9 i 10 w praktyczny playbook."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Urbanistyka",
+     "text": "Miasto nie projektuje każdego ogródka, ale buduje **drogi, wodociągi i przepisy budowlane**. Mieszkańcy swobodnie urządzają swoje działki, ale nie mogą postawić fabryki w środku osiedla. W Fabric: zespół centralny buduje \"infrastrukturę\" (capacity, domeny, certyfikowane modele, gold w Lakehouse, szablony, proces CI/CD), a biznes swobodnie buduje raporty i analizy na tej infrastrukturze, w wyznaczonych strefach."
+    },
+    {
+     "type": "heading",
+     "text": "Trzy strategie własności treści"
+    },
+    {
+     "type": "text",
+     "text": "Przewodnik Microsoft \"Fabric adoption roadmap\" opisuje trzy strategie własności i zarządzania treścią. **Business-led self-service**: wszystko tworzą i utrzymują twórcy w jednostkach biznesowych (podejście oddolne). **Managed self-service**: dane (np. Lakehouse gold i modele semantyczne) należą do zespołu centralnego, a biznes odpowiada za raporty. To podejście nazywane \"dyscypliną w rdzeniu i elastycznością na brzegach\". **Enterprise**: całą treść tworzy i utrzymuje zespół centralny. Organizacje zwykle używają wszystkich trzech naraz, w różnych obszarach."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Spektrum własności treści",
+     "caption": "Im bardziej w prawo, tym więcej kontroli i jakości, ale mniej szybkości i swobody. Większość firm celuje w środek dla kluczowych danych.",
+     "items": [
+      {
+       "label": "Business-led",
+       "sub": "biznes tworzy i utrzymuje wszystko"
+      },
+      {
+       "label": "Managed self-service",
+       "sub": "dane centralnie, raporty w biznesie"
+      },
+      {
+       "label": "Enterprise",
+       "sub": "wszystko tworzy zespół centralny"
+      }
+     ]
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Za mało governance",
+      "points": [
+       "Dziesiątki wersji tych samych miar i modeli",
+       "Dane wrażliwe w nieznanych miejscach",
+       "Nikt nie wie, czemu ufać",
+       "Koszty capacity rosną bez kontroli"
+      ]
+     },
+     "right": {
+      "title": "Za dużo governance",
+      "points": [
+       "Kolejki ticketów i tygodnie czekania",
+       "Shadow BI w Excelu i prywatnych plikach",
+       "Zespół centralny jako wąskie gardło",
+       "Platforma jest bezpieczna, ale nieużywana"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Center of Excellence: kto pilnuje, kto pomaga"
+    },
+    {
+     "type": "text",
+     "text": "**CoE** (Center of Excellence) to zespół odpowiedzialny za strategię i sukces platformy: standardy, szablony, szkolenia, wsparcie, społeczność, monitoring adopcji. Roadmapa opisuje kilka modeli: **scentralizowany** (jeden zespół usług wspólnych), **zunifikowany** (jeden zespół, ale z ludźmi osadzonymi w działach), **federacyjny** (centralny zespół plus satelity w jednostkach biznesowych) i **zdecentralizowany** (osobne CoE w jednostkach). Łatwo zacząć od scentralizowanego i ewoluować do federacyjnego, w miarę jak rośnie dojrzałość.\n\nNiezbędny element to **społeczność**: champions w działach, kanał Q&A, regularne \"office hours\". Federacyjne CoE świetnie pasuje do **domen**: admin domeny i champions z danej jednostki to naturalni partnerzy zespołu centralnego."
+    },
+    {
+     "type": "diagram",
+     "kind": "cycle",
+     "title": "Pętla governance",
+     "caption": "Governance to nie dokument, który się pisze raz. To pętla: zasady, umożliwienie, pomiar i poprawka.",
+     "items": [
+      {
+       "label": "Zdefiniuj zasady",
+       "sub": "własność, bezpieczeństwo, certyfikacja"
+      },
+      {
+       "label": "Umożliw",
+       "sub": "szablony, szkolenia, wsparcie"
+      },
+      {
+       "label": "Wdroż narzędzia",
+       "sub": "domeny, tenant settings, etykiety"
+      },
+      {
+       "label": "Monitoruj",
+       "sub": "raport Govern, audyt, adopcja"
+      },
+      {
+       "label": "Popraw",
+       "sub": "przegląd kwartalny, feedback"
+      }
+     ],
+     "center": "CoE"
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f10-l6-c1",
+      "type": "single",
+      "question": "Duża firma z silnymi działami (Sprzedaż, Finanse, Produkcja), każdy z własnymi analitykami. Zespół centralny jest mały. Który model CoE pasuje najlepiej?",
+      "options": [
+       "Brak CoE, każdy dział robi po swojemu",
+       "Federacyjny: mały zespół centralny ustala standardy i platformę, a satelity w działach (z domenami i championami) wdrażają je u siebie",
+       "Scentralizowany: wszystko robi zespół centralny",
+       "Enterprise: biznes niczego nie tworzy"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Federacyjny model łączy wspólne standardy z wiedzą domenową w działach i dobrze pasuje do domen Fabric. Mały zespół centralny nie obsłuży wszystkiego sam, a brak CoE prowadzi do chaosu."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Konwencje nazw: nudne, ale bezcenne"
+    },
+    {
+     "type": "text",
+     "text": "Nazwy to pierwsza warstwa dokumentacji. Dobra konwencja pozwala z samej nazwy odczytać **domenę, warstwę, środowisko i typ**. Pomaga to w OneLake catalog, w lineage, w skryptach automatyzacji (moduł 9) i przy audytach. Unikaj spacji i polskich znaków w nazwach technicznych (Lakehouse, tabele, kolumny), bo utrudniają SQL i Spark. Nazwy widoczne dla odbiorców (miary, kolumny w modelu, raporty) mogą być przyjazne i po polsku."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Obiekt",
+      "Wzorzec",
+      "Przykład"
+     ],
+     "rows": [
+      [
+       "Workspace",
+       "DOMENA-Warstwa-ŚRODOWISKO",
+       "SALES-Data-PROD, FIN-BI-DEV"
+      ],
+      [
+       "Lakehouse",
+       "lh_warstwa_obszar",
+       "lh_gold_sales, lh_bronze_crm"
+      ],
+      [
+       "Warehouse",
+       "wh_obszar",
+       "wh_finance"
+      ],
+      [
+       "Notebook / pipeline",
+       "nb_ / pl_ + czasownik_obiekt",
+       "nb_load_orders, pl_daily_sales"
+      ],
+      [
+       "Tabele w gold",
+       "fact_ / dim_ + snake_case",
+       "fact_sales, dim_customer"
+      ],
+      [
+       "Model semantyczny / raport",
+       "nazwa biznesowa",
+       "Sprzedaż – Zarząd, Raport marż"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Konwencja, której nikt nie zna, nie istnieje",
+     "text": "Nawet najlepszy standard umrze, jeśli jest w PDF-ie na SharePoint, którego nikt nie czyta. Wbuduj go w narzędzia: workspace'y twórz skryptem (CLI/API) z poprawną nazwą, domeną i rolami; sprawdzaj nazwy w bramkach CI (moduł 9, lekcja 6); pokazuj odstępstwa w raporcie z danych audytowych. Reguła, którą automat sprawdza, działa. Reguła, o którą trzeba prosić, nie działa."
+    },
+    {
+     "type": "steps",
+     "title": "Minimalny playbook governance (wersja 1.0)",
+     "steps": [
+      {
+       "title": "Własność",
+       "text": "Dla każdej domeny: właściciel biznesowy (domain admin), właściciele kluczowych modeli i Lakehouse'ów gold, model własności (managed self-service dla danych firmowych)."
+      },
+      {
+       "title": "Workspace'y",
+       "text": "Proces tworzenia: kto może, wzorzec nazwy, przypisanie do domeny i capacity, role dla grup Entra ID, rozdział danych i BI, środowiska DEV/TEST/PROD."
+      },
+      {
+       "title": "Bezpieczeństwo",
+       "text": "Tenant settings zawężone do grup; odbiorcy przez aplikacje; RLS lub OneLake security dla danych wrażliwych; etykiety domyślne i dziedziczone; DLP dla danych osobowych."
+      },
+      {
+       "title": "Zaufanie",
+       "text": "Certyfikacja delegowana do domen z checklistą; Master data dla danych wzorcowych; opisy i tagi; zasada \"raporty firmowe tylko na certyfikowanych modelach\"."
+      },
+      {
+       "title": "Cykl życia",
+       "text": "Git i deployment pipelines lub fabric-cicd dla treści firmowych; brak edycji w PROD; przegląd i archiwizacja nieużywanych elementów co kwartał."
+      },
+      {
+       "title": "Wsparcie i pomiar",
+       "text": "Szkolenia, champions, kanał Q&A; raport Govern, audyt i Capacity Metrics jako źródła KPI governance; przegląd zasad co kwartał."
+      }
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Od czego zacząć governance w firmie bez zasad",
+     "prompt": "Ułóż kroki od pierwszego do ostatniego.",
+     "items": [
+      "Znajdź sponsora i powołaj małe CoE",
+      "Przejrzyj tenant settings i zamknij największe ryzyka",
+      "Zaprojektuj domeny i konwencje nazw",
+      "Wprowadź certyfikację kluczowych modeli",
+      "Zbuduj społeczność championów i szkolenia",
+      "Mierz i poprawiaj co kwartał"
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj strategię do opisu",
+     "pairs": [
+      {
+       "left": "Business-led self-service",
+       "right": "Biznes tworzy i utrzymuje wszystko sam"
+      },
+      {
+       "left": "Managed self-service",
+       "right": "Dane centralnie, raporty w biznesie"
+      },
+      {
+       "left": "Enterprise",
+       "right": "Całą treść tworzy zespół centralny"
+      },
+      {
+       "left": "Federated CoE",
+       "right": "Centralny zespół plus satelity w działach"
+      },
+      {
+       "left": "Champions",
+       "right": "Zaangażowani eksperci w działach, łącznik z CoE"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Zarząd mówi: \"Zablokujmy tworzenie wszystkiego poza IT, wtedy będzie porządek\". Jakie będą skutki i co zaproponujesz zamiast tego?",
+     "answer": "Pełna blokada przeniesie pracę do Excela i prywatnych plików, czyli tam, gdzie nie ma ani bezpieczeństwa, ani audytu (shadow BI), a IT stanie się wąskim gardłem. Zamiast tego proponuję managed self-service: zespół centralny utrzymuje certyfikowane dane i modele w domenach, biznes buduje raporty na tych modelach w swoich workspace'ach, tworzenie elementów Fabric jest włączone dla przeszkolonych grup, a etykiety, DLP i audyt dają kontrolę bez blokowania pracy. Do tego CoE ze szkoleniami i championami."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Discipline at the core, flexibility at the edge**\" to angielska formuła managed self-service. \"**Mamy shadow BI w Excelu**\" to objaw zbyt sztywnego governance. \"**Zgłoś to championowi z twojego działu**\" działa w firmach z dobrą społecznością. \"**To nie przejdzie certyfikacji bez opisów miar**\" mówi recenzent z CoE. \"**Nazwa workspace'u nie trzyma konwencji**\" to typowy komentarz w przeglądzie. A \"**governance to enablement, nie policja**\" to zdanie, które usłyszysz na każdej konferencji o Fabric."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Trzy strategie własności: business-led self-service, managed self-service i enterprise; zwykle używa się ich równolegle.",
+      "Managed self-service (dane centralnie, raporty w biznesie) to częsty cel dla kluczowych danych firmowych.",
+      "CoE wyznacza standardy i wspiera ludzi; model federacyjny dobrze łączy się z domenami Fabric i championami.",
+      "Konwencje nazw kodują domenę, warstwę, środowisko i typ; egzekwuj je automatyzacją, nie dokumentem.",
+      "Playbook łączy własność, workspace'y, bezpieczeństwo, zaufanie, cykl życia i pomiar w jedną pętlę poprawy."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Governance",
+     "definition": "Zasady, role i procesy, które sprawiają, że dane i treści są bezpieczne, wiarygodne i użyteczne, bez blokowania pracy."
+    },
+    {
+     "term": "Business-led self-service",
+     "definition": "Strategia, w której twórcy w jednostkach biznesowych tworzą i utrzymują całą treść."
+    },
+    {
+     "term": "Managed self-service",
+     "definition": "Strategia, w której dane i modele utrzymuje zespół centralny, a biznes tworzy raporty."
+    },
+    {
+     "term": "Enterprise BI",
+     "definition": "Strategia, w której całą treść tworzy i utrzymuje zespół centralny."
+    },
+    {
+     "term": "Center of Excellence (CoE)",
+     "definition": "Zespół odpowiedzialny za standardy, wsparcie, szkolenia i sukces platformy danych w organizacji."
+    },
+    {
+     "term": "Champions network",
+     "definition": "Społeczność zaangażowanych ekspertów w działach, wspierających kolegów i łączących ich z CoE."
+    },
+    {
+     "term": "Shadow BI",
+     "definition": "Raportowanie poza oficjalną platformą (Excel, prywatne pliki), zwykle skutek zbyt restrykcyjnych zasad."
+    },
+    {
+     "term": "Naming convention",
+     "definition": "Ustalony wzorzec nazw dla workspace'ów, elementów i obiektów danych, kodujący np. domenę, warstwę i środowisko."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Microsoft Fabric adoption roadmap",
+     "url": "https://learn.microsoft.com/en-us/power-bi/guidance/fabric-adoption-roadmap",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Seria o adopcji Fabric: kultura danych, własność, CoE, governance."
+    },
+    {
+     "title": "Fabric adoption roadmap: Content ownership and management",
+     "url": "https://learn.microsoft.com/en-us/power-bi/guidance/fabric-adoption-roadmap-content-ownership-and-management",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 25,
+     "note": "Trzy strategie własności treści z przykładami."
+    },
+    {
+     "title": "Fabric adoption roadmap: Center of Excellence",
+     "url": "https://learn.microsoft.com/en-us/power-bi/guidance/fabric-adoption-roadmap-center-of-excellence",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 25,
+     "note": "Rola CoE, struktury (scentralizowana, zunifikowana, federacyjna, zdecentralizowana)."
+    },
+    {
+     "title": "Fabric adoption roadmap: Governance",
+     "url": "https://learn.microsoft.com/en-us/power-bi/guidance/fabric-adoption-roadmap-governance",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 25,
+     "note": "Jak równoważyć kontrolę i swobodę w governance."
+    },
+    {
+     "title": "Governance overview and guidance",
+     "url": "https://learn.microsoft.com/en-us/fabric/governance/governance-compliance-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Mapa funkcji governance w Fabric z zaleceniami, kto za co odpowiada."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f10-l6-q1",
+     "type": "single",
+     "question": "Zespół centralny utrzymuje Lakehouse gold i certyfikowane modele, a analitycy w działach budują na nich własne raporty. Jak nazywa się ta strategia?",
+     "options": [
+      "Enterprise",
+      "Shadow BI",
+      "Managed self-service",
+      "Business-led self-service"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Dane centralnie, raporty w biznesie to managed self-service. Business-led oznacza, że biznes robi wszystko, enterprise, że wszystko robi centrum."
+    },
+    {
+     "id": "f10-l6-q2",
+     "type": "single",
+     "question": "Po wprowadzeniu zakazu tworzenia raportów poza IT liczba plików Excel z danymi z systemów rośnie. Jak to nazwać i co zrobić?",
+     "options": [
+      "To problem capacity, kupić większą",
+      "To błąd DLP, wyłączyć DLP",
+      "To shadow BI; poluzować zasady w kontrolowany sposób (managed self-service, szkolenia, certyfikowane modele)",
+      "To sukces governance, nic nie robić"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Zbyt restrykcyjne zasady wypychają pracę poza platformę. Lepsza jest kontrolowana swoboda na zaufanych danych, z szkoleniami i wsparciem."
+    },
+    {
+     "id": "f10-l6-q3",
+     "type": "multi",
+     "question": "Które praktyki pomagają egzekwować konwencje nazw? (wybierz wszystkie)",
+     "options": [
+      "Tworzenie workspace'ów skryptem z szablonu nazwy",
+      "Sprawdzanie nazw w bramkach CI przy pull requeście",
+      "Dokument PDF, o którym przypomina się raz w roku",
+      "Raport odstępstw z danych audytowych lub raportu Govern"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Automatyzacja i pomiar egzekwują reguły. Dokument bez wbudowania w procesy zwykle nie działa."
+    },
+    {
+     "id": "f10-l6-q4",
+     "type": "truefalse",
+     "question": "W modelu federacyjnym CoE mały zespół centralny ustala standardy i platformę, a satelity w jednostkach biznesowych wdrażają je u siebie.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Federacyjny CoE łączy centralne standardy z wiedzą domenową w działach."
+    },
+    {
+     "id": "f10-l6-q5",
+     "type": "single",
+     "question": "Która nazwa Lakehouse najlepiej pasuje do konwencji kodującej warstwę i obszar oraz jest przyjazna dla SQL i Spark?",
+     "options": [
+      "lh_gold_sales",
+      "test2",
+      "Lakehouse Sprzedaż (nowy)",
+      "LH-Sprzedaż złota"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "`lh_gold_sales` koduje typ, warstwę i obszar, bez spacji i polskich znaków. Pozostałe są niejednoznaczne albo sprawiają kłopot w kodzie."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: bezpieczeństwo i governance",
+  "description": "15 pytań o warstwy bezpieczeństwa, bezpieczeństwo danych, domeny i endorsement, Purview, administrację i playbook governance.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "f10-cp-q1",
+    "type": "single",
+    "question": "Która rola w workspace domyślnie NIE ma dostępu do odczytu danych w OneLake?",
+    "options": [
+     "Contributor",
+     "Viewer",
+     "Admin",
+     "Member"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Viewer potrzebuje dodatkowego dostępu (ReadAll przez DefaultReader lub roli OneLake security). Pozostałe role mają pełny dostęp do danych."
+   },
+   {
+    "id": "f10-cp-q2",
+    "type": "single",
+    "question": "Dlaczego Contributor nie jest dobrą rolą dla odbiorców raportów z wrażliwymi danymi?",
+    "options": [
+     "Bo kosztuje dodatkową licencję",
+     "Bo ma dostęp do wszystkich danych w workspace, a RLS w modelu go nie ogranicza",
+     "Bo nie działa z Direct Lake",
+     "Bo nie może otwierać raportów"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Contributor może edytować elementy i czytać wszystkie dane; RLS w modelu nie dotyczy osób z prawem edycji. Odbiorcy powinni dostać aplikację lub Viewer."
+   },
+   {
+    "id": "f10-cp-q3",
+    "type": "multi",
+    "question": "Które uprawnienia do elementów dotyczą Lakehouse? (wybierz wszystkie)",
+    "options": [
+     "ReadAll",
+     "ReadData",
+     "Publish to web",
+     "Read"
+    ],
+    "answer": [
+     0,
+     1,
+     3
+    ],
+    "explanation": "Read, ReadData (SQL) i ReadAll (OneLake) to uprawnienia do elementu. Publish to web to funkcja raportów kontrolowana tenant settings."
+   },
+   {
+    "id": "f10-cp-q4",
+    "type": "single",
+    "question": "Data scientist z rolą Viewer ma czytać w Spark tylko część wierszy tabeli. Jaki mechanizm?",
+    "options": [
+     "RLS w modelu semantycznym",
+     "Dynamic data masking",
+     "Rola OneLake security z RLS na tabeli",
+     "Endorsement"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Spark czyta z OneLake, więc działa OneLake security. Model i maskowanie SQL dotyczą innych ścieżek, a endorsement nie jest zabezpieczeniem."
+   },
+   {
+    "id": "f10-cp-q5",
+    "type": "truefalse",
+    "question": "RLS zdefiniowany w modelu semantycznym chroni także zapytania wysyłane przez SQL analytics endpoint.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Fałsz. Zapytania SQL nie przechodzą przez model. Trzeba zabezpieczyć ścieżkę SQL albo dane w OneLake."
+   },
+   {
+    "id": "f10-cp-q6",
+    "type": "single",
+    "question": "Co daje rola DefaultReader w Lakehouse?",
+    "options": [
+     "Prawo zapisu dla wszystkich Viewerów",
+     "Dostęp do audytu",
+     "Prawo do certyfikacji elementów",
+     "Dostęp do odczytu danych dla wszystkich z uprawnieniem ReadAll"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "DefaultReader to domyślna rola OneLake security dla użytkowników z ReadAll. Można ją edytować lub usunąć, aby ograniczyć dostęp."
+   },
+   {
+    "id": "f10-cp-q7",
+    "type": "single",
+    "question": "Co zmienia przypisanie workspace do domeny?",
+    "options": [
+     "Porządkuje odnajdywanie (filtr domen) i pozwala stosować delegowane ustawienia domeny",
+     "Dostęp użytkowników do elementów",
+     "Nadaje etykiety poufności",
+     "Przenosi dane do innego regionu"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Domeny dotyczą organizacji i federacyjnego governance. Dostęp, region danych i etykiety są poza ich zakresem."
+   },
+   {
+    "id": "f10-cp-q8",
+    "type": "single",
+    "question": "Kto może oznaczyć element jako Certified?",
+    "options": [
+     "Osoby wskazane przez admina Fabric (lub admina domeny przy delegacji)",
+     "Tylko Microsoft",
+     "Każdy Viewer",
+     "Każdy z prawem zapisu"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Certyfikacja wymaga wyznaczenia recenzentów przez admina; Promoted nadaje każdy z prawem zapisu."
+   },
+   {
+    "id": "f10-cp-q9",
+    "type": "multi",
+    "question": "Które sekcje ma OneLake catalog? (wybierz wszystkie)",
+    "options": [
+     "Deploy",
+     "Govern",
+     "Secure",
+     "Explore"
+    ],
+    "answer": [
+     1,
+     2,
+     3
+    ],
+    "explanation": "OneLake catalog ma Explore, Govern i Secure. Wdrażanie odbywa się w deployment pipelines."
+   },
+   {
+    "id": "f10-cp-q10",
+    "type": "single",
+    "question": "Raport z etykietą z szyfrowaniem zostaje wyeksportowany do PDF. Co z ochroną?",
+    "options": [
+     "Eksport do PDF jest zawsze blokowany",
+     "Etykieta i ochrona zostają w pliku przy wspieranych ścieżkach eksportu",
+     "PDF dostaje znak wodny, ale bez szyfrowania",
+     "Ochrona znika poza Fabric"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Wspierane ścieżki eksportu zachowują etykietę i ochronę, więc nieuprawnione osoby nie otworzą pliku."
+   },
+   {
+    "id": "f10-cp-q11",
+    "type": "single",
+    "question": "Która funkcja wykryje numery kart płatniczych w nowo załadowanym Lakehouse i wyśle alert?",
+    "options": [
+     "DLP policy",
+     "Deployment rule",
+     "Endorsement",
+     "Domain"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Wykrywanie typów informacji wrażliwych i alerty to zadanie polityk DLP z Microsoft Purview."
+   },
+   {
+    "id": "f10-cp-q12",
+    "type": "single",
+    "question": "Gdzie znajdziesz dziś raporty, które wcześniej były w \"Purview hub\"?",
+    "options": [
+     "W Monitoring hub",
+     "W Power BI Desktop",
+     "W ustawieniach capacity",
+     "W sekcji Govern w OneLake catalog"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Informacje o etykietach, DLP i endorsement zostały skonsolidowane w raporcie Govern w OneLake catalog."
+   },
+   {
+    "id": "f10-cp-q13",
+    "type": "single",
+    "question": "Activity Events API pozwala pobrać zdarzenia sprzed maksymalnie ilu dni?",
+    "options": [
+     "30",
+     "365",
+     "7",
+     "Bez limitu"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "API sięga 30 dni wstecz, dlatego zespoły codziennie zapisują zdarzenia do własnego Lakehouse lub Eventhouse."
+   },
+   {
+    "id": "f10-cp-q14",
+    "type": "truefalse",
+    "question": "Tenant settings można włączać dla wybranych grup zabezpieczeń, a część z nich delegować do capacity, domen i workspace'ów.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Prawda. To podstawowy mechanizm kontrolowanego udostępniania funkcji w Fabric."
+   },
+   {
+    "id": "f10-cp-q15",
+    "type": "single",
+    "question": "Która strategia najlepiej opisuje układ: zespół centralny utrzymuje dane i modele, a biznes buduje raporty?",
+    "options": [
+     "Decentralized CoE",
+     "Managed self-service",
+     "Business-led self-service",
+     "Enterprise"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "To managed self-service: \"dyscyplina w rdzeniu, elastyczność na brzegach\". Zdecentralizowany CoE to model organizacji CoE, nie strategia własności treści."
+   }
+  ]
+ }
+}

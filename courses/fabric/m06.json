@@ -1,0 +1,2688 @@
+{
+ "id": "f06",
+ "number": 6,
+ "title": "Spark i notebooki dla programistów BI",
+ "subtitle": "PySpark, Spark SQL, Delta i semantic link – bez strachu przed kodem",
+ "description": "Po tym module zrozumiesz, kiedy notebook wygrywa z Power Query, napiszesz odczyt, transformację i zapis tabel Delta w PySpark i Spark SQL (deduplikacja, MERGE, SCD2), skonfigurujesz środowiska i sesje pod produkcję oraz użyjesz semantic link do pracy z modelami Power BI z poziomu notebooka.",
+ "icon": "⚡",
+ "color": "#EF4444",
+ "lessons": [
+  {
+   "id": "f06-l1",
+   "title": "Dlaczego Spark: przetwarzanie rozproszone po ludzku",
+   "subtitle": "Jeden kucharz kontra brygada – i kiedy notebook wygrywa z Power Query.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz własnymi słowami, czym jest przetwarzanie rozproszone (driver, executor, partycja)",
+    "Opiszesz, dlaczego Spark jest „leniwy” i co to oznacza w praktyce",
+    "Zdecydujesz, kiedy notebook jest lepszy od Power Query, a kiedy odwrotnie",
+    "Odróżnisz notebook Spark od notebooka czystego Pythona w Fabric"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Power Query to najlepszy przyjaciel analityka: klikasz, widzisz podgląd, \"Query folding\" robi resztę. Ale pewnego dnia dostajesz 2 TB logów w plikach JSON, 300 plików CSV dziennie albo logikę deduplikacji, której nie da się wyklikać. Odświeżenie trwa 4 godziny i kończy się timeoutem.\n\nW tym momencie inżynier danych mówi: „Wrzućmy to do notebooka”. Ten moduł jest po to, żebyś rozumiał, co się wtedy dzieje – i żebyś sam umiał to zrobić."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Jeden kucharz kontra brygada",
+     "text": "Power Query (mashup engine) to świetny **kucharz pracujący sam**: robi wszystko po kolei na jednym stanowisku. Przy obiedzie dla 10 osób – idealnie.\n\nSpark to **brygada kuchenna**. Szef kuchni (driver) czyta zamówienie, dzieli pracę i rozdaje ją kucharzom (executors). Każdy kroi swoją porcję warzyw (partycję danych) równolegle. Na wesele dla 2000 osób brygada wygrywa – ale na śniadanie dla dwóch zwołanie brygady to strata czasu."
+    },
+    {
+     "type": "heading",
+     "text": "Driver, executors, partycje"
+    },
+    {
+     "type": "text",
+     "text": "Apache Spark to otwartoźródłowy silnik przetwarzania rozproszonego. Dane są dzielone na **partycje** (kawałki, np. po ok. 128 MB), a obliczenia rozdzielane między wiele maszyn – **węzłów** (nodes). Na nich działają **executory**, które przetwarzają partycje równolegle. **Driver** planuje pracę, rozdziela zadania (tasks) i zbiera wyniki.\n\nW Fabric nie zarządzasz żadnymi serwerami. Klikasz \"Run\" w notebooku, a Fabric przydziela Ci sesję Spark z puli (więcej w lekcji 2) i rozlicza czas obliczeń w CU Twojej \"capacity\"."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Jak Spark dzieli pracę",
+     "caption": "Driver tworzy plan i rozsyła zadania. Executory czytają swoje partycje z OneLake równolegle i zwracają wyniki.",
+     "nodes": [
+      {
+       "id": "nb",
+       "label": "Notebook",
+       "x": 8,
+       "y": 45,
+       "sub": "Twój kod PySpark / SQL"
+      },
+      {
+       "id": "dr",
+       "label": "Driver",
+       "x": 32,
+       "y": 45,
+       "sub": "plan i harmonogram zadań"
+      },
+      {
+       "id": "e1",
+       "label": "Executor 1",
+       "x": 60,
+       "y": 15,
+       "sub": "partycje 1–4"
+      },
+      {
+       "id": "e2",
+       "label": "Executor 2",
+       "x": 60,
+       "y": 45,
+       "sub": "partycje 5–8"
+      },
+      {
+       "id": "e3",
+       "label": "Executor 3",
+       "x": 60,
+       "y": 75,
+       "sub": "partycje 9–12"
+      },
+      {
+       "id": "ol",
+       "label": "OneLake",
+       "x": 90,
+       "y": 45,
+       "sub": "pliki Parquet / Delta"
+      }
+     ],
+     "edges": [
+      {
+       "from": "nb",
+       "to": "dr"
+      },
+      {
+       "from": "dr",
+       "to": "e1",
+       "label": "tasks"
+      },
+      {
+       "from": "dr",
+       "to": "e2"
+      },
+      {
+       "from": "dr",
+       "to": "e3"
+      },
+      {
+       "from": "e1",
+       "to": "ol",
+       "dashed": true
+      },
+      {
+       "from": "e2",
+       "to": "ol",
+       "label": "odczyt",
+       "dashed": true
+      },
+      {
+       "from": "e3",
+       "to": "ol",
+       "dashed": true
+      }
+     ],
+     "height": 70
+    },
+    {
+     "type": "heading",
+     "text": "Spark jest leniwy – i to zaleta"
+    },
+    {
+     "type": "text",
+     "text": "Gdy piszesz `df.filter(...).groupBy(...)`, Spark **niczego nie liczy**. Zapisuje tylko plan. Dopiero **akcja** – `display()`, `count()`, `write`, `show()` – uruchamia obliczenia. To **lazy evaluation**: zanim cokolwiek wykona, optymalizator (Catalyst) przegląda cały plan i np. przesuwa filtr jak najbliżej odczytu, czyta tylko potrzebne kolumny i pomija niepotrzebne pliki.\n\nZnasz to! Power Query też najpierw buduje listę kroków, a \"Query folding\" przepisuje je na jedno zapytanie do źródła. Spark robi podobnie, tylko na plikach w jeziorze i na wielu maszynach naraz."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Transformacje (leniwe)",
+      "points": [
+       "select, filter / where",
+       "join, groupBy, agg",
+       "withColumn, dropDuplicates",
+       "Budują plan, nic nie liczą",
+       "Jak kroki w \"Applied steps\""
+      ]
+     },
+     "right": {
+      "title": "Akcje (uruchamiają obliczenia)",
+      "points": [
+       "display, show, count",
+       "write / saveAsTable",
+       "collect, toPandas",
+       "Wykonują cały plan",
+       "Jak \"Close & Apply\""
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Kiedy notebook, a kiedy Power Query?"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Kryterium",
+      "Power Query / Dataflow Gen2",
+      "Notebook (Spark)"
+     ],
+     "rows": [
+      [
+       "Wolumen",
+       "Do kilkudziesięciu mln wierszy komfortowo",
+       "Setki milionów i więcej, TB danych"
+      ],
+      [
+       "Źródła",
+       "Setki konektorów, SaaS, Excel, SharePoint",
+       "Pliki w jeziorze, Delta, JDBC, API przez kod"
+      ],
+      [
+       "Logika",
+       "Kroki UI + M",
+       "Dowolny kod: Python, SQL, biblioteki"
+      ],
+      [
+       "Formaty",
+       "Tabele i pliki płaskie",
+       "JSON zagnieżdżony, Parquet, logi, obrazy"
+      ],
+      [
+       "Testy i reużycie",
+       "Ograniczone",
+       "Funkcje, moduły, testy jednostkowe, Git"
+      ],
+      [
+       "Próg wejścia dla Ciebie",
+       "Zerowy",
+       "Nowy język – ale znasz SQL"
+      ]
+     ]
+    },
+    {
+     "type": "linechart",
+     "title": "Czas przetwarzania a wolumen (ilustracyjnie)",
+     "caption": "Kształt poglądowy. Przy małych danych Spark traci na starcie sesji i narzucie rozproszenia; przy dużych zyskuje dzięki równoległości.",
+     "xLabel": "GB danych",
+     "yLabel": "Minuty",
+     "series": [
+      {
+       "name": "Power Query (jeden silnik)",
+       "points": [
+        [
+         0.1,
+         0.5
+        ],
+        [
+         1,
+         3
+        ],
+        [
+         10,
+         30
+        ],
+        [
+         50,
+         160
+        ]
+       ]
+      },
+      {
+       "name": "Spark (rozproszony)",
+       "points": [
+        [
+         0.1,
+         1.5
+        ],
+        [
+         1,
+         2
+        ],
+        [
+         10,
+         4
+        ],
+        [
+         50,
+         12
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Notebook bez Sparka też istnieje",
+     "text": "W Fabric możesz utworzyć **notebook Python** (czysty Python, bez klastra Spark). Startuje szybciej, zużywa mniej CU i świetnie nadaje się do małych i średnich danych z bibliotekami pandas, Polars czy DuckDB, do wywołań API i do automatyzacji (np. semantic link, lekcja 6). Zasada: dziesiątki milionów wierszy i więcej lub ciężkie złączenia – Spark; mniejsze zadania – notebook Python."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f06-l1-c1",
+      "type": "single",
+      "question": "Kolega uruchamia komórkę `df2 = df.filter(\"country = 'PL'\").groupBy(\"city\").count()` i dziwi się, że wykonała się w 0,1 s na tabeli z miliardem wierszy. Dlaczego?",
+      "options": [
+       "Spark ma zbuforowane wyniki z wczoraj",
+       "To tylko transformacje – Spark zbudował plan, a obliczenia ruszą przy akcji, np. display() lub write",
+       "Filtr usunął wszystkie wiersze",
+       "Fabric automatycznie próbkuje dane"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "`filter`, `groupBy` i `count()` na zgrupowanych danych to transformacje – wynikiem jest nowy DataFrame (plan). Dopiero akcja, np. `display(df2)` albo zapis, uruchomi obliczenia. To lazy evaluation."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj pojęcie Sparka do analogii",
+     "pairs": [
+      {
+       "left": "Driver",
+       "right": "Szef kuchni rozdzielający pracę"
+      },
+      {
+       "left": "Executor",
+       "right": "Kucharz pracujący równolegle"
+      },
+      {
+       "left": "Partycja",
+       "right": "Porcja składników dla jednego kucharza"
+      },
+      {
+       "left": "Akcja",
+       "right": "„Wydajemy danie!” – start gotowania"
+      },
+      {
+       "left": "Transformacja",
+       "right": "Pozycja w przepisie, jeszcze nie ugotowana"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Spark nie zastępuje Power BI",
+     "text": "Notebook przygotowuje dane: czyści, łączy, liczy tabele gold w Lakehouse. Model semantyczny i DAX nadal są miejscem dla miar biznesowych i bezpieczeństwa (RLS). Dobry podział: ciężkie przetwarzanie – Spark, logika analityczna – DAX, prezentacja – raport. Dzięki Direct Lake (moduł 8) tabele zapisane przez Spark trafiają do modelu bez importu."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Przypomnij sobie najwolniejsze odświeżenie, z którym walczyłeś w Power BI. Co je spowalniało? Czy notebook by pomógł?",
+     "answer": "Typowe przyczyny: brak \"Query folding\" na plikach lub API, łączenie (merge) dużych tabel w mashup engine, wiele zapytań czytających to samo źródło, logika wierszowa. Notebook pomaga szczególnie przy dużych plikach, ciężkich złączeniach i agregacjach na setkach milionów wierszy. Nie pomoże, gdy wąskim gardłem jest wolne API źródłowe albo bramka – wtedy problem leży w ruchu danych, nie w obliczeniach."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "„Odpal to w Sparku” – przenieś przetwarzanie do notebooka. „PySpark” – Python API do Sparka. „DataFrame” – rozproszona tabela. „Shuffle” – przemieszczanie danych między executorami (drogie!). „Driver padł na OOM” – zabrakło pamięci drivera, zwykle przez `collect()` lub `toPandas()` na dużych danych. „Lazy” – leniwe wykonanie. „Notebook pythonowy” – bez Sparka."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Spark dzieli dane na partycje i przetwarza je równolegle na executorach; driver planuje i koordynuje.",
+      "Transformacje są leniwe, akcje uruchamiają obliczenia; optymalizator poprawia cały plan – jak \"Query folding\".",
+      "Notebook wygrywa przy dużych wolumenach, złożonej logice, nietypowych formatach i potrzebie testów.",
+      "Power Query wygrywa przy małych danych, wielu konektorach SaaS i pracy low-code.",
+      "Notebook Python (bez Sparka) to tańsza opcja dla małych zadań i automatyzacji."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Apache Spark",
+     "definition": "Otwartoźródłowy silnik przetwarzania rozproszonego, uruchamiany w Fabric jako zarządzana usługa w notebookach i Spark job definitions."
+    },
+    {
+     "term": "Driver",
+     "definition": "Proces koordynujący sesję Spark: tworzy plan wykonania, rozdziela zadania i zbiera wyniki."
+    },
+    {
+     "term": "Executor",
+     "definition": "Proces na węźle klastra wykonujący zadania na partycjach danych równolegle z innymi."
+    },
+    {
+     "term": "Partition",
+     "definition": "Fragment danych przetwarzany przez jedno zadanie; podział na partycje umożliwia równoległość."
+    },
+    {
+     "term": "DataFrame",
+     "definition": "Rozproszona tabela w Sparku z nazwanymi kolumnami; odpowiednik tabeli w Power Query."
+    },
+    {
+     "term": "Lazy evaluation",
+     "definition": "Leniwe wykonanie: transformacje budują plan, a obliczenia startują dopiero przy akcji."
+    },
+    {
+     "term": "Action",
+     "definition": "Operacja uruchamiająca obliczenia, np. display, count, write, collect."
+    },
+    {
+     "term": "Shuffle",
+     "definition": "Przemieszczanie danych między executorami, np. przy złączeniach i grupowaniu; kosztowne."
+    },
+    {
+     "term": "Python notebook",
+     "definition": "Notebook Fabric z czystym Pythonem bez klastra Spark, do lżejszych zadań."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Decision guide: copy activity, dataflow, or Spark",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-pipeline-dataflow-spark",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Kiedy wybrać Spark, a kiedy Dataflow Gen2 lub kopiowanie."
+    },
+    {
+     "title": "Apache Spark compute in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/spark-compute",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 12,
+     "note": "Pule startowe i własne, węzły, autoskalowanie."
+    },
+    {
+     "title": "Use Python experience on Notebook",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/using-python-experience-on-notebook",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Notebooki z czystym Pythonem: kiedy i jak."
+    },
+    {
+     "title": "Spark SQL, DataFrames and Datasets Guide – Getting Started",
+     "url": "https://spark.apache.org/docs/latest/sql-getting-started.html",
+     "kind": "docs",
+     "source": "Apache Spark",
+     "minutes": 20,
+     "note": "Oficjalne wprowadzenie do DataFrame i Spark SQL."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f06-l1-q1",
+     "type": "single",
+     "question": "Co robi driver w sesji Spark?",
+     "options": [
+      "Przechowuje dane w OneLake",
+      "Tworzy plan wykonania, rozdziela zadania na executory i zbiera wyniki",
+      "Wyświetla wykresy w raporcie",
+      "Zarządza bramką danych"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Driver to koordynator. Dane leżą w OneLake, a przetwarzają je executory."
+    },
+    {
+     "id": "f06-l1-q2",
+     "type": "single",
+     "question": "Masz 20 tys. wierszy z SharePoint Online do lekkiego oczyszczenia raz dziennie. Najrozsądniejszy wybór to:",
+     "options": [
+      "Notebook Spark z niestandardową pulą",
+      "Dataflow Gen2 (Power Query)",
+      "Spark job definition",
+      "Klaster z 10 executorami"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Małe dane i konektor SaaS to naturalne środowisko Power Query. Spark dodałby narzut startu sesji i rozproszenia bez korzyści."
+    },
+    {
+     "id": "f06-l1-q3",
+     "type": "truefalse",
+     "question": "W Sparku wywołanie df.filter(...) natychmiast przetwarza wszystkie dane.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. `filter` to transformacja – jest leniwa. Obliczenia ruszają przy akcji."
+    },
+    {
+     "id": "f06-l1-q4",
+     "type": "multi",
+     "question": "Które sytuacje przemawiają za notebookiem Spark zamiast Power Query?",
+     "options": [
+      "2 TB zagnieżdżonych plików JSON dziennie",
+      "Deduplikacja i MERGE na 500 mln wierszy",
+      "Pobranie arkusza Excel z 300 wierszami",
+      "Logika, którą chcesz pokryć testami i trzymać w Git jako kod"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Duże wolumeny, nietypowe formaty, ciężkie operacje i potrzeba inżynierskich praktyk to domena Sparka. Mały Excel to Power Query."
+    },
+    {
+     "id": "f06-l1-q5",
+     "type": "single",
+     "question": "Inżynier mówi: „driver padł na OOM po toPandas()”. Co się stało?",
+     "options": [
+      "Executor przeciążył bramkę",
+      "Cały duży DataFrame został ściągnięty do pamięci jednego procesu – drivera – i zabrakło pamięci",
+      "Spark zapisał zbyt wiele plików Delta",
+      "Wygasła sesja"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "`toPandas()` i `collect()` przenoszą wszystkie dane do drivera. Na dużych danych to częsta przyczyna błędu braku pamięci (out of memory)."
+    }
+   ]
+  },
+  {
+   "id": "f06-l2",
+   "title": "Notebooki w Fabric: komórki, języki, sesje",
+   "subtitle": "Twoje nowe biurko: komórki PySpark i Spark SQL, domyślny Lakehouse i sesja, która startuje w kilka sekund.",
+   "minutes": 30,
+   "objectives": [
+    "Poruszasz się po notebooku: komórki kodu i markdown, języki, magiczne polecenia",
+    "Wyjaśnisz rolę domyślnego Lakehouse i ścieżek Tables/ oraz Files/",
+    "Opiszesz sesję Spark: pule startowe, pule własne, runtime i czas startu",
+    "Wybierzesz właściwy język komórki do zadania"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Pierwsze otwarcie notebooka przypomina wejście do kokpitu samolotu: komórki, kernel, języki, \"Lakehouse explorer\", sesja, środowisko. Spokojnie. Dla programisty Power BI wystarczy na start pięć rzeczy: komórka, język, domyślny Lakehouse, sesja i wynik. Po tej lekcji będziesz je mieć „w palcach”."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Notebook to Power Query z widocznymi krokami w formie kodu",
+     "text": "W Power Query każdy krok w \"Applied steps\" ma swój podgląd. Notebook działa podobnie: każda **komórka** to krok, który możesz uruchomić osobno i zobaczyć wynik pod spodem. Różnica: kroki piszesz kodem, możesz je mieszać z opisami (markdown) i wykresami, a całość jest dokumentem, który czyta się jak raport z pracy."
+    },
+    {
+     "type": "heading",
+     "text": "Komórki i języki"
+    },
+    {
+     "type": "text",
+     "text": "Notebook składa się z komórek **kodu** i **markdown** (opis, nagłówki, linki). Domyślny język notebooka ustawiasz na pasku (zwykle **PySpark (Python)**). Pojedynczą komórkę przełączasz na inny język **magicznym poleceniem** w pierwszej linii: `%%sql` dla Spark SQL, `%%pyspark`, `%%spark` dla Scali, `%%sparkr` dla R. Wszystkie języki działają w tej samej sesji i widzą te same tabele."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Język / polecenie",
+      "Kiedy używać",
+      "Dla programisty BI"
+     ],
+     "rows": [
+      [
+       "PySpark (Python)",
+       "Logika, pętle, biblioteki, parametry",
+       "Główny język notebooków"
+      ],
+      [
+       "Spark SQL – %%sql",
+       "Zapytania, CTAS, MERGE, widoki",
+       "Najszybszy start – znasz SQL"
+      ],
+      [
+       "Scala – %%spark",
+       "Niszowe, wydajne biblioteki JVM",
+       "Rzadko potrzebna"
+      ],
+      [
+       "SparkR – %%sparkr",
+       "Zespoły pracujące w R",
+       "Rzadko potrzebna"
+      ],
+      [
+       "%pip install",
+       "Instalacja biblioteki w sesji",
+       "Do eksperymentów; w produkcji Environment"
+      ],
+      [
+       "%%configure",
+       "Ustawienia sesji (pamięć, rdzenie)",
+       "Zaawansowane, na początku zbędne"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Domyślny Lakehouse"
+    },
+    {
+     "type": "text",
+     "text": "Po lewej stronie notebooka dodajesz Lakehouse (lub kilka). Jeden z nich jest **domyślny** (pinezka). Ma to praktyczne skutki: w Spark SQL możesz pisać `SELECT * FROM sales` bez pełnej ścieżki, a w PySpark używać ścieżek względnych `Tables/...` i `Files/...`. Tabele z innego dołączonego Lakehouse wskazujesz nazwą z prefiksem, np. `bronze_lh.orders` – lub pełną ścieżką OneLake (`abfss://...`).\n\nTabele przeciągnięte z \"Lakehouse explorer\" na komórkę od razu generują kod odczytu – szybki sposób na pierwszy krok."
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "Pierwsza komórka: odczyt i podgląd",
+     "code": "# Tabela z domyślnego Lakehouse (sekcja Tables)\ndf = spark.read.table(\"sales\")\n\n# Liczba wierszy i schemat\nprint(df.count())\ndf.printSchema()\n\n# Interaktywny podgląd (tabela + wykres w notebooku)\ndisplay(df.limit(100))",
+     "caption": "`spark` to gotowy obiekt sesji – nie musisz go tworzyć. `read.table` czyta tabelę Delta po nazwie. `count()` to akcja (liczy), `printSchema()` pokazuje kolumny i typy, a `display()` daje interaktywną tabelę z możliwością szybkiego wykresu – trochę jak podgląd w Power Query."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Ta sama rzecz w Spark SQL",
+     "code": "%%sql\nSELECT   region,\n         SUM(amount)  AS revenue,\n         COUNT(*)     AS orders\nFROM     sales\nWHERE    order_date >= '2026-01-01'\nGROUP BY region\nORDER BY revenue DESC",
+     "caption": "Komórka zaczyna się od `%%sql`, więc reszta to Spark SQL. Składnia jest bardzo bliska T-SQL (różnice: m.in. brak `TOP` – jest `LIMIT`, inne funkcje dat). Wynik pojawia się jako tabela z opcją wykresu."
+    },
+    {
+     "type": "heading",
+     "text": "Sesja Spark: skąd się biorą „kucharze”"
+    },
+    {
+     "type": "text",
+     "text": "Pierwsze uruchomienie komórki startuje **sesję Spark**. W Fabric domyślnie korzysta ona ze **starter pool** – rozgrzanych, zawsze gotowych klastrów Microsoftu z węzłami rozmiaru Medium. Sesja startuje zwykle w **5–10 sekund**. To optymalizacja „best effort”: gdy rozgrzanej mocy brakuje, start trwa dłużej.\n\nGdy potrzebujesz innych węzłów, autoskalowania czy izolacji, administrator tworzy **custom pool** – start trwa wtedy zwykle 2–5 minut, bo klaster jest tworzony na żądanie. Dla przewidywalnego, szybkiego startu na własnej konfiguracji istnieją **custom live pools** (preview). Nieużywana sesja wygasa po okresie bezczynności, a zatrzymać ją możesz ręcznie (\"Stop session\") – warto, bo działająca sesja zużywa CU."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Życie sesji notebooka",
+     "caption": "Każdy krok zużywa czas; CU naliczane są od startu sesji do jej zatrzymania lub wygaśnięcia.",
+     "items": [
+      {
+       "label": "Run pierwszej komórki",
+       "sub": "żądanie sesji"
+      },
+      {
+       "label": "Starter pool",
+       "sub": "zwykle 5–10 s"
+      },
+      {
+       "label": "Praca interaktywna",
+       "sub": "komórki, display, zapis"
+      },
+      {
+       "label": "Bezczynność",
+       "sub": "sesja nadal trwa"
+      },
+      {
+       "label": "Stop / timeout",
+       "sub": "zwolnienie zasobów"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Runtime: wersja silnika"
+    },
+    {
+     "type": "text",
+     "text": "**Fabric Runtime** to zestaw wersji: Spark, Delta Lake, Python, Java/Scala, R i biblioteki. Na grudzień 2026 domyślny i GA jest **Runtime 2.0** (Apache Spark 4.1, Delta Lake 4.2, Python 3.13). Runtime 1.3 (Spark 3.5) jest w fazie zapowiedzianego wycofania i wsparcia długoterminowego do marca 2027 – jeśli go używasz, zaplanuj migrację. Runtime wybierasz w ustawieniach \"workspace\" lub w elemencie \"Environment\" (lekcja 5)."
+    },
+    {
+     "type": "flashcards",
+     "title": "Notebook – fiszki",
+     "cards": [
+      {
+       "front": "%%sql",
+       "back": "Magiczne polecenie zmieniające język komórki na Spark SQL."
+      },
+      {
+       "front": "Default Lakehouse",
+       "back": "Lakehouse oznaczony pinezką; pozwala używać krótkich nazw tabel i ścieżek Tables/ oraz Files/."
+      },
+      {
+       "front": "Starter pool",
+       "back": "Rozgrzana pula Microsoftu z węzłami Medium; start sesji zwykle 5–10 s (best effort)."
+      },
+      {
+       "front": "Custom pool",
+       "back": "Pula skonfigurowana przez admina (rozmiar węzłów, autoskalowanie); start zwykle 2–5 min."
+      },
+      {
+       "front": "display()",
+       "back": "Interaktywny podgląd DataFrame z tabelą i wykresem."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f06-l2-c1",
+      "type": "single",
+      "question": "Dodałeś do notebooka dwa Lakehouse: `silver_lh` (domyślny) i `gold_lh`. Jak w Spark SQL odczytasz tabelę `dim_customer` z `gold_lh`?",
+      "options": [
+       "SELECT * FROM dim_customer",
+       "SELECT * FROM gold_lh.dim_customer",
+       "SELECT * FROM Files/dim_customer",
+       "Nie da się – notebook widzi tylko domyślny Lakehouse"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Krótka nazwa wskazuje domyślny Lakehouse (`silver_lh`). Dla innego dołączonego Lakehouse dodaj prefiks z jego nazwą. `Files/` to ścieżka do plików, nie tabel."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Zespół narzeka: „Notebooki startują czasem 3 minuty, a czasem 8 sekund”. Jakie mogą być przyczyny?",
+     "answer": "Najczęstsze: notebook (lub workspace) używa custom pool albo środowiska z dodatkowymi bibliotekami lub własnymi ustawieniami Spark – wtedy sesja jest tworzona na żądanie (minuty). Druga przyczyna: starter pool to „best effort” i przy braku rozgrzanej mocy start się wydłuża. Pomaga: korzystanie ze starter pool bez zbędnych bibliotek, instalacja bibliotek w \"Environment\" zamiast `%pip` w każdym przebiegu, tryb high concurrency (lekcja 5) albo custom live pool."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "„Przypnij lakehouse” – ustaw domyślny Lakehouse. „Sesja wisi” – sesja nadal działa i zużywa CU. „Starter pool się nie załapał” – start na żądanie, dłuższy. „Komórka SQL-owa” – komórka z `%%sql`. „Runtime 2.0” – Spark 4.x. „Zatrzymaj sesję, bo pali capacity” – kliknij \"Stop session\"."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Notebook = komórki kodu i markdown; język komórki zmieniasz poleceniem `%%sql`, `%%pyspark` itd.",
+      "Domyślny Lakehouse pozwala używać krótkich nazw tabel i ścieżek `Tables/`, `Files/`.",
+      "Starter pool daje start sesji zwykle w 5–10 s; custom pool – zwykle 2–5 min.",
+      "Na grudzień 2026 domyślny jest Runtime 2.0 (Spark 4.1, Delta 4.2, Python 3.13).",
+      "Działająca sesja zużywa CU – zatrzymuj ją, gdy skończysz."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Notebook",
+     "definition": "Element Fabric do interaktywnej pracy z kodem w komórkach (PySpark, Spark SQL, Scala, R) z wynikami i opisami."
+    },
+    {
+     "term": "Magic command",
+     "definition": "Polecenie zaczynające się od % lub %% zmieniające zachowanie komórki, np. %%sql lub %pip."
+    },
+    {
+     "term": "Spark SQL",
+     "definition": "Dialekt SQL w Sparku, bardzo bliski T-SQL; w notebooku używany po poleceniu %%sql."
+    },
+    {
+     "term": "PySpark",
+     "definition": "Python API do Apache Spark: DataFrame, funkcje, zapis i odczyt."
+    },
+    {
+     "term": "Default Lakehouse",
+     "definition": "Lakehouse przypięty jako domyślny dla notebooka, do którego odnoszą się krótkie nazwy tabel i ścieżki względne."
+    },
+    {
+     "term": "Spark session",
+     "definition": "Działająca instancja Spark przypisana do notebooka; zużywa CU od startu do zatrzymania lub wygaśnięcia."
+    },
+    {
+     "term": "Starter pool",
+     "definition": "Rozgrzana pula Spark zarządzana przez Microsoft (węzły Medium), dająca szybki start sesji w trybie best effort."
+    },
+    {
+     "term": "Custom pool",
+     "definition": "Pula Spark skonfigurowana przez administratora: rozmiar i liczba węzłów, autoskalowanie."
+    },
+    {
+     "term": "Fabric Runtime",
+     "definition": "Zestaw wersji Spark, Delta Lake, Pythona i bibliotek; na grudzień 2026 domyślny jest Runtime 2.0."
+    }
+   ],
+   "resources": [
+    {
+     "title": "How to use Microsoft Fabric notebooks",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/how-to-use-notebook",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Tworzenie notebooków, dołączanie Lakehouse, języki i komórki."
+    },
+    {
+     "title": "Develop, execute, and manage notebooks",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Magiczne polecenia, parameter cell, uruchamianie i sesje."
+    },
+    {
+     "title": "Configure starter pools",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/configure-starter-pools",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "Jak działają i jak konfigurować pule startowe."
+    },
+    {
+     "title": "Fabric Runtime 2.0",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/runtime-2-0",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Wersje komponentów aktualnego runtime'u i migracja z 1.3."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f06-l2-q1",
+     "type": "single",
+     "question": "Chcesz w notebooku PySpark napisać jedną komórkę w SQL. Co robisz?",
+     "options": [
+      "Tworzysz nowy notebook SQL",
+      "Zaczynasz komórkę od %%sql",
+      "Używasz Dataflow Gen2",
+      "Instalujesz bibliotekę %pip install sql"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "`%%sql` w pierwszej linii przełącza komórkę na Spark SQL – w tej samej sesji i z dostępem do tych samych tabel."
+    },
+    {
+     "id": "f06-l2-q2",
+     "type": "single",
+     "question": "Notebook korzysta ze starter pool, ale ktoś dodał do niego środowisko z dodatkowymi bibliotekami. Czego się spodziewać?",
+     "options": [
+      "Start nadal w 5–10 s",
+      "Dłuższego startu sesji, bo konfiguracja odbiega od gotowej puli",
+      "Błędu – starter pool nie obsługuje bibliotek",
+      "Automatycznego przejścia na notebook Python"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Starter pool daje najszybszy start bez dodatkowych bibliotek i własnych ustawień. Dodatkowa konfiguracja wydłuża start."
+    },
+    {
+     "id": "f06-l2-q3",
+     "type": "truefalse",
+     "question": "Działająca, ale bezczynna sesja Spark nie zużywa Capacity Units.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Sesja zużywa CU, dopóki nie zostanie zatrzymana lub nie wygaśnie po czasie bezczynności. Dlatego warto ją zatrzymywać."
+    },
+    {
+     "id": "f06-l2-q4",
+     "type": "single",
+     "question": "Jaki runtime jest domyślny dla nowych obszarów workspace w Fabric na grudzień 2026?",
+     "options": [
+      "Runtime 1.2 (Spark 3.4)",
+      "Runtime 1.3 (Spark 3.5)",
+      "Runtime 2.0 (Spark 4.1)",
+      "Runtime 3.0 (preview)"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Runtime 2.0 (Spark 4.1, Delta 4.2, Python 3.13) jest GA i domyślny; 1.3 jest w fazie wycofywania z LTS do marca 2027."
+    },
+    {
+     "id": "f06-l2-q5",
+     "type": "single",
+     "question": "W PySpark chcesz odczytać pliki CSV, które leżą w sekcji Files domyślnego Lakehouse w folderze raw/orders. Jaka ścieżka jest poprawna?",
+     "options": [
+      "Tables/raw/orders",
+      "Files/raw/orders",
+      "dbo.raw.orders",
+      "C:/raw/orders"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Pliki niezarządzane leżą w `Files/`. `Tables/` to tabele Delta, a ścieżki lokalne nie mają sensu w chmurze."
+    }
+   ]
+  },
+  {
+   "id": "f06-l3",
+   "title": "Odczyt i zapis tabel Delta: Spark SQL i PySpark",
+   "subtitle": "Od surowego CSV do tabeli Delta w kilku liniach – i dlaczego tryb zapisu to najważniejsza decyzja.",
+   "minutes": 30,
+   "objectives": [
+    "Odczytasz pliki (CSV, Parquet, JSON) i tabele Delta w PySpark oraz Spark SQL",
+    "Zapiszesz DataFrame jako tabelę Delta i dobierzesz tryb: overwrite, append",
+    "Przetłumaczysz typowe kroki Power Query na PySpark",
+    "Zarządzisz schematem: inferSchema, jawny schemat, mergeSchema"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Każdy proces w notebooku sprowadza się do trzech kroków: **przeczytaj**, **przekształć**, **zapisz**. W tej lekcji opanujesz pierwszy i trzeci – i od razu zobaczysz, że PySpark jest mniej obcy, niż wygląda. Jeśli umiesz `Table.SelectRows` i `Table.Group`, umiesz `filter` i `groupBy`."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Słownik Power Query ↔ PySpark",
+     "text": "Traktuj PySpark jak język obcy, w którym znasz już wszystkie pojęcia – brakuje Ci tylko słówek. `Table.SelectColumns` to `select`, `Table.SelectRows` to `filter`, `Table.AddColumn` to `withColumn`, `Table.Group` to `groupBy().agg()`, `Table.NestedJoin` to `join`. Gramatyka (kolejne kroki zmieniające tabelę) jest identyczna."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Power Query (M)",
+      "PySpark",
+      "Spark SQL"
+     ],
+     "rows": [
+      [
+       "Table.SelectColumns",
+       "df.select(\"a\", \"b\")",
+       "SELECT a, b"
+      ],
+      [
+       "Table.SelectRows",
+       "df.filter(col(\"x\") > 0)",
+       "WHERE x > 0"
+      ],
+      [
+       "Table.AddColumn",
+       "df.withColumn(\"y\", col(\"x\") * 2)",
+       "x * 2 AS y"
+      ],
+      [
+       "Table.Group",
+       "df.groupBy(\"k\").agg(sum(\"v\"))",
+       "GROUP BY k"
+      ],
+      [
+       "Table.NestedJoin + Expand",
+       "df.join(dim, \"key\", \"left\")",
+       "LEFT JOIN dim USING (key)"
+      ],
+      [
+       "Table.Distinct",
+       "df.dropDuplicates([\"id\"])",
+       "SELECT DISTINCT"
+      ],
+      [
+       "Table.RenameColumns",
+       "df.withColumnRenamed(\"a\", \"b\")",
+       "a AS b"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Odczyt: pliki i tabele"
+    },
+    {
+     "type": "text",
+     "text": "Tabele Delta (sekcja \"Tables\") czytasz po nazwie: `spark.read.table(\"orders\")` lub w SQL `SELECT * FROM orders`. Pliki (sekcja \"Files\") czytasz przez `spark.read.format(...)` z opcjami. Dla CSV ważne są `header` i schemat: `inferSchema` każe Sparkowi zgadnąć typy (wygodne, ale wymaga dodatkowego przejścia po danych i bywa omylne), a **jawny schemat** jest szybszy i bezpieczniejszy w produkcji – jak ustawienie typów w Power Query zamiast polegania na automatycznym wykrywaniu."
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "CSV z Files → tabela Delta w bronze",
+     "code": "from pyspark.sql.functions import col, current_timestamp\n\ndf = (spark.read.format(\"csv\")\n      .option(\"header\", \"true\")\n      .option(\"inferSchema\", \"true\")\n      .load(\"Files/raw/orders/2026/*.csv\"))\n\ndf = (df.withColumn(\"_ingested_at\", current_timestamp())\n        .withColumn(\"_source_file\", col(\"_metadata.file_path\")))\n\n(df.write.format(\"delta\")\n   .mode(\"append\")\n   .saveAsTable(\"bronze_orders\"))",
+     "caption": "Odczyt wszystkich CSV z folderu (wzorzec `*`), dodanie dwóch kolumn technicznych (kiedy i z jakiego pliku – bezcenne przy debugowaniu) i dopisanie (`append`) do tabeli Delta `bronze_orders`. Jeśli tabela nie istnieje, `saveAsTable` ją utworzy w sekcji \"Tables\" domyślnego Lakehouse. Ukryta kolumna `_metadata.file_path` to ścieżka pliku, z którego pochodzi wiersz."
+    },
+    {
+     "type": "heading",
+     "text": "Zapis: tryb to decyzja biznesowa"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Tryb (mode)",
+      "Co robi",
+      "Kiedy"
+     ],
+     "rows": [
+      [
+       "append",
+       "Dopisuje nowe wiersze",
+       "Bronze, logi, dane zdarzeniowe"
+      ],
+      [
+       "overwrite",
+       "Zastępuje całą zawartość tabeli (nowa wersja Delta)",
+       "Małe wymiary, pełne przeładowanie"
+      ],
+      [
+       "MERGE (SQL / DeltaTable)",
+       "Wstawia nowe, aktualizuje istniejące klucze",
+       "Silver/gold, ładowanie przyrostowe (lekcja 4)"
+      ],
+      [
+       "error / errorifexists",
+       "Błąd, jeśli tabela istnieje (domyślne)",
+       "Ochrona przed przypadkowym zapisem"
+      ],
+      [
+       "ignore",
+       "Nic nie robi, jeśli tabela istnieje",
+       "Jednorazowa inicjalizacja"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Overwrite nie jest „Replace” z Power Query",
+     "text": "Delta zapisuje każdy `overwrite` jako **nową wersję** tabeli – stare pliki zostają (time travel z modułu 2), dopóki nie wykonasz `VACUUM` (moduł 3). Codzienny `overwrite` dużej tabeli to więc rosnący storage i niepotrzebna praca. Dla dużych tabel faktów lepszy jest przyrost + MERGE. Druga pułapka: `overwrite` przy zmienionym schemacie zakończy się błędem, chyba że dodasz `.option(\"overwriteSchema\", \"true\")` – rób to świadomie."
+    },
+    {
+     "type": "diagram",
+     "kind": "cycle",
+     "title": "Read – transform – write w praktyce",
+     "caption": "Ten sam cykl powtarzasz na każdej warstwie medalionu.",
+     "center": "DataFrame",
+     "items": [
+      {
+       "label": "Read",
+       "sub": "spark.read / SELECT"
+      },
+      {
+       "label": "Validate",
+       "sub": "schemat, liczby wierszy"
+      },
+      {
+       "label": "Transform",
+       "sub": "filter, join, agg"
+      },
+      {
+       "label": "Write",
+       "sub": "append / overwrite / MERGE"
+      },
+      {
+       "label": "Check",
+       "sub": "count, display, testy"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Spark SQL: CTAS i widoki"
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Tabela silver jednym zapytaniem (CTAS)",
+     "code": "%%sql\nCREATE OR REPLACE TABLE silver_orders AS\nSELECT  CAST(order_id AS BIGINT)        AS order_id,\n        TRIM(UPPER(country))            AS country,\n        CAST(order_date AS DATE)        AS order_date,\n        CAST(amount AS DECIMAL(18,2))   AS amount\nFROM    bronze_orders\nWHERE   order_id IS NOT NULL",
+     "caption": "`CREATE OR REPLACE TABLE ... AS SELECT` (CTAS) tworzy lub zastępuje tabelę Delta wynikiem zapytania: rzutowanie typów, czyszczenie tekstu i odrzucenie wierszy bez klucza. Dla osoby znającej SQL to często najszybsza droga do warstwy silver – bez jednej linijki Pythona."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Schemat, który się zmienia",
+     "text": "Gdy źródło dorzuca kolumnę, `append` domyślnie zgłosi błąd niezgodności schematu – to ochrona (schema enforcement). Jeśli nowa kolumna jest oczekiwana, użyj `.option(\"mergeSchema\", \"true\")` – Delta doda kolumnę do tabeli (schema evolution). W bronze często się na to pozwala, w gold – raczej nie, bo zmiana schematu może zepsuć model semantyczny."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "inferSchema",
+      "points": [
+       "Wygodne na start i w eksploracji",
+       "Dodatkowe przejście po danych",
+       "Ryzyko: kod pocztowy „00-950” jako liczba?",
+       "Typy mogą się zmienić między plikami"
+      ]
+     },
+     "right": {
+      "title": "Jawny schemat",
+      "points": [
+       "Szybszy odczyt dużych plików",
+       "Przewidywalne typy w każdym przebiegu",
+       "Błędne wiersze wykryjesz od razu",
+       "Standard w produkcji"
+      ]
+     }
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f06-l3-c1",
+      "type": "single",
+      "question": "Codziennie przychodzi nowy plik z zamówieniami z jednego dnia. Chcesz zachować całą historię w bronze. Jaki tryb zapisu wybierasz?",
+      "options": [
+       "overwrite",
+       "append",
+       "ignore",
+       "errorifexists"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Nowe pliki = nowe wiersze, a historia ma zostać – `append`. `overwrite` zastąpiłby tabelę danymi z jednego dnia, a `ignore` i `errorifexists` nie zapisałyby nic do istniejącej tabeli."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Ułóż kroki pierwszego notebooka bronze → silver",
+     "prompt": "Kolejność, w jakiej typowo wykonasz te kroki.",
+     "items": [
+      "Dołącz Lakehouse i ustaw go jako domyślny",
+      "Odczytaj pliki z Files/ z jawnym schematem",
+      "Dodaj kolumny techniczne (_ingested_at, _source_file)",
+      "Dopisz do tabeli bronze (append)",
+      "Utwórz tabelę silver przez CTAS z rzutowaniem i czyszczeniem",
+      "Sprawdź liczby wierszy i podgląd wyniku"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Weź swoje ulubione zapytanie Power Query (np. czyszczenie tabeli klientów). Jak brzmiałyby jego kroki w PySpark albo Spark SQL?",
+     "answer": "Przykład: `Source` → `spark.read.table(\"bronze_customers\")`; `Removed Columns` → `select(...)`; `Filtered Rows` → `filter(col(\"is_active\") == True)`; `Trimmed Text` → `withColumn(\"name\", trim(col(\"name\")))`; `Changed Type` → `cast`; `Removed Duplicates` → `dropDuplicates([\"customer_id\"])`; zapis – `write.mode(\"overwrite\").saveAsTable(\"silver_customers\")`. Struktura myślenia jest identyczna; zmienia się tylko zapis."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "„Zapisz jako tabelę managed” – `saveAsTable` w sekcji Tables. „Wrzuć do Files, potem załaduj” – surowe pliki najpierw do Files. „CTAS-em do silvera” – tabela przez `CREATE TABLE AS SELECT`. „Schema drift” – zmiany schematu w źródle. „mergeSchema na bronze” – pozwól na nowe kolumny. „Overwrite pali storage” – kolejne wersje Delta do VACUUM."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Tabele czytasz po nazwie (`spark.read.table`, `SELECT`), pliki – przez `spark.read.format(...).load(\"Files/...\")`.",
+      "Zapis: `append` dla historii, `overwrite` dla pełnego przeładowania, MERGE dla przyrostu.",
+      "Każdy overwrite to nowa wersja Delta – pamiętaj o VACUUM i rozważ przyrost dla dużych tabel.",
+      "Jawny schemat w produkcji, `inferSchema` w eksploracji; `mergeSchema` świadomie.",
+      "Kroki Power Query mają bezpośrednie odpowiedniki w PySpark i Spark SQL."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "spark.read",
+     "definition": "Punkt wejścia do odczytu danych w PySpark: format, opcje, ścieżka lub nazwa tabeli."
+    },
+    {
+     "term": "saveAsTable",
+     "definition": "Metoda zapisu DataFrame jako tabeli zarejestrowanej w Lakehouse (sekcja Tables)."
+    },
+    {
+     "term": "Write mode",
+     "definition": "Tryb zapisu: append, overwrite, ignore lub error (errorifexists)."
+    },
+    {
+     "term": "CTAS",
+     "definition": "CREATE TABLE AS SELECT – utworzenie tabeli z wyniku zapytania w jednym poleceniu."
+    },
+    {
+     "term": "inferSchema",
+     "definition": "Opcja odczytu, w której Spark sam zgaduje typy kolumn na podstawie danych."
+    },
+    {
+     "term": "Schema enforcement",
+     "definition": "Ochrona Delta przed zapisem danych o niezgodnym schemacie."
+    },
+    {
+     "term": "Schema evolution",
+     "definition": "Kontrolowana zmiana schematu tabeli Delta, np. dodanie kolumny przy opcji mergeSchema."
+    },
+    {
+     "term": "Time travel",
+     "definition": "Możliwość odczytu wcześniejszej wersji tabeli Delta dzięki zachowanym plikom i logowi transakcji."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Load data into your lakehouse with a notebook",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-notebook-load-data",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 12,
+     "note": "Odczyt plików i zapis tabel Delta z notebooka."
+    },
+    {
+     "title": "Lakehouse and Delta Lake tables",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-and-delta-tables",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 12,
+     "note": "Jak Lakehouse zarządza tabelami Delta."
+    },
+    {
+     "title": "Use Apache Spark to work with files in a lakehouse",
+     "url": "https://learn.microsoft.com/en-us/training/modules/use-apache-spark-work-files-lakehouse/",
+     "kind": "course",
+     "source": "Microsoft Learn (DP-600/DP-700)",
+     "minutes": 45,
+     "note": "Moduł szkoleniowy z ćwiczeniem: DataFrame, Spark SQL, zapis tabel."
+    },
+    {
+     "title": "Work with Delta Lake tables in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/training/modules/work-delta-lake-tables-fabric/",
+     "kind": "course",
+     "source": "Microsoft Learn (DP-600/DP-700)",
+     "minutes": 45,
+     "note": "Tabele Delta, wersjonowanie i operacje w notebookach."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f06-l3-q1",
+     "type": "single",
+     "question": "Który odpowiednik PySpark najlepiej pasuje do Table.Group z Power Query?",
+     "options": [
+      "df.select()",
+      "df.groupBy().agg()",
+      "df.withColumn()",
+      "df.union()"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "`groupBy` z `agg` grupuje i agreguje – dokładnie jak Table.Group."
+    },
+    {
+     "id": "f06-l3-q2",
+     "type": "single",
+     "question": "Wymiar produktów (5 tys. wierszy) przeładowujesz codziennie w całości. Który tryb zapisu jest naturalny?",
+     "options": [
+      "append",
+      "overwrite",
+      "ignore",
+      "MERGE z SCD Type 2"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Pełne przeładowanie małej tabeli to `overwrite`. `append` tworzyłby duplikaty, `ignore` nic by nie zrobił, a SCD2 to inna, świadoma decyzja o historii."
+    },
+    {
+     "id": "f06-l3-q3",
+     "type": "truefalse",
+     "question": "Domyślnie zapis append do tabeli Delta z DataFrame zawierającym dodatkową kolumnę zakończy się błędem niezgodności schematu.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda – to schema enforcement. Aby dodać kolumnę, użyj opcji `mergeSchema`."
+    },
+    {
+     "id": "f06-l3-q4",
+     "type": "single",
+     "question": "Dlaczego w produkcji preferuje się jawny schemat zamiast inferSchema przy odczycie dużych CSV?",
+     "options": [
+      "inferSchema nie działa w Fabric",
+      "Jawny schemat daje przewidywalne typy i oszczędza dodatkowe przejście po danych",
+      "Jawny schemat automatycznie deduplikuje dane",
+      "inferSchema zawsze zamienia tekst na liczby"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Wnioskowanie typów wymaga skanowania danych i bywa omylne (np. kody z wiodącymi zerami). Jawny schemat jest szybszy i stabilny."
+    },
+    {
+     "id": "f06-l3-q5",
+     "type": "single",
+     "question": "Codzienny overwrite tabeli o rozmiarze 200 GB powoduje stały wzrost zajętości OneLake. Dlaczego?",
+     "options": [
+      "Overwrite kompresuje dane gorzej",
+      "Każdy overwrite tworzy nową wersję Delta, a stare pliki zostają do czasu VACUUM",
+      "OneLake duplikuje tabele w każdym regionie",
+      "To błąd w Fabric"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Delta zachowuje stare pliki dla time travel. Bez VACUUM (moduł 3) stare wersje zajmują miejsce. Rozważ też przyrost + MERGE zamiast pełnego nadpisywania."
+    }
+   ]
+  },
+  {
+   "id": "f06-l4",
+   "title": "Wzorce transformacji: złączenia, agregacje, deduplikacja, SCD2, MERGE",
+   "subtitle": "Pięć wzorców, które pokrywają większość pracy w warstwach silver i gold.",
+   "minutes": 30,
+   "objectives": [
+    "Zastosujesz złączenia i agregacje w PySpark, rozumiejąc koszt shuffle i broadcast join",
+    "Usuniesz duplikaty, zostawiając najnowszy rekord (funkcja okna row_number)",
+    "Napiszesz MERGE INTO do ładowania przyrostowego tabeli Delta",
+    "Wyjaśnisz, jak działa SCD Type 2 i kiedy go potrzebujesz"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "W Power BI wymiar klienta zwykle „po prostu jest”. Ale co, gdy klient przeprowadził się z Krakowa do Gdańska, a dział sprzedaży chce wiedzieć, ile sprzedano mu **wtedy, gdy mieszkał w Krakowie**? Co, gdy system źródłowy przysyła ten sam rekord trzy razy? Co, gdy chcesz załadować tylko zmiany?\n\nTo codzienność warstwy silver i gold – i tu notebooki naprawdę błyszczą."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Kartoteka w przychodni",
+     "text": "Wyobraź sobie kartotekę pacjentów. **Deduplikacja** to wyrzucenie kserówek tej samej karty. **MERGE** to poranne porządki: nowych pacjentów dopisujesz, zmienione dane poprawiasz na istniejących kartach. **SCD Type 2** to kartoteka, w której nie wymazujesz starego adresu – zamykasz starą kartę z datą „ważna do” i zakładasz nową z datą „ważna od”. Dzięki temu wiesz, gdzie pacjent mieszkał w dniu każdej wizyty."
+    },
+    {
+     "type": "heading",
+     "text": "Złączenia i agregacje"
+    },
+    {
+     "type": "text",
+     "text": "`join` w PySpark działa jak `Merge Queries` w Power Query: wybierasz klucz i typ (`inner`, `left`, `right`, `full`, `left_anti`, `left_semi`). `left_anti` to perełka: zwraca wiersze **bez** dopasowania – idealne do wyszukiwania „sierot” (np. sprzedaży bez klienta w wymiarze).\n\nAgregacje to `groupBy(...).agg(...)` z funkcjami `sum`, `count`, `countDistinct`, `avg`, `max`. Oba typy operacji wymagają zwykle **shuffle** – przetasowania danych między executorami tak, by wiersze z tym samym kluczem trafiły w jedno miejsce. Shuffle to najdroższa część większości zadań Spark."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Broadcast join: wyślij mały wymiar do wszystkich",
+     "text": "Gdy łączysz ogromną tabelę faktów z małym wymiarem (np. 200 krajów), Spark może zamiast shuffle **rozesłać** mały wymiar do każdego executora (broadcast join). Często robi to sam dzięki optymalizacji adaptacyjnej (AQE), ale możesz to wymusić: `facts.join(broadcast(dim), \"country_id\")`. To jak wydrukowanie słownika dla każdego kucharza zamiast biegania z pytaniami do szefa."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Shuffle join kontra broadcast join",
+     "caption": "Przy broadcast join duża tabela zostaje na miejscu, a mały wymiar trafia do każdego executora – bez kosztownego przetasowania faktów.",
+     "nodes": [
+      {
+       "id": "f",
+       "label": "Fakty: 1 mld wierszy",
+       "x": 15,
+       "y": 25,
+       "sub": "partycje na executorach"
+      },
+      {
+       "id": "d",
+       "label": "Wymiar: 200 wierszy",
+       "x": 15,
+       "y": 75,
+       "sub": "dim_country"
+      },
+      {
+       "id": "s",
+       "label": "Shuffle join",
+       "x": 55,
+       "y": 25,
+       "sub": "obie strony tasowane"
+      },
+      {
+       "id": "b",
+       "label": "Broadcast join",
+       "x": 55,
+       "y": 75,
+       "sub": "kopia wymiaru wszędzie"
+      },
+      {
+       "id": "r",
+       "label": "Wynik",
+       "x": 88,
+       "y": 50,
+       "sub": "fakty + atrybuty"
+      }
+     ],
+     "edges": [
+      {
+       "from": "f",
+       "to": "s",
+       "label": "tasowanie"
+      },
+      {
+       "from": "d",
+       "to": "s"
+      },
+      {
+       "from": "f",
+       "to": "b",
+       "label": "bez ruchu",
+       "dashed": true
+      },
+      {
+       "from": "d",
+       "to": "b",
+       "label": "broadcast"
+      },
+      {
+       "from": "s",
+       "to": "r"
+      },
+      {
+       "from": "b",
+       "to": "r"
+      }
+     ],
+     "height": 65
+    },
+    {
+     "type": "heading",
+     "text": "Deduplikacja: zostaw najnowszy rekord"
+    },
+    {
+     "type": "text",
+     "text": "`dropDuplicates([\"id\"])` usuwa duplikaty, ale nie gwarantuje, **który** wiersz zostanie. W praktyce prawie zawsze chcesz najnowszy. Służy do tego **funkcja okna**: numerujesz wiersze w obrębie klucza, sortując malejąco po dacie, i zostawiasz numer 1. To ten sam pomysł co w DAX przy RANKX lub w SQL przy `ROW_NUMBER() OVER (PARTITION BY ...)`."
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "Najnowsza wersja każdego zamówienia",
+     "code": "from pyspark.sql import Window\nfrom pyspark.sql.functions import row_number, col\n\nw = Window.partitionBy(\"order_id\").orderBy(col(\"modified_at\").desc())\n\nlatest = (spark.read.table(\"bronze_orders\")\n          .withColumn(\"rn\", row_number().over(w))\n          .filter(col(\"rn\") == 1)\n          .drop(\"rn\"))\n\ndisplay(latest.limit(20))",
+     "caption": "Okno `w` dzieli dane na grupy po `order_id` i sortuje każdą od najnowszej modyfikacji. `row_number()` nadaje numery 1, 2, 3…, a filtr `rn == 1` zostawia tylko najświeższy wiersz. Deterministycznie, w przeciwieństwie do samego `dropDuplicates`."
+    },
+    {
+     "type": "heading",
+     "text": "MERGE: wstaw lub zaktualizuj"
+    },
+    {
+     "type": "text",
+     "text": "**MERGE INTO** to serce ładowania przyrostowego w Delta Lake. Porównuje tabelę docelową ze źródłem (np. zmiany z dzisiejszego dnia) po kluczu i w jednej transakcji: aktualizuje dopasowane wiersze, wstawia nowe, a opcjonalnie usuwa te oznaczone jako skasowane. Dzięki temu proces jest **idempotentny** – ponowne uruchomienie na tych samych danych da ten sam wynik (pamiętasz z modułu 5?)."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "MERGE do tabeli silver",
+     "code": "%%sql\nMERGE INTO silver_orders AS t\nUSING orders_changes      AS s\n  ON t.order_id = s.order_id\nWHEN MATCHED AND s.is_deleted = true THEN\n  DELETE\nWHEN MATCHED THEN\n  UPDATE SET t.status = s.status,\n             t.amount = s.amount,\n             t.modified_at = s.modified_at\nWHEN NOT MATCHED AND s.is_deleted = false THEN\n  INSERT (order_id, status, amount, modified_at)\n  VALUES (s.order_id, s.status, s.amount, s.modified_at)",
+     "caption": "`orders_changes` to zdeduplikowane zmiany (np. widok tymczasowy z poprzedniego kroku). Trzy gałęzie: usuń, jeśli źródło oznacza rekord jako skasowany; zaktualizuj, jeśli klucz istnieje; wstaw, jeśli to nowy rekord. Uwaga: źródło MERGE nie może mieć duplikatów klucza – dlatego najpierw deduplikacja."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Najczęstszy błąd MERGE",
+     "text": "Jeśli w źródle ten sam `order_id` występuje dwa razy, MERGE zgłosi błąd: wiele wierszy źródła pasuje do jednego wiersza celu. Zawsze najpierw deduplikuj (wzorzec z okna powyżej). Druga pułapka: MERGE na ogromnej tabeli bez filtra po partycji lub dacie skanuje całą tabelę – dodaj warunek zawężający w `ON`, jeśli zmiany dotyczą np. ostatnich 7 dni."
+    },
+    {
+     "type": "heading",
+     "text": "SCD Type 2: historia zmian w wymiarze"
+    },
+    {
+     "type": "text",
+     "text": "**Slowly Changing Dimension Type 2** przechowuje każdą wersję rekordu wymiaru jako osobny wiersz z kolumnami `valid_from`, `valid_to` i `is_current` oraz kluczem zastępczym (surrogate key). Fakty łączysz z wersją aktualną w dniu transakcji. Typ 1 (zwykłe nadpisanie) jest prostszy i wystarcza, gdy historia atrybutu nie ma znaczenia.\n\nSCD2 w Delta robi się zwykle MERGE w dwóch krokach (zamknięcie starej wersji i wstawienie nowej) lub jednym sprytnym MERGE z „podwojonym” źródłem. Dobra wiadomość: \"Copy job\" oferuje metodę zapisu \"SCD Type 2\" przy CDC (moduł 5) – sprawdź, czy nie wystarczy."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "customer_sk",
+      "customer_id",
+      "city",
+      "valid_from",
+      "valid_to",
+      "is_current"
+     ],
+     "rows": [
+      [
+       "101",
+       "C-7",
+       "Kraków",
+       "2023-02-01",
+       "2026-05-14",
+       "false"
+      ],
+      [
+       "245",
+       "C-7",
+       "Gdańsk",
+       "2026-05-15",
+       "9999-12-31",
+       "true"
+      ],
+      [
+       "102",
+       "C-9",
+       "Poznań",
+       "2023-03-10",
+       "9999-12-31",
+       "true"
+      ]
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Ułóż kroki aktualizacji wymiaru SCD Type 2",
+     "prompt": "Jedna zmiana atrybutu (klient C-7 zmienia miasto).",
+     "items": [
+      "Odczytaj zmiany ze źródła i zdeduplikuj po kluczu biznesowym",
+      "Porównaj atrybuty z aktualną wersją (is_current = true)",
+      "Zamknij starą wersję: valid_to = dzień przed zmianą, is_current = false",
+      "Wstaw nową wersję z nowym kluczem zastępczym i valid_from = dzień zmiany",
+      "Zweryfikuj: dokładnie jedna wersja is_current na klucz biznesowy"
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f06-l4-c1",
+      "type": "single",
+      "question": "Raport ma pokazywać sprzedaż według miasta klienta **w chwili zakupu**, a klienci się przeprowadzają. Którego wzorca potrzebujesz w wymiarze klienta?",
+      "options": [
+       "SCD Type 1 – nadpisanie miasta",
+       "SCD Type 2 – nowe wersje z valid_from / valid_to",
+       "Deduplikacja z dropDuplicates",
+       "Broadcast join"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Tylko SCD2 zachowuje historyczne wartości atrybutów, a fakty łączysz z wersją ważną w dniu transakcji. Typ 1 pokazałby całą historię klienta pod obecnym miastem."
+     }
+    },
+    {
+     "type": "barchart",
+     "title": "Typowy rozkład czasu zadania silver (ilustracyjnie)",
+     "caption": "Przykładowy profil notebooka z odczytem, deduplikacją, złączeniem i MERGE. Shuffle (przy oknie, join i MERGE) zwykle dominuje.",
+     "bars": [
+      {
+       "label": "Odczyt plików",
+       "value": 15
+      },
+      {
+       "label": "Shuffle: okno i join",
+       "value": 45
+      },
+      {
+       "label": "MERGE (zapis)",
+       "value": 30
+      },
+      {
+       "label": "Pozostałe",
+       "value": 10
+      }
+     ],
+     "unit": "% czasu"
+    },
+    {
+     "type": "reflect",
+     "prompt": "Masz wymiar produktu, w którym zmienia się cena katalogowa i kategoria. Którą kolumnę śledziłbyś jako SCD2, a którą nadpisywał (SCD1)? Dlaczego?",
+     "answer": "Kategoria często jest kandydatem do SCD2: raporty „sprzedaż według kategorii w danym okresie” mają sens historyczny, a reorganizacja kategorii nie powinna przepisywać przeszłości. Cena katalogowa zmienia się często i zwykle jest raczej faktem (cena w transakcji) niż atrybutem wymiaru – w wymiarze można ją nadpisywać (SCD1), a historię cen trzymać w osobnej tabeli. Decyzja zawsze zależy od pytań biznesowych – zapytaj użytkowników, zanim zbudujesz SCD2 „na wszelki wypadek”."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "„Upsert” – MERGE z update i insert. „SCD2-ka” – wymiar z historią. „SK” i „BK” – klucz zastępczy i biznesowy. „Dedup po row_number” – wzorzec z oknem. „Broadcastuj wymiar” – broadcast join. „Skew” – nierównomierny rozkład kluczy, przez który jeden executor pracuje za wszystkich. „Anti join na sieroty” – `left_anti` do kontroli jakości."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Złączenia i agregacje zwykle wymagają shuffle; mały wymiar łącz przez broadcast join.",
+      "Deduplikacja z `row_number()` po oknie zostawia deterministycznie najnowszy rekord.",
+      "MERGE INTO aktualizuje, wstawia i usuwa w jednej transakcji; źródło musi być zdeduplikowane.",
+      "SCD Type 2 przechowuje wersje rekordów z `valid_from`, `valid_to`, `is_current` i kluczem zastępczym.",
+      "Zanim napiszesz SCD2 ręcznie, sprawdź metodę zapisu \"SCD Type 2\" w \"Copy job\"."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Join",
+     "definition": "Złączenie dwóch DataFrame po kluczu; typy m.in. inner, left, full, left_anti, left_semi."
+    },
+    {
+     "term": "Broadcast join",
+     "definition": "Złączenie, w którym mała tabela jest kopiowana do każdego executora, co eliminuje shuffle dużej tabeli."
+    },
+    {
+     "term": "Window function",
+     "definition": "Funkcja liczona w obrębie grupy wierszy (okna), np. row_number, rank, lag; podstawa deduplikacji."
+    },
+    {
+     "term": "MERGE INTO",
+     "definition": "Polecenie Delta Lake łączące aktualizację, wstawianie i usuwanie wierszy na podstawie dopasowania kluczy w jednej transakcji."
+    },
+    {
+     "term": "Upsert",
+     "definition": "Potoczna nazwa operacji „update albo insert”, realizowanej przez MERGE."
+    },
+    {
+     "term": "SCD Type 1",
+     "definition": "Wymiar wolnozmienny, w którym zmiana atrybutu nadpisuje starą wartość (brak historii)."
+    },
+    {
+     "term": "SCD Type 2",
+     "definition": "Wymiar wolnozmienny, w którym każda zmiana tworzy nową wersję wiersza z datami ważności i flagą aktualności."
+    },
+    {
+     "term": "Surrogate key",
+     "definition": "Klucz zastępczy: techniczny identyfikator wersji wiersza wymiaru, niezależny od klucza biznesowego."
+    },
+    {
+     "term": "Data skew",
+     "definition": "Nierównomierny rozkład danych między partycjami, przez który pojedyncze zadania trwają znacznie dłużej."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Table deletes, updates, and merges (Delta Lake)",
+     "url": "https://docs.delta.io/delta-update/",
+     "kind": "docs",
+     "source": "Delta Lake",
+     "minutes": 20,
+     "note": "Oficjalna dokumentacja MERGE, UPDATE i DELETE z przykładami SCD2 i deduplikacji."
+    },
+    {
+     "title": "Lakehouse tutorial: prepare and transform data",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/tutorial-lakehouse-data-preparation",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Samouczek end-to-end: transformacje w notebookach i tabele gold."
+    },
+    {
+     "title": "What is Copy job in Data Factory (SCD Type 2)",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/what-is-copy-job",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Metody zapisu Merge i SCD Type 2 bez pisania kodu."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f06-l4-q1",
+     "type": "single",
+     "question": "Chcesz znaleźć wiersze sprzedaży, dla których nie ma klienta w wymiarze. Jakiego typu złączenia użyjesz?",
+     "options": [
+      "inner",
+      "left_anti (sprzedaż jako lewa tabela)",
+      "full",
+      "cross"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "`left_anti` zwraca wiersze z lewej tabeli bez dopasowania po prawej – dokładnie „sieroty”."
+    },
+    {
+     "id": "f06-l4-q2",
+     "type": "single",
+     "question": "MERGE zgłasza błąd, że wiele wierszy źródła pasuje do tego samego wiersza celu. Co naprawić?",
+     "options": [
+      "Zmienić MERGE na overwrite",
+      "Zdeduplikować źródło po kluczu przed MERGE",
+      "Włączyć mergeSchema",
+      "Zwiększyć liczbę executorów"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Źródło MERGE musi mieć co najwyżej jeden wiersz na klucz. Deduplikacja (np. row_number po dacie) rozwiązuje problem."
+    },
+    {
+     "id": "f06-l4-q3",
+     "type": "truefalse",
+     "question": "df.dropDuplicates([\"id\"]) gwarantuje, że zostanie wiersz z najnowszą datą modyfikacji.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. `dropDuplicates` nie gwarantuje, który wiersz zostanie. Do wyboru najnowszego użyj funkcji okna z `row_number()` i sortowaniem malejącym."
+    },
+    {
+     "id": "f06-l4-q4",
+     "type": "multi",
+     "question": "Które kolumny są typowe dla wymiaru SCD Type 2?",
+     "options": [
+      "valid_from",
+      "valid_to",
+      "is_current",
+      "row_number_shuffle"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Daty ważności i flaga aktualności (plus klucz zastępczy) to standard SCD2. Ostatnia opcja nie jest pojęciem SCD."
+    },
+    {
+     "id": "f06-l4-q5",
+     "type": "single",
+     "question": "Łączysz tabelę faktów (2 mld wierszy) z wymiarem walut (180 wierszy). Jak ograniczyć koszt złączenia?",
+     "options": [
+      "Użyć broadcast join dla wymiaru walut",
+      "Najpierw zrobić collect() na faktach",
+      "Zamienić join na pętlę for w Pythonie",
+      "Zapisać fakty do CSV"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Broadcast małego wymiaru eliminuje shuffle dużej tabeli. `collect()` i pętle w Pythonie przeniosłyby pracę na driver – katastrofa wydajnościowa."
+    }
+   ]
+  },
+  {
+   "id": "f06-l5",
+   "title": "Środowiska, biblioteki, Spark job definitions i wydajność",
+   "subtitle": "Jak przejść od notebooka „u mnie działa” do przewidywalnej, szybkiej i taniej produkcji.",
+   "minutes": 30,
+   "objectives": [
+    "Skonfigurujesz element Environment: runtime, biblioteki, właściwości Spark, compute",
+    "Wybierzesz między notebookiem a Spark job definition",
+    "Wyjaśnisz tryb high concurrency i jego wpływ na czas startu i koszty",
+    "Zastosujesz podstawowe zasady wydajności: native execution engine, resource profiles, rozmiar plików, unikanie collect()"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Notebook działa świetnie na Twoim koncie, w Twojej sesji, z biblioteką zainstalowaną `%pip install` godzinę temu. Potem trafia do pipeline'u o 3:00 w nocy i… nie ma biblioteki, sesja startuje 4 minuty, a dziesięć notebooków po kolei zjada pół \"capacity\". Ta lekcja to most między eksperymentem a produkcją."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Environment to plik .pbit dla Sparka",
+     "text": "Szablon raportu (.pbit) gwarantuje, że każdy nowy raport ma ten sam motyw, te same parametry i źródła. **Environment** robi to samo dla sesji Spark: ta sama wersja runtime'u, te same biblioteki, te same ustawienia. Każdy notebook i job, który go używa, startuje w identycznych warunkach – koniec z „u mnie działa”."
+    },
+    {
+     "type": "heading",
+     "text": "Element Environment"
+    },
+    {
+     "type": "text",
+     "text": "**Environment** to element \"workspace\" definiujący konfigurację sesji Spark dla notebooków i Spark job definitions. Zawiera: **runtime** (np. 2.0), **biblioteki** (publiczne z PyPI/Conda lub własne pliki .whl/.jar), **Spark properties** (np. ustawienia Delta), ustawienia **compute** (pula, rozmiar węzłów drivera i executorów, dynamiczna alokacja) oraz małe pliki zasobów. Po zmianach Environment trzeba **opublikować**.\n\nAdministrator \"workspace\" może ustawić Environment jako domyślny – wtedy każdy notebook z ustawieniem \"Workspace default\" go dziedziczy."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "%pip install w notebooku",
+      "points": [
+       "Szybkie w eksperymentach",
+       "Instalacja przy każdej sesji (wolniej)",
+       "Wersje mogą się różnić między przebiegami",
+       "Łatwo zapomnieć w pipeline'ie"
+      ]
+     },
+     "right": {
+      "title": "Biblioteka w Environment",
+      "points": [
+       "Wersje przypięte i współdzielone",
+       "Spójność dev / test / prod",
+       "Jeden punkt zarządzania",
+       "Standard dla produkcji"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Biblioteki wydłużają start",
+     "text": "Starter pool startuje w sekundach tylko wtedy, gdy nie dokładasz bibliotek ani własnych ustawień. Environment z bibliotekami wymaga przygotowania sesji, więc start trwa dłużej. Instaluj tylko to, czego naprawdę potrzebujesz, a przy migracji runtime'u (np. z 1.3 na 2.0 – inna wersja Pythona) pamiętaj o ponownej publikacji Environment z bibliotekami."
+    },
+    {
+     "type": "heading",
+     "text": "Notebook czy Spark job definition?"
+    },
+    {
+     "type": "text",
+     "text": "**Spark job definition** (SJD) to element uruchamiający gotowy plik z kodem (`.py`, `.jar`, `.R`) z argumentami wiersza poleceń, z odwołaniem do Lakehouse i Environment. Nie ma komórek ani interaktywnego podglądu. To odpowiednik „aplikacji wsadowej”: dobrze się testuje, wersjonuje i uruchamia z pipeline'u lub harmonogramu."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Cecha",
+      "Notebook",
+      "Spark job definition"
+     ],
+     "rows": [
+      [
+       "Interaktywność",
+       "Komórki, podgląd, wykresy",
+       "Brak – tylko uruchomienie"
+      ],
+      [
+       "Kod",
+       "Komórki w elemencie",
+       "Plik główny + moduły (np. .py, .whl)"
+      ],
+      [
+       "Parametry",
+       "Parameter cell",
+       "Argumenty wiersza poleceń"
+      ],
+      [
+       "Typowy użytkownik",
+       "Analityk, inżynier, Ty",
+       "Zespół inżynierski z praktykami software"
+      ],
+      [
+       "Najlepszy do",
+       "Eksploracji i większości ETL w BI",
+       "Dojrzałych, testowanych aplikacji wsadowych"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "High concurrency: jedna sesja, wiele notebooków"
+    },
+    {
+     "type": "text",
+     "text": "W trybie standardowym każdy notebook startuje własną sesję. W trybie **high concurrency** kilka notebooków współdzieli jedną działającą aplikację Spark, a każdy dostaje własny, izolowany rdzeń REPL – zmienne się nie mieszają. Warunki: ten sam użytkownik, ten sam domyślny Lakehouse i te same ustawienia compute.\n\nKorzyści: kolejne notebooki startują niemal natychmiast, a **rozliczany jest tylko notebook, który zainicjował sesję** – pozostałe nie są liczone osobno. Domyślnie sesję współdzieli do 5 notebooków; limit można podnieść do 50 właściwością `spark.highConcurrency.max` w Environment. Tryb high concurrency można włączyć także dla notebooków uruchamianych przez pipeline'y (ustawienie \"workspace\"), a **session tags** pozwalają kierować notebooki do konkretnych współdzielonych sesji."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Standard kontra high concurrency",
+     "caption": "Lewa strona: trzy notebooki = trzy starty i trzy rozliczenia. Prawa: jedna sesja, trzy izolowane REPL-e, rozliczany notebook inicjujący.",
+     "nodes": [
+      {
+       "id": "a1",
+       "label": "Notebook A",
+       "x": 10,
+       "y": 15,
+       "sub": "własna sesja"
+      },
+      {
+       "id": "a2",
+       "label": "Notebook B",
+       "x": 10,
+       "y": 45,
+       "sub": "własna sesja"
+      },
+      {
+       "id": "a3",
+       "label": "Notebook C",
+       "x": 10,
+       "y": 75,
+       "sub": "własna sesja"
+      },
+      {
+       "id": "hc",
+       "label": "Wspólna sesja Spark",
+       "x": 70,
+       "y": 45,
+       "sub": "REPL A | REPL B | REPL C"
+      },
+      {
+       "id": "b1",
+       "label": "Notebook A",
+       "x": 45,
+       "y": 15,
+       "sub": "inicjuje, rozliczany"
+      },
+      {
+       "id": "b2",
+       "label": "Notebook B",
+       "x": 45,
+       "y": 45,
+       "sub": "dołącza"
+      },
+      {
+       "id": "b3",
+       "label": "Notebook C",
+       "x": 45,
+       "y": 75,
+       "sub": "dołącza"
+      }
+     ],
+     "edges": [
+      {
+       "from": "b1",
+       "to": "hc"
+      },
+      {
+       "from": "b2",
+       "to": "hc"
+      },
+      {
+       "from": "b3",
+       "to": "hc"
+      }
+     ],
+     "height": 70
+    },
+    {
+     "type": "heading",
+     "text": "Podstawy wydajności"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Native execution engine** – wektorowy silnik wykonawczy Fabric dla Spark SQL i DataFrame, bez zmian w kodzie; włącza się go na poziomie Environment (wspierany w Runtime 2.0 i 1.3).",
+      "**Resource profiles** – gotowe zestawy ustawień: `writeHeavy` (domyślny dla nowych obszarów workspace, V-Order wyłączony), `readHeavyForSpark`, `readHeavyForPBI` (V-Order włączony – dobre dla Direct Lake) lub `custom`.",
+      "**Rozmiar plików** – tysiące małych plików to wolny odczyt; pomaga optimize write i OPTIMIZE (moduł 3).",
+      "**Unikaj collect() i toPandas()** na dużych danych – przenoszą wszystko do drivera.",
+      "**Filtruj wcześnie, wybieraj tylko potrzebne kolumny** – Delta i Parquet czytają wtedy mniej danych.",
+      "**Broadcast małych wymiarów** i uważaj na skew (lekcja 4)."
+     ]
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "Profil zapisu pod Power BI w bieżącej sesji",
+     "code": "# Tabele gold czytane przez Direct Lake: włącz profil z V-Order\nspark.conf.set(\"spark.fabric.resourceProfile\", \"readHeavyForPBI\")\n\ngold = spark.read.table(\"silver_sales\").groupBy(\"date_key\", \"product_key\") \\\n    .agg({\"amount\": \"sum\"}) \\\n    .withColumnRenamed(\"sum(amount)\", \"amount\")\n\ngold.write.mode(\"overwrite\").saveAsTable(\"gold_fact_sales\")",
+     "caption": "Nowe obszary workspace domyślnie używają profilu `writeHeavy`, w którym V-Order jest wyłączony – świetnie dla szybkiego ładowania bronze, gorzej dla tabel czytanych przez Power BI. Dla notebooka budującego warstwę gold przełączasz profil na `readHeavyForPBI` (lub ustawiasz go w Environment). Szczegóły V-Order – moduł 3, Direct Lake – moduł 8."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Koszt Sparka a capacity",
+     "text": "Notebooki zużywają CU Twojej \"capacity\" przez cały czas trwania sesji. Dla firm z dużym, zmiennym obciążeniem Spark istnieje opcja \"Autoscale Billing for Spark\": zadania Spark rozliczane są osobno, w modelu pay-as-you-go, zamiast z puli capacity. Więcej o kosztach i throttlingu – moduł 11."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj problem do rozwiązania",
+     "pairs": [
+      {
+       "left": "Notebook w pipeline nie widzi biblioteki",
+       "right": "Biblioteka w Environment"
+      },
+      {
+       "left": "10 notebooków, każdy startuje osobno",
+       "right": "High concurrency"
+      },
+      {
+       "left": "Raport Direct Lake wolny na tabeli gold",
+       "right": "Profil readHeavyForPBI / V-Order"
+      },
+      {
+       "left": "Driver pada na OOM",
+       "right": "Usuń toPandas() na pełnych danych"
+      },
+      {
+       "left": "Dojrzała aplikacja wsadowa z testami",
+       "right": "Spark job definition"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f06-l5-c1",
+      "type": "single",
+      "question": "Pięć notebooków tego samego użytkownika, z tym samym domyślnym Lakehouse i ustawieniami compute, pracuje w trybie high concurrency. Jak są rozliczane?",
+      "options": [
+       "Każdy notebook osobno, pięciokrotnie",
+       "Rozliczany jest notebook, który zainicjował wspólną sesję",
+       "Wcale – high concurrency jest bezpłatny",
+       "Rozliczany jest ostatni notebook"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "W high concurrency tylko inicjujący notebook (lub aktywność pipeline'u) jest rozliczany; dołączające notebooki nie są liczone osobno. To widać też w Capacity Metrics."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twój zespół ma 25 notebooków uruchamianych co noc przez pipeline'y. Co zmieniłbyś w pierwszej kolejności, żeby skrócić czas i koszt?",
+     "answer": "Kolejność: (1) wspólny Environment z przypiętymi bibliotekami zamiast `%pip` w notebookach, (2) high concurrency dla notebooków w pipeline'ach (session tags dla grup), (3) native execution engine w Environment na Runtime 2.0, (4) właściwy resource profile: `writeHeavy` dla bronze, `readHeavyForPBI` dla gold, (5) przegląd kodu pod kątem `collect()`/`toPandas()` i pełnych `overwrite` dużych tabel, (6) regularne OPTIMIZE dla tabel z wieloma małymi plikami. Zmierz efekt w Monitor hub i Capacity Metrics."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "„Wrzuć bibliotekę do environmentu”. „HC session” – sesja high concurrency. „NEE” – native execution engine. „Profil writeHeavy wyłączył V-Order” – częsta niespodzianka przy Direct Lake. „SJD” – Spark job definition. „Za dużo małych plików, odpal OPTIMIZE”. „Autoscale billing dla Sparka” – osobne rozliczanie Spark."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Environment = runtime, biblioteki, Spark properties i compute w jednym, publikowanym elemencie.",
+      "Notebook do eksploracji i większości ETL; Spark job definition do dojrzałych aplikacji wsadowych.",
+      "High concurrency: wspólna sesja, szybki start, rozliczany tylko notebook inicjujący (domyślnie do 5, max 50).",
+      "Native execution engine i właściwy resource profile to „darmowa” wydajność bez zmian w logice.",
+      "Nowe obszary workspace mają profil writeHeavy (V-Order wyłączony) – dla gold pod Power BI rozważ readHeavyForPBI."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Environment",
+     "definition": "Element Fabric definiujący runtime, biblioteki, właściwości Spark i compute dla notebooków oraz Spark job definitions."
+    },
+    {
+     "term": "Spark job definition",
+     "definition": "Element uruchamiający plik z kodem Spark (.py, .jar, .R) z argumentami, bez interfejsu komórek."
+    },
+    {
+     "term": "High concurrency mode",
+     "definition": "Tryb, w którym wiele notebooków współdzieli jedną sesję Spark z izolowanymi REPL-ami; rozliczany jest notebook inicjujący."
+    },
+    {
+     "term": "Session tag",
+     "definition": "Znacznik pozwalający kierować notebooki uruchamiane w pipeline'ach do konkretnej współdzielonej sesji high concurrency."
+    },
+    {
+     "term": "Native execution engine",
+     "definition": "Wektorowy silnik wykonawczy Fabric przyspieszający zapytania Spark bez zmian w kodzie."
+    },
+    {
+     "term": "Resource profile",
+     "definition": "Predefiniowany zestaw ustawień Spark (writeHeavy, readHeavyForSpark, readHeavyForPBI, custom) dopasowany do typu obciążenia."
+    },
+    {
+     "term": "Spark properties",
+     "definition": "Parametry konfiguracji Sparka (np. spark.sql.shuffle.partitions) ustawiane w Environment lub w sesji."
+    },
+    {
+     "term": "Autoscale Billing for Spark",
+     "definition": "Model rozliczeń, w którym zadania Spark są rozliczane osobno w trybie pay-as-you-go zamiast z puli capacity."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Create, configure, and use an environment in Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/create-and-use-environment",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Konfiguracja Environment i ustawienie go jako domyślnego dla workspace."
+    },
+    {
+     "title": "High concurrency mode in Apache Spark for Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/high-concurrency-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Warunki współdzielenia sesji, rozliczanie i limit notebooków."
+    },
+    {
+     "title": "Native execution engine for Fabric Data Engineering",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/native-execution-engine-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 12,
+     "note": "Jak działa i jak włączyć silnik wektorowy."
+    },
+    {
+     "title": "Configure resource profile configurations",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/configure-resource-profile-configurations",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "Profile writeHeavy, readHeavyForSpark, readHeavyForPBI i ich ustawienia."
+    },
+    {
+     "title": "What is an Apache Spark job definition?",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/spark-job-definition",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "Kiedy i jak używać Spark job definitions."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f06-l5-q1",
+     "type": "single",
+     "question": "Notebook działa interaktywnie, ale w pipeline o 3:00 kończy się błędem ModuleNotFoundError. Najlepsze trwałe rozwiązanie to:",
+     "options": [
+      "Dodać %pip install na początku każdego notebooka",
+      "Dodać bibliotekę do Environment, opublikować go i dołączyć do notebooka (lub jako domyślny dla workspace)",
+      "Uruchamiać notebook ręcznie",
+      "Przepisać kod do Dataflow Gen2"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Environment zapewnia te same, przypięte biblioteki w każdej sesji. `%pip` w każdym przebiegu działa, ale wydłuża start i nie gwarantuje spójności wersji."
+    },
+    {
+     "id": "f06-l5-q2",
+     "type": "multi",
+     "question": "Które warunki muszą być spełnione, aby notebooki współdzieliły sesję w trybie high concurrency?",
+     "options": [
+      "Ten sam użytkownik",
+      "Ten sam domyślny Lakehouse",
+      "Te same ustawienia compute Spark",
+      "Ten sam język domyślny notebooka"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Dokumentacja wymienia granicę jednego użytkownika, tę samą konfigurację domyślnego Lakehouse i te same ustawienia compute."
+    },
+    {
+     "id": "f06-l5-q3",
+     "type": "truefalse",
+     "question": "W nowych obszarach workspace Fabric domyślny resource profile to writeHeavy, w którym V-Order jest domyślnie wyłączony.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Dla tabel czytanych przez Power BI (Direct Lake) warto rozważyć `readHeavyForPBI` lub świadomie włączyć V-Order."
+    },
+    {
+     "id": "f06-l5-q4",
+     "type": "single",
+     "question": "Kiedy Spark job definition jest lepszym wyborem niż notebook?",
+     "options": [
+      "Gdy chcesz szybko obejrzeć dane i narysować wykres",
+      "Gdy masz dojrzałą aplikację wsadową w plikach .py z testami i argumentami wiersza poleceń",
+      "Gdy chcesz użyć Spark SQL",
+      "Gdy pracujesz z małym Excelem"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "SJD uruchamia plik główny z argumentami – pasuje do inżynierskiego cyklu życia kodu. Do eksploracji i SQL wygodniejszy jest notebook."
+    },
+    {
+     "id": "f06-l5-q5",
+     "type": "single",
+     "question": "Co daje native execution engine?",
+     "options": [
+      "Zastępuje Spark silnikiem Power Query",
+      "Przyspiesza wykonanie zapytań Spark (wektorowo) bez zmian w kodzie",
+      "Usuwa potrzebę OneLake",
+      "Automatycznie tworzy modele semantyczne"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "To wektorowy silnik wykonawczy działający pod API Sparka; włączasz go m.in. w Environment, a kod pozostaje bez zmian."
+    }
+   ]
+  },
+  {
+   "id": "f06-l6",
+   "title": "Semantic link (SemPy): Power BI z poziomu notebooka",
+   "subtitle": "Czytaj modele semantyczne, licz miary DAX w Pythonie i automatyzuj pracę z Power BI.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, czym jest semantic link i co łączy",
+    "Odczytasz listę modeli, tabel i miar oraz policzysz miarę DAX z notebooka",
+    "Opiszesz zastosowania: walidacja danych, testy miar, dokumentacja, automatyzacja",
+    "Wskażesz, co daje biblioteka semantic-link-labs (np. Best Practice Analyzer, Vertipaq Analyzer)"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Przez całą karierę Power BI piszesz miary DAX, które są „jedynym źródłem prawdy” dla przychodu, marży czy churnu. A potem data scientist liczy marżę po swojemu w Pythonie i wychodzi mu inaczej. Ktoś inny ręcznie klika po 40 modelach, sprawdzając, czy mają ustawioną kategorię dat.\n\n**Semantic link** kończy z tym: notebook rozmawia bezpośrednio z Twoimi modelami semantycznymi i używa Twoich miar. To ostatnia lekcja modułu – i być może ta, którą wykorzystasz najszybciej."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Tłumacz symultaniczny między DAX a Pythonem",
+     "text": "Model semantyczny mówi językiem DAX i relacji, a notebook – językiem pandas i Sparka. Semantic link to **tłumacz**: zadajesz pytanie w Pythonie („podaj Revenue według regionu”), tłumacz przekłada je na zapytanie DAX, model odpowiada, a Ty dostajesz zwykły DataFrame. Miary nie są przepisywane – są **wywoływane**."
+    },
+    {
+     "type": "heading",
+     "text": "Co to jest semantic link"
+    },
+    {
+     "type": "text",
+     "text": "Semantic link to funkcja Fabric łącząca modele semantyczne Power BI z Data Science i Data Engineering. Ma dwie twarze: bibliotekę Pythona **SemPy** (`sempy.fabric`), działającą na pandas, oraz **natywny konektor Spark**, który pozwala czytać tabele modelu i miary z poziomu Spark SQL i PySpark.\n\nW Fabric Runtime (od 1.2 wzwyż) semantic link jest preinstalowany – wystarczy `import sempy.fabric as fabric`. Dane z modeli pobierane są przez punkt końcowy XMLA, więc wymagane jest co najmniej XMLA read-only (domyślnie włączone na capacity). Działa tylko w Fabric."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Od modelu do DataFrame",
+     "caption": "SemPy używa Twoich uprawnień do modelu. RLS i uprawnienia nadal obowiązują.",
+     "items": [
+      {
+       "label": "Notebook",
+       "sub": "import sempy.fabric"
+      },
+      {
+       "label": "SemPy",
+       "sub": "list / read / evaluate"
+      },
+      {
+       "label": "XMLA endpoint",
+       "sub": "zapytanie DAX"
+      },
+      {
+       "label": "Semantic model",
+       "sub": "miary, relacje, RLS"
+      },
+      {
+       "label": "FabricDataFrame",
+       "sub": "pandas + metadane"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Najważniejsze funkcje"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Funkcja",
+      "Co robi",
+      "Odpowiednik w Twoim świecie"
+     ],
+     "rows": [
+      [
+       "fabric.list_datasets()",
+       "Lista modeli w workspace",
+       "Lista modeli w serwisie"
+      ],
+      [
+       "fabric.list_tables() / list_measures()",
+       "Tabele, kolumny, miary modelu",
+       "Model view / DAX Studio metadata"
+      ],
+      [
+       "fabric.read_table()",
+       "Odczyt tabeli modelu do DataFrame",
+       "Eksport danych z tabeli"
+      ],
+      [
+       "fabric.evaluate_measure()",
+       "Miara pogrupowana po kolumnach, z filtrami",
+       "Wizual tabeli z miarą"
+      ],
+      [
+       "fabric.evaluate_dax()",
+       "Dowolne zapytanie DAX (EVALUATE)",
+       "DAX query view / DAX Studio"
+      ],
+      [
+       "fabric.refresh_dataset()",
+       "Wywołanie odświeżenia modelu",
+       "Refresh now / API"
+      ]
+     ]
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "Policz miarę z modelu w notebooku",
+     "code": "import sempy.fabric as fabric\n\n# Jakie miary ma model?\nmeasures = fabric.list_measures(\"Sales Model\")\ndisplay(measures[[\"Measure Name\", \"Measure Expression\"]])\n\n# Revenue i Margin % według regionu i roku – liczone przez model\ndf = fabric.evaluate_measure(\n    \"Sales Model\",\n    measure=[\"Revenue\", \"Margin %\"],\n    groupby_columns=[\"Geography[Region]\", \"Calendar[Year]\"],\n    filters={\"Calendar[Year]\": [2025, 2026]}\n)\ndisplay(df)",
+     "caption": "`list_measures` zwraca metadane miar (nazwy, wyrażenia DAX). `evaluate_measure` wysyła do modelu zapytanie, które liczy miary w podanym grupowaniu i z filtrami – dokładnie tak, jak policzyłby je wizual w raporcie. Wynik to DataFrame, który możesz zapisać do Lakehouse, porównać z innym źródłem albo przekazać do modelu ML."
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "Dowolne zapytanie DAX",
+     "code": "dax = \"\"\"\nEVALUATE\nSUMMARIZECOLUMNS(\n    'Product'[Category],\n    \"Revenue\", [Revenue],\n    \"Orders\",  [Order Count]\n)\nORDER BY [Revenue] DESC\n\"\"\"\ntop = fabric.evaluate_dax(\"Sales Model\", dax)\ndisplay(top)",
+     "caption": "Jeśli znasz DAX query view lub DAX Studio, to jest to samo – tylko wynik ląduje w DataFrame. Świetne do testów regresji miar: zapisz wynik przed zmianą modelu i porównaj z wynikiem po wdrożeniu."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Model jako źródło prawdy także dla data science",
+     "text": "Najcenniejsze w semantic link jest to, że logika biznesowa zostaje w jednym miejscu. Data scientist prognozujący przychód używa `[Revenue]` z Twojego modelu, a nie własnej wersji wzoru. Gdy zmienisz definicję miary, zmienia się ona wszędzie. Dokumentacja Microsoftu wprost podkreśla: semantic link eliminuje potrzebę ponownej implementacji logiki z miar Power BI."
+    },
+    {
+     "type": "heading",
+     "text": "Spark też to potrafi"
+    },
+    {
+     "type": "text",
+     "text": "Natywny konektor Spark udostępnia modele semantyczne jako katalog `pbi`. Po jego skonfigurowaniu w komórce `%%sql` możesz wylistować tabele modelu i czytać je jak zwykłe tabele (nazwa modelu ze spacjami trafia w odwrotne apostrofy), a w PySpark – łączyć dane modelu z dużymi tabelami w Lakehouse bez przechodzenia przez pandas. Szczegóły składni znajdziesz w dokumentacji „Power BI connectivity with semantic link”."
+    },
+    {
+     "type": "heading",
+     "text": "semantic-link-labs: skrzynka narzędzi"
+    },
+    {
+     "type": "text",
+     "text": "**Semantic Link Labs** (`semantic-link-labs`, import `sempy_labs`) to otwartoźródłowa biblioteka Microsoftu na GitHubie, rozszerzająca SemPy o setki funkcji administracyjnych. Instalujesz ją przez `%pip install semantic-link-labs` lub w Environment. Kilka hitów dla programisty Power BI:"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Model Best Practice Analyzer** (`run_model_bpa`) – reguły BPA znane z Tabular Editor, uruchamiane na modelach w notebooku, także hurtowo.",
+      "**Vertipaq Analyzer** (`vertipaq_analyzer`) – rozmiary kolumn, kardynalność, kodowanie – bez DAX Studio.",
+      "**Direct Lake** – migracja modeli Import/DirectQuery do Direct Lake, sprawdzanie przyczyn fallbacku do DirectQuery, rozgrzewanie cache (moduł 8).",
+      "**Raporty** – Report BPA, przepinanie (rebind) raportów na inny model.",
+      "**TOM** – modyfikacja modelu przez Tabular Object Model z Pythona (miary, opisy, polityki incremental refresh)."
+     ]
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "Best Practice Analyzer na modelu",
+     "code": "%pip install semantic-link-labs\n\nimport sempy_labs as labs\n\n# Reguły BPA dla jednego modelu – wynik jako tabela w notebooku\nlabs.run_model_bpa(dataset=\"Sales Model\", workspace=\"Sales - PROD\")\n\n# Statystyki pamięci (Vertipaq Analyzer)\nlabs.vertipaq_analyzer(dataset=\"Sales Model\", workspace=\"Sales - PROD\")",
+     "caption": "Dwie linijki zamiast otwierania Tabular Editor i DAX Studio dla każdego modelu. W pętli po `fabric.list_datasets()` możesz przejrzeć wszystkie modele w workspace i zapisać wyniki do Lakehouse, a potem zbudować na nich raport jakości modeli. W produkcji bibliotekę dodaj do Environment zamiast `%pip`."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f06-l6-c1",
+      "type": "single",
+      "question": "Data scientist liczy w Pythonie marżę „po swojemu” i wynik różni się od raportu. Jak semantic link rozwiązuje ten problem?",
+      "options": [
+       "Kopiuje wzór DAX do Pythona",
+       "Pozwala wywołać miarę z modelu (evaluate_measure), więc logika jest liczona przez model – jedno źródło prawdy",
+       "Automatycznie poprawia kod Pythona",
+       "Wyłącza miary w modelu"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Semantic link nie przepisuje miar – wywołuje je w modelu. Wynik jest identyczny z raportem, a definicja żyje w jednym miejscu."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj zadanie do narzędzia",
+     "pairs": [
+      {
+       "left": "Lista miar modelu z wyrażeniami",
+       "right": "fabric.list_measures"
+      },
+      {
+       "left": "Revenue według regionu z filtrem roku",
+       "right": "fabric.evaluate_measure"
+      },
+      {
+       "left": "Dowolne zapytanie EVALUATE",
+       "right": "fabric.evaluate_dax"
+      },
+      {
+       "left": "Reguły BPA dla 30 modeli",
+       "right": "sempy_labs.run_model_bpa"
+      },
+      {
+       "left": "Rozmiary kolumn i kardynalność",
+       "right": "sempy_labs.vertipaq_analyzer"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Wymień trzy powtarzalne, ręczne czynności w Twojej pracy z Power BI, które mógłbyś zautomatyzować notebookiem z semantic link.",
+     "answer": "Przykłady: (1) cotygodniowy przegląd BPA wszystkich modeli w workspace produkcyjnym z zapisem wyników do tabeli i raportem trendu; (2) test regresji miar po wdrożeniu – `evaluate_dax` na zestawie zapytań przed i po, porównanie wyników; (3) dokumentacja – eksport miar, opisów i relacji do Lakehouse lub pliku; (4) kontrola jakości danych – porównanie sumy z modelu z sumą w systemie źródłowym; (5) przepinanie raportów na nowy model przy migracji. Notebook możesz uruchamiać z harmonogramem lub w pipeline."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "„SemPy” – biblioteka semantic link. „Labs” – semantic-link-labs. „Odpal BPA z notebooka”. „Evaluate measure zamiast eksportu do Excela”. „Przez XMLA” – dostęp do modelu przez punkt końcowy XMLA. „Notebook jako Tabular Editor dla całego tenanta” – hurtowa automatyzacja modeli. „FabricDataFrame” – DataFrame z metadanymi semantycznymi."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Semantic link łączy modele semantyczne z notebookami: SemPy (pandas) i natywny konektor Spark.",
+      "Kluczowe funkcje: list_datasets, list_tables, list_measures, read_table, evaluate_measure, evaluate_dax, refresh_dataset.",
+      "Miary są wywoływane w modelu, a nie przepisywane – jedno źródło prawdy dla BI i data science.",
+      "semantic-link-labs dodaje BPA, Vertipaq Analyzer, narzędzia Direct Lake, rebind raportów i TOM.",
+      "Notebooki z semantic link to idealne narzędzie do automatyzacji, testów i dokumentacji Power BI w skali."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Semantic link",
+     "definition": "Funkcja Fabric łącząca modele semantyczne Power BI z notebookami (Python i Spark), z dostępem do danych, metadanych i miar."
+    },
+    {
+     "term": "SemPy",
+     "definition": "Biblioteka Pythona semantic link (sempy.fabric) do listowania, odczytu i odpytywania modeli semantycznych."
+    },
+    {
+     "term": "evaluate_measure",
+     "definition": "Funkcja SemPy obliczająca miary modelu w zadanym grupowaniu i z filtrami; wynik jako DataFrame."
+    },
+    {
+     "term": "evaluate_dax",
+     "definition": "Funkcja SemPy wykonująca dowolne zapytanie DAX (EVALUATE) na modelu."
+    },
+    {
+     "term": "FabricDataFrame",
+     "definition": "Podklasa pandas DataFrame z dodatkowymi metadanymi semantycznymi i informacjami o pochodzeniu danych."
+    },
+    {
+     "term": "XMLA endpoint",
+     "definition": "Punkt końcowy modeli semantycznych na capacity, przez który narzędzia (i SemPy) czytają dane i metadane."
+    },
+    {
+     "term": "Semantic Link Labs",
+     "definition": "Otwartoźródłowa biblioteka Microsoftu (sempy_labs) rozszerzająca SemPy o funkcje administracyjne: BPA, Vertipaq Analyzer, Direct Lake, TOM."
+    },
+    {
+     "term": "Best Practice Analyzer (BPA)",
+     "definition": "Zestaw reguł sprawdzających modele semantyczne pod kątem dobrych praktyk wydajności, nazewnictwa i formatowania."
+    }
+   ],
+   "resources": [
+    {
+     "title": "What is semantic link?",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-science/semantic-link-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Przegląd semantic link, SemPy i FabricDataFrame."
+    },
+    {
+     "title": "Read from semantic models and write data consumable by Power BI using Python",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-science/read-write-power-bi-python",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Krok po kroku: list_datasets, read_table, evaluate_measure, evaluate_dax."
+    },
+    {
+     "title": "Power BI connectivity with semantic link (Spark)",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-science/semantic-link-power-bi",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 12,
+     "note": "Natywny konektor Spark i katalog pbi w Spark SQL."
+    },
+    {
+     "title": "Semantic Link Labs (GitHub)",
+     "url": "https://github.com/microsoft/semantic-link-labs",
+     "kind": "docs",
+     "source": "Microsoft / GitHub",
+     "minutes": 20,
+     "note": "Repozytorium, lista funkcji i przykładowe notebooki (BPA, Vertipaq Analyzer, Direct Lake)."
+    },
+    {
+     "title": "Tutorial: Extract and calculate Power BI measures from a notebook",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-science/tutorial-power-bi-measures",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 25,
+     "note": "Samouczek liczenia miar Power BI w notebooku."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f06-l6-q1",
+     "type": "single",
+     "question": "Które wywołanie najlepiej odpowiada na pytanie „Revenue według kategorii produktu dla roku 2026” przy użyciu miary z modelu?",
+     "options": [
+      "fabric.list_tables(\"Sales Model\")",
+      "fabric.evaluate_measure(\"Sales Model\", measure=\"Revenue\", groupby_columns=[\"Product[Category]\"], filters={\"Calendar[Year]\": [2026]})",
+      "fabric.read_table(\"Sales Model\", \"Revenue\")",
+      "spark.read.table(\"Revenue\")"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "`evaluate_measure` liczy miarę w modelu z grupowaniem i filtrami. `read_table` czyta tabelę (miara nią nie jest), a `list_tables` zwraca metadane."
+    },
+    {
+     "id": "f06-l6-q2",
+     "type": "truefalse",
+     "question": "Aby użyć SemPy w notebooku Fabric z aktualnym runtime, zawsze trzeba najpierw zainstalować pakiet przez %pip.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Od Runtime 1.2 semantic link jest preinstalowany. `%pip install -U semantic-link` służy tylko do aktualizacji do najnowszej wersji. (Osobną bibliotekę semantic-link-labs trzeba zainstalować.)"
+    },
+    {
+     "id": "f06-l6-q3",
+     "type": "single",
+     "question": "Przez jaki mechanizm SemPy pobiera dane z modeli semantycznych?",
+     "options": [
+      "Przez bramkę on-premises",
+      "Przez punkt końcowy XMLA (wymagane co najmniej XMLA read-only)",
+      "Przez eksport do CSV",
+      "Przez Direct Lake"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Dokumentacja mówi wprost: dane są pobierane przez XMLA, które musi być włączone co najmniej w trybie tylko do odczytu."
+    },
+    {
+     "id": "f06-l6-q4",
+     "type": "multi",
+     "question": "Które zadania ułatwia biblioteka semantic-link-labs?",
+     "options": [
+      "Uruchomienie Best Practice Analyzer na modelach",
+      "Analiza rozmiarów kolumn (Vertipaq Analyzer)",
+      "Sprawdzenie przyczyny fallbacku Direct Lake do DirectQuery",
+      "Instalacja on-premises data gateway"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "BPA, Vertipaq Analyzer i narzędzia Direct Lake to funkcje semantic-link-labs. Bramki instaluje się na serwerze, nie z notebooka."
+    },
+    {
+     "id": "f06-l6-q5",
+     "type": "single",
+     "question": "Po wdrożeniu zmian w modelu chcesz automatycznie sprawdzić, czy 20 kluczowych miar zwraca te same wartości co wcześniej. Jak to zrobić?",
+     "options": [
+      "Ręcznie porównać wizuale w raporcie",
+      "Notebook z evaluate_dax na zestawie zapytań przed i po wdrożeniu, porównanie wyników i zapis różnic",
+      "Włączyć high concurrency",
+      "Odświeżyć model dwukrotnie"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "To klasyczny test regresji miar: te same zapytania DAX przed i po, porównanie DataFrame'ów. Notebook można uruchomić w pipeline po wdrożeniu (moduł 9)."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Spark i notebooki",
+  "description": "15 pytań z całego modułu: Spark, notebooki, Delta, wzorce transformacji, środowiska i semantic link.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "f06-cp-q1",
+    "type": "single",
+    "question": "Który element Sparka rozdziela zadania i zbiera wyniki?",
+    "options": [
+     "Executor",
+     "Driver",
+     "Partycja",
+     "Lakehouse"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Driver koordynuje pracę; executory przetwarzają partycje."
+   },
+   {
+    "id": "f06-cp-q2",
+    "type": "single",
+    "question": "Komórka `df2 = df.join(dim, \"id\").groupBy(\"region\").count()` wykonuje się natychmiast na tabeli z miliardem wierszy. Dlaczego?",
+    "options": [
+     "Wynik jest w cache",
+     "To transformacje – obliczenia ruszą przy akcji",
+     "Spark próbkuje dane",
+     "Join się nie udał"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Lazy evaluation: transformacje (także groupBy().count(), które zwraca nowy DataFrame) budują plan, a akcje, np. display czy write, uruchamiają obliczenia."
+   },
+   {
+    "id": "f06-cp-q3",
+    "type": "single",
+    "question": "Masz 15 tys. wierszy z listy SharePoint do oczyszczenia. Co wybierasz?",
+    "options": [
+     "Notebook Spark na custom pool",
+     "Dataflow Gen2",
+     "Spark job definition",
+     "High concurrency session"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Małe dane z konektora SaaS to naturalne środowisko Power Query (Dataflow Gen2)."
+   },
+   {
+    "id": "f06-cp-q4",
+    "type": "truefalse",
+    "question": "Notebook w Fabric może mieć dołączonych kilka Lakehouse, ale tylko jeden jest domyślny.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Prawda. Domyślny Lakehouse obsługuje krótkie nazwy tabel i ścieżki względne; inne wskazujesz prefiksem."
+   },
+   {
+    "id": "f06-cp-q5",
+    "type": "single",
+    "question": "Ile zwykle trwa start sesji ze starter pool bez dodatkowych bibliotek?",
+    "options": [
+     "5–10 sekund",
+     "2–5 minut",
+     "15–20 minut",
+     "Ponad godzinę"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Starter pool to rozgrzane klastry – zwykle 5–10 s (best effort). Custom pool – zwykle 2–5 min."
+   },
+   {
+    "id": "f06-cp-q6",
+    "type": "single",
+    "question": "Która komórka zapisze DataFrame jako nową wersję tabeli Delta, zastępując jej zawartość?",
+    "options": [
+     "df.write.mode(\"append\").saveAsTable(\"t\")",
+     "df.write.mode(\"overwrite\").saveAsTable(\"t\")",
+     "df.write.mode(\"ignore\").saveAsTable(\"t\")",
+     "display(df)"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "`overwrite` zastępuje zawartość (jako nowa wersja Delta). `append` dopisuje, `ignore` nic nie robi przy istniejącej tabeli."
+   },
+   {
+    "id": "f06-cp-q7",
+    "type": "single",
+    "question": "Źródło dodało kolumnę `channel`, a append do bronze kończy się błędem schematu. Co zrobić, jeśli nowa kolumna jest oczekiwana?",
+    "options": [
+     "Użyć opcji mergeSchema",
+     "Zmienić tryb na ignore",
+     "Usunąć tabelę co noc",
+     "Wyłączyć Delta"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "`mergeSchema` pozwala Delta dodać nową kolumnę (schema evolution)."
+   },
+   {
+    "id": "f06-cp-q8",
+    "type": "single",
+    "question": "Jak deterministycznie zostawić najnowszy rekord dla każdego klucza?",
+    "options": [
+     "dropDuplicates([\"id\"])",
+     "row_number() po oknie partitionBy(id) orderBy(modified_at desc) i filtr rn = 1",
+     "distinct()",
+     "collect() i pętla w Pythonie"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Funkcja okna z sortowaniem gwarantuje wybór najnowszego wiersza; `dropDuplicates` nie daje tej gwarancji."
+   },
+   {
+    "id": "f06-cp-q9",
+    "type": "multi",
+    "question": "Co potrafi jedno polecenie MERGE INTO w Delta Lake?",
+    "options": [
+     "Zaktualizować dopasowane wiersze",
+     "Wstawić nowe wiersze",
+     "Usunąć dopasowane wiersze spełniające warunek",
+     "Zmienić runtime Spark"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "MERGE łączy UPDATE, INSERT i DELETE w jednej transakcji."
+   },
+   {
+    "id": "f06-cp-q10",
+    "type": "single",
+    "question": "Raport ma pokazywać sprzedaż według segmentu klienta obowiązującego w dniu zakupu. Jaki wzorzec wymiaru?",
+    "options": [
+     "SCD Type 1",
+     "SCD Type 2",
+     "Broadcast join",
+     "Append-only bez kluczy"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "SCD2 przechowuje historię atrybutów z datami ważności."
+   },
+   {
+    "id": "f06-cp-q11",
+    "type": "single",
+    "question": "Dlaczego biblioteki produkcyjne instaluje się w Environment, a nie przez %pip w notebooku?",
+    "options": [
+     "%pip nie działa w Fabric",
+     "Environment daje przypięte, spójne wersje dla wszystkich notebooków i jobów",
+     "Environment jest bezpłatny, a %pip płatny",
+     "%pip usuwa tabele Delta"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Environment to jeden, publikowany punkt konfiguracji – spójny między przebiegami i środowiskami."
+   },
+   {
+    "id": "f06-cp-q12",
+    "type": "single",
+    "question": "W trybie high concurrency pięć notebooków współdzieli sesję. Który jest rozliczany za compute Spark?",
+    "options": [
+     "Każdy osobno",
+     "Notebook inicjujący sesję",
+     "Ostatni dołączony",
+     "Żaden"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Rozliczany jest tylko notebook (lub aktywność), który uruchomił współdzieloną sesję."
+   },
+   {
+    "id": "f06-cp-q13",
+    "type": "truefalse",
+    "question": "Nowe obszary workspace domyślnie używają profilu readHeavyForPBI z włączonym V-Order.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Fałsz. Domyślny jest `writeHeavy`, w którym V-Order jest wyłączony; `readHeavyForPBI` trzeba wybrać świadomie."
+   },
+   {
+    "id": "f06-cp-q14",
+    "type": "single",
+    "question": "Która funkcja SemPy wykona dowolne zapytanie DAX zaczynające się od EVALUATE?",
+    "options": [
+     "fabric.read_table",
+     "fabric.evaluate_dax",
+     "fabric.list_measures",
+     "fabric.refresh_dataset"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "`evaluate_dax` uruchamia zapytanie DAX na modelu i zwraca DataFrame."
+   },
+   {
+    "id": "f06-cp-q15",
+    "type": "single",
+    "question": "Chcesz co tydzień sprawdzać wszystkie modele w workspace produkcyjnym regułami Best Practice Analyzer i zapisywać wyniki. Co użyjesz?",
+    "options": [
+     "Ręcznie Tabular Editor dla każdego modelu",
+     "Notebook z sempy_labs.run_model_bpa w pętli po fabric.list_datasets(), z harmonogramem",
+     "Dataflow Gen2",
+     "Copy job"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "semantic-link-labs udostępnia BPA w Pythonie; pętla po modelach i harmonogram notebooka dają automatyczny, cotygodniowy przegląd."
+   }
+  ]
+ }
+}

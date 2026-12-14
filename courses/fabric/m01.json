@@ -1,0 +1,2982 @@
+{
+ "id": "f01",
+ "number": 1,
+ "title": "Fabric: wielki obraz",
+ "subtitle": "Czym jest Microsoft Fabric, jak jest zorganizowany i co zmienia w pracy programisty Power BI",
+ "description": "Po tym module wyjaśnisz, czym jest Microsoft Fabric i skąd się wziął, opiszesz hierarchię tenant → capacity → workspace → item i omówisz wszystkie workloady. Dobierzesz licencje i SKU do scenariusza oraz swobodnie użyjesz żargonu nowoczesnego stosu danych: lakehouse, Delta, medalion, ELT.",
+ "icon": "🧭",
+ "color": "#0EA5E9",
+ "lessons": [
+  {
+   "id": "f01-l1",
+   "title": "Czym jest Fabric i po co Microsoft go zbudował",
+   "subtitle": "Od Power BI Premium i Azure Synapse do jednej platformy SaaS: dlaczego Twoje dane wreszcie mogą mieszkać w jednym miejscu.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz w dwóch zdaniach, czym jest Microsoft Fabric i jaki problem rozwiązuje",
+    "Opiszesz drogę od Power BI Premium i Azure Synapse Analytics do Fabric",
+    "Odróżnisz model SaaS od PaaS i wskażesz, co to oznacza dla Twojej pracy",
+    "Nazwiesz trzy filary Fabric: OneLake, wspólną \"capacity\" i jeden portal z jednym zarządzaniem"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Poniedziałek, 9:00. Raport sprzedaży znowu pokazuje inne liczby niż raport finansów. Szukasz przyczyny i odkrywasz, że tabela sprzedaży istnieje w Twojej firmie w **siedmiu kopiach**: w bazie ERP, w Azure SQL, w eksporcie CSV na SharePoincie, w \"Dataflow Gen1\", w dwóch modelach Import i w hurtowni zespołu danych w Azure Synapse. Każda kopia odświeża się o innej porze, każda ma inne uprawnienia i każda ma osobny rachunek.\n\nMicrosoft Fabric powstał właśnie po to, żeby ten obrazek przestał być normą. W tej lekcji zobaczysz, czym Fabric jest, skąd się wziął i dlaczego dla programisty Power BI to raczej **przeprowadzka do większego domu** niż zmiana zawodu."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Smartfon zamiast szuflady gadżetów",
+     "text": "Pamiętasz czasy, gdy w szufladzie leżały osobno: aparat cyfrowy, odtwarzacz MP3, nawigacja GPS i telefon? Każde urządzenie miało własną ładowarkę, własną kartę pamięci i własny sposób przenoszenia plików. Smartfon nie wymyślił zdjęć ani muzyki od nowa. Połączył je na **jednej pamięci**, **jednej baterii** i pod **jednym systemem**.\n\nFabric robi to samo z narzędziami analitycznymi. Integracja danych, Spark, hurtownia SQL, strumienie danych i Power BI istniały wcześniej. Fabric daje im wspólny magazyn (\"OneLake\"), wspólną moc obliczeniową (\"capacity\") i jeden portal z jednym modelem uprawnień."
+    },
+    {
+     "type": "heading",
+     "text": "Definicja w dwóch zdaniach"
+    },
+    {
+     "type": "text",
+     "text": "**Microsoft Fabric** to analityczna platforma typu **SaaS** (Software as a Service), która obejmuje cały cykl życia danych: pozyskanie, przetwarzanie, przechowywanie, analizę w czasie rzeczywistym, data science i raportowanie. Wszystkie jej elementy pracują na jednym logicznym jeziorze danych, \"OneLake\", i korzystają z jednej puli mocy obliczeniowej kupowanej jako \"capacity\".\n\nJeśli zapamiętasz z tej lekcji jedno zdanie, niech to będzie: **jedna kopia danych, wiele silników**. Ta sama tabela Delta może być czytana przez Spark, przez T-SQL i przez Power BI w trybie \"Direct Lake\" bez kopiowania jej między usługami."
+    },
+    {
+     "type": "heading",
+     "text": "Skąd się wziął Fabric"
+    },
+    {
+     "type": "text",
+     "text": "Fabric nie spadł z nieba. To efekt połączenia dwóch rodzin produktów, które znasz choćby z nazwy. Po jednej stronie był **Power BI**: usługa SaaS z \"workspace’ami\", \"capacity\" Premium i ogromną społecznością analityków. Po drugiej stronie było **Azure Synapse Analytics**: platforma PaaS dla inżynierów danych, z hurtownią SQL (dedicated SQL pools), pulami Spark i pipeline’ami, które wywodziły się z Azure Data Factory.\n\nMicrosoft ogłosił Fabric na konferencji Build w maju 2023 r., a na Ignite 15 listopada 2023 r. platforma stała się ogólnie dostępna (GA). Co ważne, Fabric zbudowano **na fundamencie usługi Power BI**: ten sam tenant, te same \"workspace’y\", ta sama koncepcja \"capacity\". Dlatego Twój obecny tenant Power BI już dziś jest tenantem Fabric. Wystarczy, że administrator włączy Fabric w ustawieniach."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Droga do Fabric",
+     "caption": "Fabric wyrósł z usługi Power BI i przejął najlepsze silniki z Azure Synapse i Azure Data Factory.",
+     "items": [
+      {
+       "label": "Power BI (2015)",
+       "sub": "SaaS dla analityków"
+      },
+      {
+       "label": "Power BI Premium (2017)",
+       "sub": "dedykowana capacity"
+      },
+      {
+       "label": "Azure Synapse (2019–20)",
+       "sub": "PaaS: SQL, Spark, pipelines"
+      },
+      {
+       "label": "Fabric preview (05.2023)",
+       "sub": "ogłoszenie na Build"
+      },
+      {
+       "label": "Fabric GA (11.2023)",
+       "sub": "Ignite: platforma dostępna"
+      },
+      {
+       "label": "Fabric dziś (2026)",
+       "sub": "bazy SQL, IQ, OneLake security"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "SaaS, a nie PaaS: co to zmienia"
+    },
+    {
+     "type": "text",
+     "text": "W świecie **PaaS** (Platform as a Service), czyli np. w Azure Synapse, sam tworzysz zasoby: konto magazynu ADLS Gen2, obszar roboczy Synapse, pulę SQL o określonym rozmiarze, pulę Spark, sieci i uprawnienia RBAC w grupach zasobów. Ty odpowiadasz za konfigurację i za to, żeby elementy ze sobą współpracowały.\n\nW **SaaS** dostajesz gotową usługę. Logujesz się do portalu, tworzysz \"Lakehouse\" jednym kliknięciem i od razu masz miejsce na pliki, tabele i endpoint SQL. Nie zarządzasz klastrami ani kontami magazynu. Dokładnie tak, jak w Power BI nigdy nie musiałeś stawiać serwera Analysis Services, żeby opublikować model."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "PaaS (np. Azure Synapse + ADLS)",
+      "points": [
+       "Tworzysz i łączysz zasoby w portalu Azure",
+       "Osobne rozliczenie każdej usługi",
+       "Uprawnienia w Azure RBAC i ACL magazynu",
+       "Pełna kontrola, ale dużo pracy integracyjnej",
+       "Typowy użytkownik: inżynier danych / DevOps"
+      ]
+     },
+     "right": {
+      "title": "SaaS (Microsoft Fabric)",
+      "points": [
+       "Tworzysz elementy w jednym portalu",
+       "Jedna \"capacity\" płaci za wszystkie workloady",
+       "Uprawnienia w \"workspace\" i na elementach",
+       "Mniej pokręteł, więcej gotowych integracji",
+       "Typowy użytkownik: od analityka po inżyniera"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Fabric to rozbudowany Power BI, nie obca usługa obok",
+     "text": "Portal Fabric to ta sama aplikacja, w której publikujesz raporty. Twoje \"workspace’y\" Power BI są \"workspace’ami\" Fabric. Jeśli Twoja organizacja ma \"capacity\" Premium lub F SKU, możesz w tym samym \"workspace\" obok raportu utworzyć \"Lakehouse\" czy \"notebook\". Nie migrujesz do Fabric. Raczej **odkrywasz nowe pokoje w domu, w którym już mieszkasz**."
+    },
+    {
+     "type": "heading",
+     "text": "Trzy filary Fabric"
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Architektura Fabric w pigułce",
+     "caption": "Workloady na górze różnią się narzędziami, ale wszystkie stoją na tej samej platformie, mocy obliczeniowej i magazynie.",
+     "items": [
+      {
+       "label": "Workloady",
+       "sub": "Data Factory, Spark, SQL, RTI, Power BI"
+      },
+      {
+       "label": "Usługi platformy",
+       "sub": "Copilot, OneLake catalog, Purview, Git"
+      },
+      {
+       "label": "Capacity (CU)",
+       "sub": "wspólna pula mocy dla silników"
+      },
+      {
+       "label": "OneLake",
+       "sub": "jedno jezioro na tenant, format Delta"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "**Filar 1: OneLake.** Jedno logiczne jezioro danych na całą organizację, zbudowane na Azure Data Lake Storage Gen2. Tabele zapisywane są w otwartym formacie **Delta Parquet**, który rozumieją Spark, silnik SQL i Power BI. Szczegóły poznasz w module 2.\n\n**Filar 2: wspólna \"capacity\".** Zamiast osobnego rachunku za klaster Spark, hurtownię i Power BI kupujesz jedną pulę mocy mierzoną w \"Capacity Units (CU)\". Wszystkie workloady czerpią z niej w miarę potrzeb. O kosztach i \"throttlingu\" opowiemy w module 11.\n\n**Filar 3: jeden portal i jedno zarządzanie.** Te same \"workspace’y\", role, etykiety poufności, katalog danych (\"OneLake catalog\") i monitoring dla wszystkich typów elementów."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Problem przed Fabric",
+      "Jak Fabric go adresuje"
+     ],
+     "rows": [
+      [
+       "Wiele kopii tych samych danych",
+       "OneLake + \"shortcuts\" + \"Mirroring\": jedna kopia, wiele silników"
+      ],
+      [
+       "Osobne rachunki za każdą usługę",
+       "Jedna \"capacity\" współdzielona przez workloady"
+      ],
+      [
+       "Każde narzędzie ma inny format",
+       "Otwarty format Delta Parquet wszędzie"
+      ],
+      [
+       "Uprawnienia rozsiane po usługach",
+       "\"Workspace\", role elementów, OneLake security"
+      ],
+      [
+       "Analitycy i inżynierowie w osobnych światach",
+       "Wspólne \"workspace’y\", wspólne tabele"
+      ],
+      [
+       "Ciężkie, długie odświeżanie Import",
+       "\"Direct Lake\": model czyta Delta prosto z OneLake"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Ta sama firma, dwa światy",
+     "text": "Sieć sklepów \"Kawa i Spółka\" przed Fabric: ADF kopiuje dane z ERP do ADLS, Synapse liczy agregaty, zespół BI importuje je do 12 modeli Power BI, a dział finansów ma własny \"Dataflow Gen1\" z tymi samymi danymi.\n\nPo przejściu na Fabric: \"pipeline\" ładuje dane do \"Lakehouse\" (warstwy bronze i silver), widoki gold trafiają do \"Warehouse\", a raporty korzystają z kilku wspólnych \"semantic models\" w trybie \"Direct Lake\". Finanse dostają \"shortcut\" do tej samej tabeli, a nie jej kopię."
+    },
+    {
+     "type": "heading",
+     "text": "Czego Fabric nie robi"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Nie modeluje danych za Ciebie. Gwiazda, ziarno tabeli faktów i dobre miary DAX to nadal Twoja robota.",
+      "Nie jest automatycznie tańszy. Źle zaprojektowane odświeżanie potrafi zjeść \"capacity\" szybciej niż w Premium.",
+      "Nie zastępuje całego Azure. Databricks, Azure SQL czy Snowflake nadal istnieją; Fabric umie się z nimi łączyć przez \"shortcuts\" i \"Mirroring\".",
+      "Nie jest skończony. Co miesiąc pojawiają się nowe funkcje, a część z nich długo pozostaje w wersji \"preview\". Zawsze sprawdzaj status."
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f01-l1-c1",
+      "type": "single",
+      "question": "Kolega mówi: \"Fabric to po prostu Azure Synapse z nową nazwą\". Co mu odpowiesz?",
+      "options": [
+       "Nie: Fabric to nowa wersja Power BI Desktop",
+       "Nie do końca: Fabric to platforma SaaS zbudowana na fundamencie Power BI, która przejęła silniki znane z Synapse i Data Factory, ale działa na wspólnym OneLake i wspólnej capacity",
+       "Ma rację, to ta sama usługa PaaS po rebrandingu",
+       "Nie: Fabric to wyłącznie nowy format plików Delta"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Fabric korzysta z doświadczeń Synapse (silniki SQL i Spark, pipeline’y), ale jest SaaS, a nie PaaS, i wyrasta z usługi Power BI (ten sam portal, tenant i \"workspace’y\"). Nie jest aplikacją desktopową ani samym formatem plików: Delta to tylko format, w którym OneLake przechowuje tabele."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Ułóż historię",
+     "prompt": "Ułóż wydarzenia w kolejności chronologicznej.",
+     "items": [
+      "Start usługi Power BI",
+      "Power BI Premium z dedykowaną capacity",
+      "Azure Synapse Analytics łączy SQL, Spark i pipelines",
+      "Ogłoszenie Fabric (Build, maj 2023)",
+      "Fabric GA (Ignite, listopad 2023)"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Pomyśl o jednej kluczowej tabeli w Twojej firmie (np. sprzedaż). W ilu miejscach istnieje jej kopia: bazy, pliki, dataflowy, modele Import, hurtownie? Kto za każdą kopię odpowiada i kiedy się odświeża?",
+     "answer": "Typowa odpowiedź to 4–8 kopii: źródło ERP, kopia w bazie raportowej, eksport do plików, \"Dataflow Gen1\", kilka modeli Import, czasem hurtownia zespołu danych. Każda kopia to osobne odświeżanie, osobne uprawnienia i ryzyko rozjazdu liczb. W Fabric celem jest jedna kopia w OneLake (lub \"shortcut\"/\"Mirroring\" do źródła), z której czytają wszystkie silniki. To nie zawsze możliwe od razu, ale warto znać tę liczbę jako punkt startowy."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "\"Mamy Fabric, ale na razie używamy go jak Power BI Premium\" – czyli firma kupiła F SKU, ale nie korzysta jeszcze z \"Lakehouse\" ani \"Warehouse\".\n\n\"Jedna kopia danych, wiele silników\" – hasło, którym Microsoft opisuje OneLake; usłyszysz je na każdej prezentacji.\n\n\"To jest SaaS, nie musisz nic stawiać\" – argument przeciw budowie własnej platformy w Azure.\n\n\"Czy to jest GA, czy jeszcze preview?\" – najczęstsze pytanie architekta przed wdrożeniem nowej funkcji na produkcję."
+    },
+    {
+     "type": "flashcards",
+     "title": "Zapamiętaj pojęcia",
+     "cards": [
+      {
+       "front": "Microsoft Fabric",
+       "back": "Platforma analityczna SaaS: integracja, Spark, SQL, real-time, data science i Power BI na jednym OneLake."
+      },
+      {
+       "front": "SaaS",
+       "back": "Gotowa usługa: nie stawiasz serwerów ani klastrów, tylko z niej korzystasz."
+      },
+      {
+       "front": "PaaS",
+       "back": "Platforma z klockami (np. Synapse, ADLS), które sam konfigurujesz i łączysz."
+      },
+      {
+       "front": "OneLake",
+       "back": "Jedno logiczne jezioro danych na cały tenant, oparte na ADLS Gen2."
+      },
+      {
+       "front": "Capacity",
+       "back": "Kupiona pula mocy obliczeniowej (CU), z której korzystają wszystkie workloady."
+      },
+      {
+       "front": "GA vs preview",
+       "back": "GA = ogólnie dostępne i wspierane produkcyjnie; preview = wersja testowa, może się zmienić."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Fabric to platforma SaaS do całego cyklu analityki danych, zbudowana na fundamencie usługi Power BI.",
+      "Ogłoszony w maju 2023 r., GA od listopada 2023 r.; przejął silniki znane z Azure Synapse i Azure Data Factory.",
+      "Trzy filary: OneLake (jedna kopia danych w formacie Delta), wspólna \"capacity\" (CU) oraz jeden portal z jednym zarządzaniem.",
+      "Twój tenant Power BI jest już tenantem Fabric. Twoje umiejętności (DAX, modelowanie, Power Query) zostają w cenie.",
+      "Fabric nie modeluje za Ciebie i nie jest automatycznie tańszy. Zawsze sprawdzaj, czy funkcja jest GA, czy w \"preview\"."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Microsoft Fabric",
+     "definition": "Analityczna platforma SaaS Microsoftu obejmująca integrację danych, inżynierię danych, hurtownię, analitykę czasu rzeczywistego, data science i Power BI na wspólnym magazynie OneLake."
+    },
+    {
+     "term": "SaaS (Software as a Service)",
+     "definition": "Model usługi, w którym dostawca zarządza infrastrukturą, a Ty korzystasz z gotowych funkcji przez przeglądarkę lub API."
+    },
+    {
+     "term": "PaaS (Platform as a Service)",
+     "definition": "Model, w którym dostajesz zarządzane klocki (bazy, magazyny, klastry), ale sam je konfigurujesz i łączysz."
+    },
+    {
+     "term": "Azure Synapse Analytics",
+     "definition": "Wcześniejsza platforma PaaS Microsoftu łącząca hurtownię SQL, pule Spark i pipeline’y; wiele jej silników trafiło do Fabric."
+    },
+    {
+     "term": "OneLake",
+     "definition": "Jedno logiczne jezioro danych na cały tenant Fabric, zbudowane na ADLS Gen2, przechowujące tabele w formacie Delta Parquet."
+    },
+    {
+     "term": "Capacity",
+     "definition": "Zakupiona pula mocy obliczeniowej mierzona w Capacity Units (CU), współdzielona przez wszystkie workloady Fabric."
+    },
+    {
+     "term": "Workload",
+     "definition": "Zestaw narzędzi Fabric dla konkretnego zadania lub roli, np. Data Factory, Data Engineering, Power BI; dawniej nazywany \"experience\"."
+    },
+    {
+     "term": "General Availability (GA)",
+     "definition": "Status funkcji gotowej do użytku produkcyjnego, objętej pełnym wsparciem i SLA."
+    },
+    {
+     "term": "Preview",
+     "definition": "Wersja zapoznawcza funkcji; może się zmieniać, ma ograniczenia i zwykle nie jest zalecana na produkcję."
+    }
+   ],
+   "resources": [
+    {
+     "title": "What is Microsoft Fabric?",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/microsoft-fabric-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Oficjalny przegląd platformy: workloady, OneLake, architektura i aktualna lista komponentów."
+    },
+    {
+     "title": "Introduction to end-to-end analytics using Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/training/modules/introduction-end-analytics-use-microsoft-fabric/",
+     "kind": "course",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Darmowy moduł szkoleniowy, pierwszy krok ścieżek do DP-600 i DP-700."
+    },
+    {
+     "title": "Microsoft Fabric Explained in less than 10 Minutes (Start Here)",
+     "url": "https://www.youtube.com/watch?v=NA9pQdRN3F4",
+     "kind": "video",
+     "source": "Guy in a Cube",
+     "minutes": 10,
+     "note": "Szybkie wprowadzenie od Adama Saxtona, pisane z perspektywy osób znających Power BI."
+    },
+    {
+     "title": "What Microsoft Fabric Means for Guy in a Cube: An Introduction",
+     "url": "https://www.youtube.com/watch?v=6QusOchmSXQ",
+     "kind": "video",
+     "source": "Guy in a Cube",
+     "minutes": 10,
+     "note": "Dlaczego Fabric jest ważny dla społeczności Power BI; dobry kontekst historyczny z 2023 r."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f01-l1-q1",
+     "type": "single",
+     "question": "Twoja menedżerka pyta, czy aby zacząć z Fabric trzeba założyć nową subskrypcję Azure, konto magazynu i obszar roboczy Synapse. Co odpowiesz?",
+     "options": [
+      "Tak, Fabric to zestaw usług PaaS, które trzeba najpierw skonfigurować w Azure",
+      "Nie: Fabric to SaaS działający w tym samym tenancie co Power BI; potrzebna jest \"capacity\" (np. F SKU kupiona w Azure lub trial), ale nie konfigurujesz magazynów ani klastrów",
+      "Nie: Fabric działa wyłącznie lokalnie w Power BI Desktop",
+      "Tak, ale tylko konto magazynu ADLS Gen2, bo OneLake trzeba podłączyć ręcznie"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fabric to SaaS: OneLake jest wbudowany i nie wymaga konta magazynu, a silniki nie wymagają stawiania klastrów. F SKU kupuje się przez Azure, ale to tylko zakup mocy obliczeniowej, a nie konfiguracja infrastruktury. Power BI Desktop nadal istnieje, lecz Fabric to usługa w chmurze."
+    },
+    {
+     "id": "f01-l1-q2",
+     "type": "single",
+     "question": "Które hasło najlepiej oddaje główną ideę OneLake?",
+     "options": [
+      "Każdy workload ma własny magazyn",
+      "Dane przechowywane wyłącznie w modelach Power BI",
+      "Jedna kopia danych, wiele silników",
+      "Jeden silnik, wiele kopii danych"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "OneLake przechowuje dane raz, w otwartym formacie Delta Parquet, a Spark, T-SQL i Power BI (\"Direct Lake\") czytają tę samą kopię. Odwrotne podejście, czyli wiele kopii i osobne magazyny, to dokładnie problem, który Fabric chce rozwiązać."
+    },
+    {
+     "id": "f01-l1-q3",
+     "type": "truefalse",
+     "question": "Prawda czy fałsz: Fabric został zbudowany od zera jako osobna usługa i nie ma nic wspólnego z tenantem ani \"workspace’ami\" Power BI.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Fabric wyrasta z usługi Power BI: ten sam tenant, ten sam portal, te same \"workspace’y\" i ta sama koncepcja \"capacity\". Twój tenant Power BI jest już tenantem Fabric. Administrator musi tylko włączyć Fabric w ustawieniach."
+    },
+    {
+     "id": "f01-l1-q4",
+     "type": "multi",
+     "question": "Które elementy są filarami architektury Fabric? (zaznacz wszystkie poprawne)",
+     "options": [
+      "Osobne konto magazynu dla każdego raportu",
+      "OneLake jako wspólny magazyn danych",
+      "Jeden portal i wspólne zarządzanie (\"workspace’y\", katalog, etykiety)",
+      "Wspólna pula mocy obliczeniowej (\"capacity\", CU)"
+     ],
+     "answer": [
+      1,
+      2,
+      3
+     ],
+     "explanation": "Trzy filary to OneLake, wspólna \"capacity\" i jedno zarządzanie. Osobne konto magazynu dla każdego raportu to cecha starego, rozproszonego świata, którą Fabric eliminuje."
+    },
+    {
+     "id": "f01-l1-q5",
+     "type": "single",
+     "question": "Na spotkaniu ktoś proponuje wdrożyć nową funkcję Fabric na produkcji, bo \"widział ją na blogu\". Jakie pytanie warto zadać najpierw?",
+     "options": [
+      "Czy działa w Power BI Desktop z 2019 r.?",
+      "Czy wymaga licencji na Excel?",
+      "Czy ma ładną ikonę w portalu?",
+      "Czy funkcja jest GA, czy w \"preview\", i jakie ma ograniczenia?"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Fabric zmienia się co miesiąc, a wiele funkcji przez dłuższy czas jest w \"preview\": mogą się zmieniać, mieć ograniczenia i słabsze wsparcie. Status GA vs \"preview\" to podstawowe pytanie przed użyciem produkcyjnym. Pozostałe opcje nie mają znaczenia dla tej decyzji."
+    }
+   ]
+  },
+  {
+   "id": "f01-l2",
+   "title": "Tenant, capacity, workspace, item: jak zorganizowany jest Fabric",
+   "subtitle": "Cztery poziomy, które musisz rozumieć, zanim utworzysz pierwszy Lakehouse: kto płaci, kto ma dostęp i gdzie leżą dane.",
+   "minutes": 30,
+   "objectives": [
+    "Opiszesz hierarchię tenant → capacity → workspace → item i role każdego poziomu",
+    "Wyjaśnisz, jak \"workspace\" łączy się z \"capacity\" i co z tego wynika dla regionu i kosztów",
+    "Dobierzesz właściwą rolę w \"workspace\" (Admin, Member, Contributor, Viewer) do zadania",
+    "Rozpoznasz typowe elementy (\"items\") i elementy tworzone automatycznie"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "W Power BI wszystko było proste: publikujesz raport do \"workspace\", a jeśli firma ma Premium, \"workspace\" stoi na \"capacity\". W Fabric ta sama struktura nagle musi pomieścić jeziora danych, notebooki Spark, hurtownie i strumienie zdarzeń. Pytania robią się poważniejsze: **gdzie fizycznie leżą dane? kto za nie płaci? kto może je czytać?**\n\nOdpowiedź zawsze zaczyna się od czterech słów: **tenant, capacity, workspace, item**. Opanuj je, a połowa dyskusji architektonicznych w projektach Fabric stanie się zrozumiała."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Biurowiec firmy",
+     "text": "**Tenant** to cały biurowiec należący do Twojej firmy: jedno wejście, jedna recepcja (Microsoft Entra ID), jeden regulamin budynku (ustawienia tenanta).\n\n**Capacity** to umowa na prąd: określona moc przyłącza, licznik i rachunek. Możesz mieć kilka przyłączy, np. jedno dla produkcji, drugie dla działu testów.\n\n**Workspace** to pokój projektowy z kluczami dla konkretnych osób. Każdy pokój jest podłączony do jednego przyłącza prądu.\n\n**Item** to sprzęt i dokumenty w pokoju: \"Lakehouse\", raport, \"notebook\", \"pipeline\"."
+    },
+    {
+     "type": "heading",
+     "text": "Poziom 1: tenant"
+    },
+    {
+     "type": "text",
+     "text": "**Tenant** to jedna instancja Fabric dla organizacji, powiązana z tenantem **Microsoft Entra ID** (dawniej Azure AD). To ten sam tenant, w którym masz Microsoft 365 i Power BI. Na tym poziomie administrator Fabric ustawia **tenant settings** w \"Admin portal\", np. kto może tworzyć elementy Fabric, czy wolno używać Copilota albo czy można udostępniać dane poza organizację.\n\nNa poziomie tenanta istnieje też dokładnie **jeden OneLake**. Nie da się go usunąć ani utworzyć drugiego. To wspólny \"dysk\" całej firmy, podzielony na \"workspace’y\"."
+    },
+    {
+     "type": "heading",
+     "text": "Poziom 2: capacity"
+    },
+    {
+     "type": "text",
+     "text": "**Capacity** to dedykowana pula zasobów obliczeniowych mierzona w **Capacity Units (CU)**. F SKU kupujesz w Azure (np. F2, F64), a każda \"capacity\" ma swój **region** (np. West Europe) i swojego administratora (\"capacity admin\"). W jednym tenancie może być wiele \"capacities\", np. osobna dla produkcji, osobna dla dev/test i osobna dla działu finansów, który sam płaci.\n\n\"Capacity\" nie jest kontenerem na dane, tylko **źródłem mocy i miejscem rozliczenia**. Gdy \"notebook\" uruchamia Spark albo raport wysyła zapytanie DAX, CU są pobierane z \"capacity\" przypisanej do \"workspace\", w którym działa dany element."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Jak łączą się poziomy",
+     "caption": "Workspace’y należą do tenanta (i do OneLake), ale każdy w danym momencie jest przypisany do jednej capacity, która dostarcza moc i określa region.",
+     "nodes": [
+      {
+       "id": "t",
+       "label": "Tenant (Entra ID)",
+       "x": 50,
+       "y": 8,
+       "sub": "ustawienia tenanta, jeden OneLake"
+      },
+      {
+       "id": "c1",
+       "label": "Capacity F64 (prod)",
+       "x": 22,
+       "y": 36,
+       "sub": "West Europe"
+      },
+      {
+       "id": "c2",
+       "label": "Capacity F8 (dev)",
+       "x": 78,
+       "y": 36,
+       "sub": "North Europe"
+      },
+      {
+       "id": "w1",
+       "label": "Workspace Sprzedaż",
+       "x": 10,
+       "y": 66,
+       "sub": "role: Admin…Viewer"
+      },
+      {
+       "id": "w2",
+       "label": "Workspace Finanse",
+       "x": 40,
+       "y": 66
+      },
+      {
+       "id": "w3",
+       "label": "Workspace Sprzedaż DEV",
+       "x": 78,
+       "y": 66
+      },
+      {
+       "id": "i1",
+       "label": "Lakehouse, raporty",
+       "x": 25,
+       "y": 92,
+       "sub": "items"
+      },
+      {
+       "id": "i2",
+       "label": "Notebook, pipeline",
+       "x": 78,
+       "y": 92,
+       "sub": "items"
+      }
+     ],
+     "edges": [
+      {
+       "from": "t",
+       "to": "c1",
+       "label": "zawiera"
+      },
+      {
+       "from": "t",
+       "to": "c2",
+       "label": "zawiera"
+      },
+      {
+       "from": "c1",
+       "to": "w1",
+       "label": "moc"
+      },
+      {
+       "from": "c1",
+       "to": "w2",
+       "label": "moc"
+      },
+      {
+       "from": "c2",
+       "to": "w3",
+       "label": "moc"
+      },
+      {
+       "from": "w1",
+       "to": "i1"
+      },
+      {
+       "from": "w2",
+       "to": "i1"
+      },
+      {
+       "from": "w3",
+       "to": "i2"
+      }
+     ],
+     "height": 80
+    },
+    {
+     "type": "heading",
+     "text": "Poziom 3: workspace"
+    },
+    {
+     "type": "text",
+     "text": "**Workspace** to kontener na elementy i jednocześnie główna granica współpracy i uprawnień. Znasz go z Power BI, ale w Fabric zyskał nowe znaczenie: każdy \"workspace\" jest też **folderem najwyższego poziomu w OneLake**. Gdy tworzysz \"Lakehouse\" w \"workspace\" Sprzedaż, jego pliki fizycznie trafiają do części OneLake należącej do tego \"workspace\".\n\nKażdy \"workspace\" jest przypisany do **jednej \"capacity\" naraz** (można go przenieść). Od niej zależy region przechowywania danych oraz to, czy w ogóle możesz tworzyć elementy Fabric. \"Workspace\" na samej licencji Pro lub PPU nie pozwala tworzyć \"Lakehouse\" ani \"notebooków\". Microsoft nazywa to dziś **workspace type** (wcześniej \"license mode\"): Pro, PPU, Premium (P), Fabric (F) lub Trial."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Rola w workspace",
+      "Co może",
+      "Typowy użytkownik"
+     ],
+     "rows": [
+      [
+       "Admin",
+       "Wszystko, w tym usunięcie workspace i dodawanie adminów",
+       "Właściciel obszaru, lider zespołu"
+      ],
+      [
+       "Member",
+       "Tworzy i edytuje elementy, dodaje osoby (poza adminami), udostępnia",
+       "Główni twórcy"
+      ],
+      [
+       "Contributor",
+       "Tworzy i edytuje elementy, czyta i zapisuje dane",
+       "Programiści, inżynierowie danych"
+      ],
+      [
+       "Viewer",
+       "Ogląda zawartość; dane w OneLake tylko przez role OneLake security",
+       "Odbiorcy, analitycy biznesowi"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Contributor widzi wszystkie dane",
+     "text": "W Power BI rola Contributor oznaczała głównie \"może publikować raporty\". W Fabric Admin, Member i Contributor mają **odczyt i zapis wszystkich danych** w elementach \"workspace\", w tym plików i tabel w OneLake. Jeśli ktoś ma widzieć tylko część danych, dawaj mu rolę Viewer lub udostępniaj pojedynczy element, a dostęp do danych zawężaj rolami OneLake security (moduł 2, lekcja 6) albo RLS."
+    },
+    {
+     "type": "heading",
+     "text": "Poziom 4: item"
+    },
+    {
+     "type": "text",
+     "text": "**Item** (element) to każdy obiekt, który tworzysz w \"workspace\": \"Lakehouse\", \"Warehouse\", \"notebook\", \"pipeline\", \"Dataflow Gen2\", \"Eventhouse\", \"semantic model\", raport, \"Copy job\" i wiele innych. Każdy workload wnosi własne typy elementów.\n\nNiektóre elementy tworzą elementy podrzędne automatycznie. \"Lakehouse\" dostaje własny **\"SQL analytics endpoint\"** (tylko do odczytu, w T-SQL). Dawniej \"Lakehouse\" i \"Warehouse\" dostawały też automatycznie domyślny \"semantic model\". Dziś Microsoft od tego odchodzi i modele tworzysz świadomie (szczegóły w module 8)."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Hierarchia widoczna w adresie OneLake",
+     "code": "https://onelake.dfs.fabric.microsoft.com/<workspace>/<item>.<itemtype>/<ścieżka>/<plik>\n\nPrzykład:\nhttps://onelake.dfs.fabric.microsoft.com/Sprzedaz/Sprzedaz_LH.Lakehouse/Tables/fakt_sprzedaz/\n\nWersja z identyfikatorami GUID (odporna na zmianę nazw):\nhttps://onelake.dfs.fabric.microsoft.com/<workspaceGUID>/<itemGUID>/Files/raw/",
+     "caption": "Adres pliku w OneLake to dosłownie hierarchia: tenant (domena onelake), dalej \"workspace\", element z typem i ścieżka w środku. Ten format, zgodny z API ADLS Gen2, poznasz bliżej w module 2."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Domeny: poziom ponad workspace’ami",
+     "text": "Duże organizacje grupują \"workspace’y\" w **domains** (domeny), np. Finanse, Sprzedaż, HR. Domena pozwala delegować część zarządzania i ułatwia wyszukiwanie danych w \"OneLake catalog\". Domeny i \"data mesh\" szczegółowo omówimy w module 10."
+    },
+    {
+     "type": "steps",
+     "title": "Twój pierwszy Lakehouse w 5 krokach",
+     "steps": [
+      {
+       "title": "Zaloguj się do portalu",
+       "text": "Wejdź na app.fabric.microsoft.com tym samym kontem, którego używasz w Power BI."
+      },
+      {
+       "title": "Zapewnij capacity",
+       "text": "Jeśli nie masz F SKU, uruchom bezpłatny trial (60 dni) z menu konta. Więcej w lekcji 4."
+      },
+      {
+       "title": "Utwórz workspace",
+       "text": "Workspaces → New workspace. W ustawieniach zaawansowanych wybierz typ Fabric lub Trial."
+      },
+      {
+       "title": "Dodaj element",
+       "text": "New item → Lakehouse. Nadaj nazwę bez spacji, np. Sprzedaz_LH."
+      },
+      {
+       "title": "Zobacz, co powstało",
+       "text": "Obok Lakehouse pojawi się SQL analytics endpoint. W OneLake jest już folder Tables i Files."
+      }
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj poziom do opisu",
+     "pairs": [
+      {
+       "left": "Tenant",
+       "right": "Organizacja w Entra ID; ustawienia tenanta i jeden OneLake"
+      },
+      {
+       "left": "Capacity",
+       "right": "Pula CU w określonym regionie; źródło mocy i rachunku"
+      },
+      {
+       "left": "Workspace",
+       "right": "Kontener elementów, role dostępu, folder w OneLake"
+      },
+      {
+       "left": "Item",
+       "right": "Lakehouse, notebook, raport, pipeline itd."
+      },
+      {
+       "left": "Domain",
+       "right": "Grupa workspace’ów jednej dziedziny biznesowej"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f01-l2-c1",
+      "type": "single",
+      "question": "Zespół w Polsce chce, żeby dane klientów fizycznie zostały w Europie. Od czego to zależy w Fabric?",
+      "options": [
+       "Od nazwy \"Lakehouse\"",
+       "Od regionu tenanta Entra ID i niczego więcej",
+       "Od lokalizacji komputera, na którym działa Power BI Desktop",
+       "Od regionu \"capacity\", do której przypisany jest \"workspace\" z danymi"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Dane elementów \"workspace\" są przechowywane w regionie \"capacity\", do której \"workspace\" jest przypisany. Tenant ma swój region domowy, ale dzięki wielu \"capacities\" w różnych regionach (multi-geo) możesz trzymać dane np. w West Europe. Komputer użytkownika i nazwa elementu nie mają tu znaczenia."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Weź swoje obecne \"workspace’y\" Power BI. Które z nich przeniósłbyś na \"capacity\" produkcyjną, które na testową, a które zostawiłbyś na Pro? Kogo dałbyś w nich jako Contributor, wiedząc, że Contributor w Fabric widzi wszystkie dane?",
+     "answer": "Rozsądny podział: \"workspace’y\" z treściami produkcyjnymi i dużą liczbą odbiorców na \"capacity\" produkcyjną; środowiska dev/test na mniejszą \"capacity\" (lub trial); małe zespoły z kilkoma raportami mogą zostać na Pro. Rola Contributor powinna trafić tylko do osób, które faktycznie budują elementy i mogą widzieć całość danych. Odbiorcy to Viewer, a dostęp do części danych zawężasz rolami OneLake security lub RLS."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Przepnij workspace na prodową capacity\" – czyli zmień przypisanie \"workspace\" do innej \"capacity\".\n\n\"Ten workspace jest na Pro, więc nie zrobisz tam Lakehouse’a\" – \"workspace type\" Pro/PPU nie pozwala tworzyć elementów Fabric.\n\n\"Daj mu Viewera, a dane zawęzimy rolą w OneLake\" – typowy wzorzec dostępu dla odbiorców.\n\n\"Itemy\", \"artefakty\" – potocznie o elementach w \"workspace\"; \"artifact\" to starsza nazwa, wciąż spotykana w API i blogach."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Tenant = organizacja w Entra ID: ustawienia tenanta i dokładnie jeden OneLake.",
+      "Capacity = pula CU w określonym regionie; dostarcza moc i jest jednostką rozliczenia. Może być ich wiele.",
+      "Workspace = kontener elementów, granica uprawnień i folder w OneLake; przypisany do jednej capacity naraz.",
+      "Item = Lakehouse, Warehouse, notebook, raport itd.; niektóre tworzą elementy podrzędne (np. SQL analytics endpoint).",
+      "W Fabric Admin, Member i Contributor mają dostęp do wszystkich danych w workspace; odbiorcom dawaj Viewer."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Tenant",
+     "definition": "Jedna instancja Fabric dla organizacji, powiązana z tenantem Microsoft Entra ID; na tym poziomie ustawia się tenant settings i istnieje jeden OneLake."
+    },
+    {
+     "term": "Capacity",
+     "definition": "Dedykowana pula mocy obliczeniowej w CU, w konkretnym regionie, do której przypisuje się workspace’y."
+    },
+    {
+     "term": "Capacity Units (CU)",
+     "definition": "Jednostka mocy obliczeniowej w Fabric; wszystkie operacje zużywają CU z przypisanej capacity."
+    },
+    {
+     "term": "Workspace",
+     "definition": "Kontener elementów z rolami dostępu, przypisany do jednej capacity; jednocześnie folder najwyższego poziomu w OneLake."
+    },
+    {
+     "term": "Workspace type",
+     "definition": "Typ workspace (dawniej license mode): Pro, PPU, Premium, Fabric lub Trial; decyduje, jakie elementy można tworzyć."
+    },
+    {
+     "term": "Item",
+     "definition": "Obiekt w workspace, np. Lakehouse, Warehouse, notebook, pipeline, semantic model, raport."
+    },
+    {
+     "term": "Tenant settings",
+     "definition": "Ustawienia administracyjne całej organizacji w Admin portal, np. kto może tworzyć elementy Fabric."
+    },
+    {
+     "term": "Domain",
+     "definition": "Logiczna grupa workspace’ów jednej dziedziny biznesowej, ułatwiająca zarządzanie i odkrywanie danych."
+    },
+    {
+     "term": "Workspace roles",
+     "definition": "Cztery role: Admin, Member, Contributor, Viewer; określają, co użytkownik może robić w workspace."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Workspaces in Microsoft Fabric and Power BI",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/workspaces",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Czym jest workspace w Fabric, ustawienia, typy i przypisanie do capacity."
+    },
+    {
+     "title": "Roles in workspaces in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/roles-workspaces",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Pełna tabela uprawnień ról Admin, Member, Contributor i Viewer dla elementów Fabric."
+    },
+    {
+     "title": "Microsoft Fabric terminology",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/fabric-terminology",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Słowniczek pojęć: tenant, capacity, workspace, item, workload."
+    },
+    {
+     "title": "Microsoft Fabric concepts and licenses",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/licenses",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Sekcja Core building blocks dobrze tłumaczy tenant, capacity i workspace."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f01-l2-q1",
+     "type": "single",
+     "question": "Analityk z rolą Contributor w \"workspace\" Finanse pyta, czy może zobaczyć tabelę wynagrodzeń w \"Lakehouse\" tego \"workspace\". Jak jest domyślnie?",
+     "options": [
+      "Tak, Admin, Member i Contributor mają odczyt i zapis wszystkich danych w elementach workspace",
+      "Tylko przez Power BI Desktop",
+      "Nie, Contributor widzi tylko raporty",
+      "Tylko jeśli ma licencję PPU"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "W Fabric role Admin, Member i Contributor mają domyślnie dostęp do odczytu i zapisu wszystkich danych w \"workspace\". Ograniczać dostęp rolami OneLake security można tylko dla użytkowników z rolą Viewer lub z uprawnieniami do pojedynczego elementu. Licencja PPU ani narzędzie nie zmieniają tej zasady."
+    },
+    {
+     "id": "f01-l2-q2",
+     "type": "single",
+     "question": "Próbujesz utworzyć \"Lakehouse\", ale opcja jest niedostępna. \"Workspace\" ma typ Pro. Co jest najbardziej prawdopodobną przyczyną?",
+     "options": [
+      "Workspace nie jest przypisany do capacity Fabric (F), Premium (P) ani Trial, więc nie można w nim tworzyć elementów Fabric",
+      "Brakuje licencji Power BI Desktop",
+      "Trzeba najpierw utworzyć raport",
+      "Lakehouse można tworzyć tylko w My workspace"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Elementy Fabric inne niż Power BI wymagają \"workspace\" na \"capacity\" F, P (z włączonym Fabric) lub Trial. Typy Pro i PPU obsługują tylko elementy Power BI. Desktop i kolejność tworzenia elementów nie mają tu znaczenia."
+    },
+    {
+     "id": "f01-l2-q3",
+     "type": "multi",
+     "question": "Które stwierdzenia o \"capacity\" są prawdziwe? (zaznacz wszystkie)",
+     "options": [
+      "Jest kontenerem, w którym tworzysz raporty i notebooki",
+      "Ma określony region, który wpływa na lokalizację danych przypisanych workspace’ów",
+      "W tenancie może być wiele capacities",
+      "Dostarcza CU zużywane przez elementy z przypisanych workspace’ów"
+     ],
+     "answer": [
+      1,
+      2,
+      3
+     ],
+     "explanation": "\"Capacity\" ma region, może ich być wiele i dostarcza CU. Nie jest jednak kontenerem elementów: tę rolę pełni \"workspace\", który jest do \"capacity\" przypisany."
+    },
+    {
+     "id": "f01-l2-q4",
+     "type": "truefalse",
+     "question": "Prawda czy fałsz: w jednym tenancie możesz utworzyć kilka OneLake’ów, np. osobny dla każdego działu.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Każdy tenant ma dokładnie jeden OneLake, którego nie da się usunąć ani zduplikować. Działy organizuje się za pomocą \"workspace’ów\" i domen, a nie osobnych jezior."
+    },
+    {
+     "id": "f01-l2-q5",
+     "type": "single",
+     "question": "Po utworzeniu \"Lakehouse\" w \"workspace\" widzisz obok drugi element o tej samej nazwie. Czym on najpewniej jest?",
+     "options": [
+      "Raportem Power BI",
+      "Drugim, pustym Lakehouse",
+      "Automatycznie utworzonym SQL analytics endpoint, który pozwala czytać tabele Lakehouse przez T-SQL",
+      "Kopią zapasową Lakehouse"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Każdy \"Lakehouse\" dostaje automatycznie \"SQL analytics endpoint\" (tylko do odczytu, T-SQL). To nie kopia danych ani drugi \"Lakehouse\": endpoint czyta te same tabele Delta w OneLake. Raporty nie powstają automatycznie."
+    }
+   ]
+  },
+  {
+   "id": "f01-l3",
+   "title": "Wycieczka po workloadach Fabric",
+   "subtitle": "Data Factory, Data Engineering, Data Warehouse, Data Science, Real-Time Intelligence, Power BI, Databases, Industry Solutions i Fabric IQ: kto tu co robi.",
+   "minutes": 30,
+   "objectives": [
+    "Wymienisz workloady Fabric i najważniejsze elementy każdego z nich",
+    "Dopasujesz workload do zadania i persony (analityk, inżynier danych, data scientist, DBA)",
+    "Narysujesz typowy przepływ danych end-to-end przez kilka workloadów",
+    "Powiążesz każdy workload z czymś, co znasz z Power BI"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Otwierasz portal Fabric i widzisz listę **New item** z kilkudziesięcioma pozycjami: \"Lakehouse\", \"Warehouse\", \"Eventstream\", \"Eventhouse\", \"Notebook\", \"Copy job\", \"Ontology\"… Pierwsza reakcja większości programistów Power BI: *od czego tu w ogóle zacząć?*\n\nW tej lekcji zrobimy wycieczkę z przewodnikiem. Nie musisz jeszcze umieć używać tych elementów. Chodzi o to, żebyś na spotkaniu wiedział, **który workload odpowiada za co**, i żebyś każdy z nich mógł skojarzyć z czymś, co już znasz."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Kuchnia restauracyjna",
+     "text": "Profesjonalna kuchnia ma stanowiska: zimną kuchnię, grill, cukiernię, zmywak. Każde stanowisko ma własne narzędzia i specjalistów, ale wszystkie korzystają ze **wspólnej spiżarni** i **jednego licznika prądu i gazu**.\n\nWorkloady Fabric to stanowiska. Spiżarnia to OneLake, licznik to \"capacity\". Kucharz od grilla (Spark) i cukiernik (Power BI) sięgają po te same składniki, zamiast każdy trzymać własną lodówkę."
+    },
+    {
+     "type": "heading",
+     "text": "Workload, czyli dawne \"experience\""
+    },
+    {
+     "type": "text",
+     "text": "**Workload** to zestaw narzędzi i typów elementów dla konkretnego rodzaju pracy. W pierwszych wersjach Fabric Microsoft nazywał je **experiences** i ta nazwa wciąż pojawia się na starszych blogach i w szkoleniach. Według dokumentacji z końca 2026 r. workloady to: **Data Factory, Data Engineering, Data Warehouse, Data Science, Real-Time Intelligence, Databases, Power BI, Industry Solutions** oraz **Fabric IQ** (w \"preview\").\n\nNad nimi działają usługi platformy wspólne dla wszystkich: OneLake, \"OneLake catalog\", Copilot, \"Monitor hub\", \"Real-Time hub\" i integracja z Git."
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "Workloady wokół OneLake",
+     "caption": "Każdy workload ma inne narzędzia, ale wszystkie czytają i zapisują dane w tym samym OneLake.",
+     "items": [
+      {
+       "label": "Data Factory",
+       "sub": "pipelines, Dataflow Gen2, Copy job"
+      },
+      {
+       "label": "Data Engineering",
+       "sub": "Lakehouse, notebooki Spark"
+      },
+      {
+       "label": "Data Warehouse",
+       "sub": "Warehouse, T-SQL"
+      },
+      {
+       "label": "Data Science",
+       "sub": "modele ML, eksperymenty"
+      },
+      {
+       "label": "Real-Time Intelligence",
+       "sub": "Eventstream, Eventhouse, KQL"
+      },
+      {
+       "label": "Power BI",
+       "sub": "semantic models, raporty"
+      },
+      {
+       "label": "Databases",
+       "sub": "SQL database, Cosmos DB"
+      },
+      {
+       "label": "Fabric IQ (preview)",
+       "sub": "ontologie, data agents"
+      }
+     ],
+     "center": "OneLake"
+    },
+    {
+     "type": "heading",
+     "text": "Krótka charakterystyka każdego workloadu"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Workload",
+      "Kluczowe elementy",
+      "Kto używa",
+      "Skojarzenie z Power BI",
+      "Moduł"
+     ],
+     "rows": [
+      [
+       "Data Factory",
+       "Pipeline, Dataflow Gen2, Copy job, Mirroring",
+       "Inżynier danych, analityk",
+       "Dataflow Gen1 na sterydach + harmonogram",
+       "5"
+      ],
+      [
+       "Data Engineering",
+       "Lakehouse, Notebook, Spark job definition, Environment",
+       "Inżynier danych",
+       "Power Query dla dużych danych, w kodzie",
+       "3, 6"
+      ],
+      [
+       "Data Warehouse",
+       "Warehouse, SQL analytics endpoint",
+       "Programista SQL, analityk",
+       "Datamart dorosły i pełnoprawny",
+       "4"
+      ],
+      [
+       "Data Science",
+       "ML model, Experiment, notebook",
+       "Data scientist",
+       "Kolumny z predykcją w modelu",
+       "12"
+      ],
+      [
+       "Real-Time Intelligence",
+       "Eventstream, Eventhouse, KQL queryset, Real-Time Dashboard, Activator",
+       "Inżynier, operacje, IoT",
+       "Streaming datasets w nowej odsłonie",
+       "7"
+      ],
+      [
+       "Power BI",
+       "Semantic model, raport, dashboard, paginated report",
+       "Ty",
+       "Dokładnie to, co znasz",
+       "8"
+      ],
+      [
+       "Databases",
+       "SQL database, Cosmos DB, mirrored databases",
+       "Programista aplikacji, DBA",
+       "Źródło danych, które jest już w Fabric",
+       "4"
+      ],
+      [
+       "Industry Solutions",
+       "Gotowe modele danych branżowe",
+       "Branże: zdrowie, retail, ESG",
+       "Szablony aplikacji",
+       "–"
+      ],
+      [
+       "Fabric IQ (preview)",
+       "Ontology, Graph, data agent, plan",
+       "Architekt, twórca agentów AI",
+       "Semantic model jako język biznesu",
+       "12"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Kilka uwag do tabeli. **Data Factory** to integracja danych: ponad 200 konektorów, \"pipelines\" do orkiestracji (dziedzictwo Azure Data Factory), \"Dataflow Gen2\" (Power Query Online z miejscem docelowym) i \"Copy job\" do prostego kopiowania, także przyrostowego. **Data Engineering** to Spark: \"Lakehouse\" jako miejsce na pliki i tabele Delta oraz \"notebooki\" w PySpark, Spark SQL, Scala czy R.\n\n**Data Warehouse** to hurtownia z pełnym T-SQL (odczyt i zapis), przechowująca dane również jako Delta w OneLake. **Real-Time Intelligence** obsługuje dane w ruchu: strumienie zdarzeń, bazę KQL i alerty (\"Activator\", dawniej \"Data Activator\")."
+    },
+    {
+     "type": "text",
+     "text": "**Databases** to bazy operacyjne (OLTP) wewnątrz Fabric: **\"SQL database in Fabric\"** (silnik Azure SQL, GA od listopada 2025 r.) oraz **\"Cosmos DB in Fabric\"**. Ich dane są automatycznie replikowane do OneLake, więc analityka nie obciąża aplikacji. **Fabric IQ** to najnowszy workload (w \"preview\"), który ma nadawać danym \"język biznesu\": ontologie, graf i agenci danych (\"Fabric data agent\", dawniej \"AI skill\") korzystają z definicji pojęć, które w dużej mierze już masz w \"semantic models\"."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Power BI to pełnoprawny workload, nie dodatek",
+     "text": "W Fabric Power BI nie jest \"warstwą prezentacji doklejoną na końcu\". \"Semantic model\" jest centralnym miejscem definicji miar i relacji, z którego korzystają raporty, Excel, Copilot i agenci danych. Twoja wiedza o modelowaniu jest więc w Fabric **ważniejsza**, a nie mniej ważna."
+    },
+    {
+     "type": "heading",
+     "text": "Typowa podróż danych przez workloady"
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "End-to-end: od źródła do decyzji",
+     "caption": "Przykładowy przepływ. W realnym projekcie część kroków się pomija lub zamienia (np. Warehouse zamiast Lakehouse w warstwie gold).",
+     "items": [
+      {
+       "label": "Źródła",
+       "sub": "ERP, CRM, pliki, API"
+      },
+      {
+       "label": "Data Factory",
+       "sub": "pipeline / Copy job"
+      },
+      {
+       "label": "Lakehouse",
+       "sub": "bronze → silver (Spark)"
+      },
+      {
+       "label": "Warehouse / gold",
+       "sub": "tabele gwiazdy"
+      },
+      {
+       "label": "Semantic model",
+       "sub": "Direct Lake, miary DAX"
+      },
+      {
+       "label": "Raport + Activator",
+       "sub": "decyzja i alert"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Kto czego dotyka w projekcie",
+     "text": "Ania (inżynier danych) buduje \"pipeline\", który co godzinę ładuje dane z ERP do \"Lakehouse\", i \"notebook\", który czyści je do warstwy silver. Bartek (programista SQL) tworzy w \"Warehouse\" tabele faktów i wymiarów. Ty budujesz \"semantic model\" w trybie \"Direct Lake\" i raporty. Kasia z operacji używa \"Eventstream\" i \"Activator\", żeby dostać alert, gdy chłodnia w sklepie przekroczy 8°C. Wszyscy pracują w tym samym tenancie, na tej samej \"capacity\", na tych samych danych."
+    },
+    {
+     "type": "heading",
+     "text": "Usługi platformy, które spotkasz wszędzie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "OneLake catalog: wyszukiwanie, eksplorowanie i zarządzanie elementami w całym tenancie (dawniej OneLake data hub).",
+      "Monitor hub: historia uruchomień pipeline’ów, notebooków, odświeżeń i innych zadań w jednym miejscu.",
+      "Real-Time hub: katalog strumieni danych i zdarzeń dostępnych w organizacji.",
+      "Copilot: asystent AI wbudowany w poszczególne workloady (moduł 12).",
+      "Workload hub: miejsce, gdzie partnerzy publikują dodatkowe workloady rozszerzające Fabric."
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj zadanie do workloadu",
+     "pairs": [
+      {
+       "left": "Codzienne kopiowanie 50 tabel z SQL Server",
+       "right": "Data Factory"
+      },
+      {
+       "left": "Czyszczenie 2 mld wierszy logów w PySpark",
+       "right": "Data Engineering"
+      },
+      {
+       "left": "Analiza strumienia odczytów z czujników IoT",
+       "right": "Real-Time Intelligence"
+      },
+      {
+       "left": "Model churnu klientów z MLflow",
+       "right": "Data Science"
+      },
+      {
+       "left": "Hurtownia z procedurami składowanymi T-SQL",
+       "right": "Data Warehouse"
+      },
+      {
+       "left": "Miary DAX i raport dla zarządu",
+       "right": "Power BI"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f01-l3-c1",
+      "type": "single",
+      "question": "Zespół aplikacji potrzebuje bazy transakcyjnej dla nowej aplikacji wewnętrznej, a Ty chcesz potem raportować z jej danych bez budowania ETL. Który workload jest najlepszym punktem startu?",
+      "options": [
+       "Real-Time Intelligence",
+       "Databases (SQL database in Fabric)",
+       "Industry Solutions",
+       "Data Science"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "\"SQL database in Fabric\" to baza operacyjna (OLTP) wewnątrz Fabric, której dane są automatycznie replikowane do OneLake jako Delta, więc raportowanie nie wymaga osobnego ETL. Real-Time Intelligence służy do strumieni zdarzeń, Data Science do modeli ML, a Industry Solutions do gotowych modeli branżowych."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Ułóż przepływ danych",
+     "prompt": "Ułóż elementy typowego przepływu od źródła do decyzji.",
+     "items": [
+      "Źródło danych (ERP)",
+      "Pipeline w Data Factory",
+      "Lakehouse: bronze i silver",
+      "Tabele gold (gwiazda)",
+      "Semantic model w Direct Lake",
+      "Raport i alert w Activator"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Wybierz jeden raport, który dziś utrzymujesz. Rozpisz, które workloady Fabric mogłyby przejąć poszczególne etapy jego przygotowania (pobranie, czyszczenie, model, alerty). Gdzie zysk byłby największy?",
+     "answer": "Przykład: raport sprzedaży zasilany \"Dataflow Gen1\" i ciężkim modelem Import. Pobieranie przejmuje \"pipeline\" lub \"Copy job\", czyszczenie \"Dataflow Gen2\" lub \"notebook\" zapisujący do \"Lakehouse\", gwiazdę tabele gold, a model przechodzi na \"Direct Lake\". Alerty o spadku sprzedaży robi \"Activator\". Największy zysk zwykle daje przeniesienie transformacji z modelu i dataflowów do warstwy danych, bo jedna tabela obsłuży wiele raportów."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Którym experience’em to zrobić?\" – starsza nazwa workloadu, wciąż popularna.\n\n\"RTI\" – skrót od Real-Time Intelligence; \"KQL DB\" – baza KQL w \"Eventhouse\".\n\n\"DF Gen2\" albo \"dataflow dwójka\" – \"Dataflow Gen2\".\n\n\"To robimy w notebooku, nie w Power Query\" – gdy dane są za duże lub logika za złożona dla Power Query.\n\n\"Data agent\" – agent AI odpowiadający na pytania o dane; dawniej \"AI skill\"."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Workload (dawniej experience) to zestaw narzędzi i elementów dla konkretnego rodzaju pracy.",
+      "Główne workloady: Data Factory, Data Engineering, Data Warehouse, Data Science, Real-Time Intelligence, Databases, Power BI, Industry Solutions i Fabric IQ (preview).",
+      "Wszystkie workloady pracują na wspólnym OneLake i wspólnej capacity.",
+      "Typowy przepływ: Data Factory → Lakehouse (Spark) → gold (Lakehouse lub Warehouse) → semantic model → raport i alerty.",
+      "Power BI i semantic model pozostają sercem warstwy biznesowej, a Twoja wiedza o modelowaniu zyskuje na znaczeniu."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Data Factory",
+     "definition": "Workload integracji danych w Fabric: pipelines, Dataflow Gen2, Copy job i ponad 200 konektorów."
+    },
+    {
+     "term": "Data Engineering",
+     "definition": "Workload oparty na Apache Spark: Lakehouse, notebooki, Spark job definitions i środowiska."
+    },
+    {
+     "term": "Data Warehouse",
+     "definition": "Workload hurtowni danych z pełnym T-SQL (odczyt i zapis), przechowującej tabele w formacie Delta w OneLake."
+    },
+    {
+     "term": "Data Science",
+     "definition": "Workload do budowy i wdrażania modeli uczenia maszynowego, z eksperymentami i rejestrem modeli opartymi na MLflow."
+    },
+    {
+     "term": "Real-Time Intelligence",
+     "definition": "Workload do danych w ruchu: Eventstream, Eventhouse z bazami KQL, Real-Time Dashboard i Activator."
+    },
+    {
+     "term": "Databases",
+     "definition": "Workload baz operacyjnych w Fabric, m.in. SQL database in Fabric i Cosmos DB in Fabric, z automatyczną replikacją do OneLake."
+    },
+    {
+     "term": "Fabric IQ",
+     "definition": "Workload w preview do modelowania pojęć biznesowych (ontologie, graf) i budowy agentów danych na wspólnym kontekście."
+    },
+    {
+     "term": "Activator",
+     "definition": "Element Real-Time Intelligence wykrywający warunki w danych i uruchamiający akcje (e-mail, Teams, pipeline); dawniej Data Activator."
+    },
+    {
+     "term": "Monitor hub",
+     "definition": "Centralne miejsce w portalu do śledzenia uruchomień i statusów zadań różnych elementów Fabric."
+    },
+    {
+     "term": "Experience",
+     "definition": "Starsza nazwa workloadu w Fabric, wciąż spotykana w materiałach z lat 2023–2024."
+    }
+   ],
+   "resources": [
+    {
+     "title": "What is Microsoft Fabric? (Components)",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/microsoft-fabric-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Sekcja Components opisuje aktualną listę workloadów, w tym Fabric IQ."
+    },
+    {
+     "title": "Microsoft Fabric decision guide: choose a data store",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-data-store",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Porównanie Lakehouse, Warehouse, Eventhouse i baz SQL: który magazyn do czego."
+    },
+    {
+     "title": "End-to-end tutorials in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/end-to-end-tutorials",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 60,
+     "note": "Zestaw scenariuszy przechodzących przez kilka workloadów od źródła do raportu."
+    },
+    {
+     "title": "What is Fabric IQ (preview)?",
+     "url": "https://learn.microsoft.com/en-us/fabric/iq/overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Opis najnowszego workloadu: ontologie, semantic models i agenci na wspólnym kontekście biznesowym."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f01-l3-q1",
+     "type": "single",
+     "question": "Chcesz co 15 minut ładować dane z bazy na serwerze lokalnym, a po załadowaniu uruchamiać \"notebook\" i wysyłać e-mail przy błędzie. Który element najlepiej to zorkiestruje?",
+     "options": [
+      "Real-Time Dashboard",
+      "Pipeline w Data Factory",
+      "Semantic model",
+      "ML model"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "\"Pipeline\" w Data Factory służy do orkiestracji: harmonogram, aktywność kopiowania, uruchomienie \"notebooka\", obsługa błędów i powiadomienia. \"Semantic model\" i \"Real-Time Dashboard\" to warstwa analityczna, a \"ML model\" to artefakt Data Science."
+    },
+    {
+     "id": "f01-l3-q2",
+     "type": "single",
+     "question": "Na spotkaniu pada zdanie: \"Ten raport zbudujemy na KQL DB w Eventhouse\". O jakim workloadzie mowa?",
+     "options": [
+      "Data Science",
+      "Real-Time Intelligence",
+      "Industry Solutions",
+      "Data Warehouse"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "\"Eventhouse\" i bazy KQL należą do Real-Time Intelligence, które służy do danych w ruchu i szeregów czasowych. Warehouse to hurtownia T-SQL, a Data Science i Industry Solutions mają zupełnie inne zastosowania."
+    },
+    {
+     "id": "f01-l3-q3",
+     "type": "multi",
+     "question": "Które stwierdzenia o workloadach są prawdziwe? (zaznacz wszystkie)",
+     "options": [
+      "Wszystkie workloady korzystają z tego samego OneLake",
+      "\"Experience\" to starsza nazwa workloadu",
+      "Fabric IQ jest workloadem w preview",
+      "Każdy workload wymaga osobnej capacity"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Wspólny OneLake, starsza nazwa \"experience\" i status \"preview\" Fabric IQ są prawdziwe. Workloady nie wymagają osobnych \"capacities\": wszystkie korzystają ze wspólnej puli CU przypisanej do \"workspace\"."
+    },
+    {
+     "id": "f01-l3-q4",
+     "type": "single",
+     "question": "Data scientist chce rejestrować przebiegi treningu modelu i porównywać metryki. Gdzie w Fabric to zrobi?",
+     "options": [
+      "W Real-Time Dashboard",
+      "W elemencie Experiment w Data Science (MLflow)",
+      "W pipeline Data Factory",
+      "W paginated report"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Workload Data Science udostępnia elementy \"Experiment\" i \"ML model\" oparte na MLflow, które śledzą przebiegi, parametry i metryki. Pozostałe elementy nie służą do śledzenia eksperymentów ML."
+    },
+    {
+     "id": "f01-l3-q5",
+     "type": "truefalse",
+     "question": "Prawda czy fałsz: w Fabric \"semantic model\" Power BI traci znaczenie, bo dane i tak są w OneLake.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. \"Semantic model\" pozostaje centralnym miejscem definicji miar, relacji i logiki biznesowej. Korzystają z niego raporty, Excel, Copilot, agenci danych, a nawet ontologie Fabric IQ. OneLake przechowuje dane, ale nie zastępuje warstwy semantycznej."
+    }
+   ]
+  },
+  {
+   "id": "f01-l4",
+   "title": "Licencje i SKU: kto potrzebuje czego",
+   "subtitle": "F SKU, trial, Pro, PPU i magiczna granica F64: jak policzyć, ile naprawdę kosztuje Fabric i kto musi mieć licencję.",
+   "minutes": 30,
+   "objectives": [
+    "Odróżnisz dwie osie licencjonowania: capacity (F SKU) i licencje per użytkownik (Free, Pro, PPU)",
+    "Wyjaśnisz znaczenie granicy F64 dla odbiorców raportów",
+    "Opiszesz trial Fabric, rozliczenie pay-as-you-go i rezerwację oraz wygaszanie P SKU",
+    "Oszacujesz, kiedy większa capacity jest tańsza niż licencje Pro dla wszystkich"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Dyrektorka finansowa zadaje Ci proste pytanie: **\"Ile będzie kosztował Fabric i kto musi mieć licencję?\"**. W Power BI odpowiedź była dość prosta: Pro dla wszystkich albo Premium dla dużych firm. W Fabric pojawiają się F SKU, CU, trial, PPU, \"Free\", granica F64, rezerwacje, a od niedawna nawet rozliczanie na żądanie.\n\nSpokojnie. Cały ten gąszcz sprowadza się do **dwóch niezależnych osi**. Gdy je zobaczysz, każda decyzja licencyjna stanie się zwykłym rachunkiem."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Prąd w budynku i identyfikatory pracowników",
+     "text": "**Capacity** to umowa na prąd: płacisz za moc przyłącza, niezależnie od tego, ile osób jest w budynku. Wszystkie urządzenia (Spark, SQL, Power BI) ciągną prąd z tej samej sieci.\n\n**Licencja per użytkownik** to identyfikator pracownika: decyduje, do których pomieszczeń dana osoba może wejść i co może tam robić. Duży budynek (F64 i więcej) ma udogodnienie: goście z identyfikatorem \"Free\" mogą wejść do sali kinowej i obejrzeć raport."
+    },
+    {
+     "type": "heading",
+     "text": "Oś 1: capacity (F SKU)"
+    },
+    {
+     "type": "text",
+     "text": "**F SKU** kupujesz w portalu Azure jako zasób \"Microsoft Fabric capacity\". Rozmiary rosną dwukrotnie: F2, F4, F8, F16, F32, F64, F128 i dalej aż do F2048, a na liście cenowej są już nawet F4096 i F8192. Liczba w nazwie to liczba **Capacity Units (CU)**. Dla porównania: F64 odpowiada mocą P1 z Power BI Premium (8 v-core’ów; 1 v-core = 8 CU).\n\nRozliczenie **pay-as-you-go** jest naliczane co sekundę (minimum minuta), bez zobowiązań. \"Capacity\" możesz **wstrzymać (pause)** i wtedy nie płacisz za moc, choć nadal płacisz za przechowywane dane. Przy stałym użyciu bardziej opłaca się **rezerwacja** na rok, która w cennikach katalogowych daje około 40% zniżki."
+    },
+    {
+     "type": "barchart",
+     "title": "Moc wybranych F SKU",
+     "caption": "Każdy kolejny rozmiar podwaja liczbę Capacity Units. F64 = moc dawnego P1.",
+     "bars": [
+      {
+       "label": "F2",
+       "value": 2
+      },
+      {
+       "label": "F4",
+       "value": 4
+      },
+      {
+       "label": "F8",
+       "value": 8
+      },
+      {
+       "label": "F16",
+       "value": 16
+      },
+      {
+       "label": "F32",
+       "value": 32
+      },
+      {
+       "label": "F64",
+       "value": 64
+      },
+      {
+       "label": "F128",
+       "value": 128
+      }
+     ],
+     "unit": "CU"
+    },
+    {
+     "type": "heading",
+     "text": "Oś 2: licencje per użytkownik"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Licencja",
+      "Co daje",
+      "Ważne ograniczenie"
+     ],
+     "rows": [
+      [
+       "Fabric Free",
+       "Dostęp do portalu; tworzenie i współdzielenie elementów Fabric (Lakehouse, notebook…) w workspace na F lub Trial",
+       "Nie tworzy treści Power BI poza My workspace; na capacity < F64 nie obejrzy raportów"
+      ],
+      [
+       "Power BI Pro",
+       "Tworzenie, publikowanie i współdzielenie treści Power BI; oglądanie raportów na każdej capacity",
+       "Sama licencja nie daje mocy do elementów Fabric"
+      ],
+      [
+       "Premium Per User (PPU)",
+       "Funkcje Premium Power BI per użytkownik (XMLA, 48 odświeżeń/dzień, duże modele)",
+       "Nie jest capacity Fabric; nie pozwala tworzyć Lakehouse ani Warehouse"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Granica F64: najważniejsza liczba w tej lekcji",
+     "text": "Na \"capacity\" **F64 lub większej** użytkownicy z darmową licencją Fabric Free i rolą Viewer mogą **oglądać** raporty Power BI. Na \"capacity\" **mniejszej niż F64** (F2–F32) **każdy odbiorca** raportu potrzebuje licencji Pro lub PPU, tak jak w zwykłym \"workspace\" Pro.\n\nTwórcy treści Power BI zawsze potrzebują Pro lub PPU, niezależnie od rozmiaru \"capacity\". Licencja Free pozwala natomiast tworzyć elementy Fabric inne niż Power BI, np. \"Lakehouse\" czy \"notebook\", w \"workspace\" na F lub Trial."
+    },
+    {
+     "type": "heading",
+     "text": "Ile to kosztuje? Rachunek na przykładzie"
+    },
+    {
+     "type": "text",
+     "text": "Ceny katalogowe zmieniają się i zależą od regionu, więc traktuj liczby jako ilustrację. W regionach USA \"capacity\" kosztuje w modelu pay-as-you-go około 0,18 USD za CU na godzinę, czyli F64 to około 8,4 tys. USD miesięcznie, a z roczną rezerwacją około 5 tys. USD. Od kwietnia 2025 r. Power BI Pro kosztuje katalogowo 14 USD, a PPU 24 USD za użytkownika miesięcznie.\n\nWeźmy firmę z 10 twórcami raportów i rosnącą liczbą odbiorców. Wariant A: F32 z rezerwacją (ok. 2,5 tys. USD) plus Pro dla wszystkich. Wariant B: F64 z rezerwacją (ok. 5 tys. USD) plus Pro tylko dla twórców."
+    },
+    {
+     "type": "linechart",
+     "title": "F32 + Pro dla wszystkich vs F64 + Pro dla twórców",
+     "caption": "Ilustracja na cenach katalogowych USD (rezerwacja, region USA). Przy ok. 180 odbiorcach wariant F64 zaczyna być tańszy, a do tego daje dwa razy więcej mocy.",
+     "xLabel": "Liczba odbiorców raportów",
+     "yLabel": "Koszt miesięczny (USD)",
+     "series": [
+      {
+       "name": "F32 + Pro dla 10 twórców i odbiorców",
+       "points": [
+        [
+         0,
+         2641
+        ],
+        [
+         100,
+         4041
+        ],
+        [
+         200,
+         5441
+        ],
+        [
+         300,
+         6841
+        ],
+        [
+         400,
+         8241
+        ],
+        [
+         500,
+         9641
+        ]
+       ]
+      },
+      {
+       "name": "F64 + Pro dla 10 twórców",
+       "points": [
+        [
+         0,
+         5143
+        ],
+        [
+         100,
+         5143
+        ],
+        [
+         200,
+         5143
+        ],
+        [
+         300,
+         5143
+        ],
+        [
+         400,
+         5143
+        ],
+        [
+         500,
+         5143
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Nie tylko liczba odbiorców",
+     "text": "Wybór SKU zależy też od **zużycia CU**: odświeżeń, notebooków Spark, zapytań do \"Warehouse\". Mała \"capacity\" z ciężkimi obciążeniami będzie \"throttlowana\". Rozmiar dobiera się po pomiarach w aplikacji \"Fabric Capacity Metrics\" (moduł 11), a nie tylko z kalkulatora licencji."
+    },
+    {
+     "type": "heading",
+     "text": "Trial, P SKU i nowości w rozliczeniach"
+    },
+    {
+     "type": "text",
+     "text": "**Trial Fabric** trwa 60 dni i daje \"capacity\" o mocy F4 lub F64 (zależnie od warunków tenanta) oraz indywidualny trial Power BI. Po jego zakończeniu \"workspace’y\" wracają do typu Pro, elementy Fabric przestają działać, a dane czekają w OneLake 14 dni na przypisanie do płatnej \"capacity\".\n\n**Power BI Premium P SKU** są wygaszane: Microsoft nie sprzedaje ich nowym klientom, a istniejące subskrypcje kończą się z końcem umowy. Migracja na F SKU nie dzieje się sama. Kupujesz F SKU w Azure, przepinasz \"workspace’y\" i dopiero potem rezygnujesz z P SKU."
+    },
+    {
+     "type": "text",
+     "text": "W 2026 r. Microsoft dodał kolejne opcje rozliczeń: **on-demand billing** i **F0 (Fabric zero-provisioned)**, czyli \"capacity\" bez stałej mocy, w której płacisz tylko za faktyczne zużycie. Obie opcje są w \"preview\". Do tego dochodzą **capacity overage** (płatne nadwyżki zamiast \"throttlingu\") i **Autoscale Billing for Spark**. Szczegóły tych opcji poznasz w module 11. Na razie zapamiętaj, że rdzeniem nadal jest F SKU plus licencje per użytkownik."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Magazyn danych płacisz osobno",
+     "text": "Przechowywanie danych w OneLake jest rozliczane osobno, za GB miesięcznie, i **nie zużywa CU**. Operacje odczytu i zapisu zużywają już CU z \"capacity\". Wyjątek to \"Mirroring\", który dostaje darmowy magazyn: 1 TB na każdą CU, czyli F64 to 64 TB na repliki (moduł 2, lekcja 4)."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Scenariusz",
+      "Rekomendacja"
+     ],
+     "rows": [
+      [
+       "Mały zespół, tylko raporty Power BI, < 250 osób",
+       "Pro lub PPU; Fabric niepotrzebny"
+      ],
+      [
+       "Chcesz spróbować Lakehouse i notebooków",
+       "Trial (60 dni), potem F2–F8 na dev"
+      ],
+      [
+       "Elementy Fabric + kilkunastu odbiorców z Pro",
+       "F2–F32 + Pro dla wszystkich"
+      ],
+      [
+       "Setki lub tysiące odbiorców raportów",
+       "F64+ (odbiorcy na Free z rolą Viewer)"
+      ],
+      [
+       "Masz P1 kończące się w przyszłym roku",
+       "Kup F64, przepnij workspace’y, zweryfikuj, wyłącz P1"
+      ]
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "Jak uruchomić trial Fabric",
+     "steps": [
+      {
+       "title": "Sprawdź ustawienia tenanta",
+       "text": "Administrator musi zezwolić użytkownikom na tworzenie elementów Fabric i uruchamianie triali."
+      },
+      {
+       "title": "Menedżer konta",
+       "text": "W portalu kliknij swój awatar → Free trial / Start trial."
+      },
+      {
+       "title": "Wybierz region",
+       "text": "Trial capacity powstaje w regionie domowym tenanta lub w wybranym regionie."
+      },
+      {
+       "title": "Przypisz workspace",
+       "text": "W ustawieniach workspace wybierz typ Trial, żeby tworzyć elementy Fabric."
+      },
+      {
+       "title": "Pilnuj kalendarza",
+       "text": "Po 60 dniach elementy Fabric przestaną działać; dane czekają 14 dni."
+      }
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj licencję do możliwości",
+     "pairs": [
+      {
+       "left": "Fabric Free na F64",
+       "right": "Ogląda raporty jako Viewer, tworzy Lakehouse"
+      },
+      {
+       "left": "Fabric Free na F16",
+       "right": "Tworzy notebooki, ale nie obejrzy raportu Power BI"
+      },
+      {
+       "left": "Power BI Pro",
+       "right": "Publikuje i udostępnia raporty Power BI"
+      },
+      {
+       "left": "PPU",
+       "right": "Funkcje Premium Power BI, ale nie elementy Fabric"
+      },
+      {
+       "left": "F SKU",
+       "right": "Moc CU dla wszystkich workloadów"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f01-l4-c1",
+      "type": "single",
+      "question": "Firma ma F16. 300 pracowników z licencją Free dostało rolę Viewer w \"workspace\" z raportem. Co zobaczą?",
+      "options": [
+       "Zobaczą tylko dane z Lakehouse",
+       "Nie obejrzą raportu: na capacity mniejszej niż F64 każdy odbiorca potrzebuje Pro lub PPU",
+       "Raport otworzy się w trybie offline",
+       "Raport działa normalnie, bo mają rolę Viewer"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Oglądanie treści Power BI przez użytkowników z licencją Free wymaga \"capacity\" F64 lub większej. Na F16 każdy odbiorca potrzebuje Pro lub PPU. Rola Viewer daje uprawnienie, ale nie zastępuje licencji."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Policz dla swojej organizacji: ilu masz twórców raportów, a ilu odbiorców? Przy jakiej liczbie odbiorców opłaca się F64 zamiast mniejszej capacity z Pro dla wszystkich? Jakie inne obciążenia (Spark, Warehouse) mogą wpłynąć na decyzję?",
+     "answer": "Wzór: koszt(F_mała) + cena_Pro × (twórcy + odbiorcy) porównaj z koszt(F64) + cena_Pro × twórcy. Przy cenach katalogowych z tej lekcji próg wypada w okolicach 150–200 odbiorców, ale zależy od regionu, rabatów i umowy (np. Pro w pakiecie Microsoft 365 E5 zmienia rachunek). Do tego dochodzi zużycie CU: jeśli planujesz ciężkie notebooki lub hurtownię, i tak możesz potrzebować F64 ze względu na moc."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Jesteśmy poniżej F64, więc wszyscy muszą mieć Pro\" – najczęstsza uwaga licencyjna.\n\n\"Pauzujemy capacity na noc\" – oszczędzanie na pay-as-you-go; pamiętaj, że raporty wtedy nie działają.\n\n\"Kupiliśmy rezerwację na F64\" – roczne zobowiązanie z rabatem.\n\n\"P-SKU nam wygasa, przechodzimy na F-ki\" – migracja z Premium P na F SKU.\n\n\"Trial się skończył i Lakehouse zniknął\" – nie zniknął, tylko czeka 14 dni na płatną \"capacity\"."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Dwie osie: capacity (F SKU, moc w CU) i licencje per użytkownik (Free, Pro, PPU).",
+      "F64 to granica: od F64 odbiorcy z licencją Free i rolą Viewer oglądają raporty; poniżej każdy odbiorca potrzebuje Pro lub PPU.",
+      "Twórcy treści Power BI zawsze potrzebują Pro lub PPU; elementy Fabric (Lakehouse, notebook) można tworzyć z licencją Free na F/Trial.",
+      "F SKU: pay-as-you-go co sekundę z możliwością pauzy lub rezerwacja roczna (ok. 40% taniej). P SKU są wygaszane.",
+      "Trial trwa 60 dni; magazyn OneLake płacisz osobno za GB; on-demand billing i F0 są w preview (więcej w module 11)."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "F SKU",
+     "definition": "Fabric capacity kupowana w Azure, od F2 wzwyż; liczba w nazwie to liczba Capacity Units."
+    },
+    {
+     "term": "P SKU",
+     "definition": "Power BI Premium per capacity (P1–P5); wygaszane, zastępowane przez F SKU. P1 ma moc F64."
+    },
+    {
+     "term": "Fabric Free license",
+     "definition": "Darmowa licencja per użytkownik: dostęp do Fabric i tworzenie elementów innych niż Power BI w workspace na F lub Trial."
+    },
+    {
+     "term": "Power BI Pro",
+     "definition": "Licencja per użytkownik do tworzenia, publikowania i współdzielenia treści Power BI."
+    },
+    {
+     "term": "Premium Per User (PPU)",
+     "definition": "Licencja per użytkownik z funkcjami Premium Power BI; nie zapewnia capacity Fabric."
+    },
+    {
+     "term": "Pay-as-you-go",
+     "definition": "Rozliczenie capacity za faktyczny czas działania, naliczane co sekundę, z możliwością pauzy."
+    },
+    {
+     "term": "Reservation",
+     "definition": "Roczne zobowiązanie na określoną liczbę CU w zamian za znaczący rabat."
+    },
+    {
+     "term": "Fabric trial",
+     "definition": "60-dniowa bezpłatna capacity (F4 lub F64) do testowania Fabric, z indywidualnym trialem Power BI."
+    },
+    {
+     "term": "On-demand billing",
+     "definition": "Model rozliczania wybranych operacji według faktycznego użycia, bez stałej mocy; w preview, także jako capacity F0."
+    },
+    {
+     "term": "Pause / resume",
+     "definition": "Wstrzymanie i wznowienie capacity pay-as-you-go; podczas pauzy nie płacisz za moc, ale elementy nie działają."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Microsoft Fabric concepts and licenses",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/licenses",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Oficjalna tabela SKU, typy workspace, licencje per użytkownik i scenariusze."
+    },
+    {
+     "title": "Fabric trial capacity",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/fabric-trial",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak uruchomić trial, co obejmuje i co się dzieje po jego zakończeniu."
+    },
+    {
+     "title": "Power BI Premium to Fabric migration overview",
+     "url": "https://learn.microsoft.com/en-us/power-bi/support/premium-migration-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Wygaszanie P SKU i kroki przejścia na F SKU."
+    },
+    {
+     "title": "Microsoft Fabric pricing",
+     "url": "https://azure.microsoft.com/en-us/pricing/details/microsoft-fabric/",
+     "kind": "docs",
+     "source": "Microsoft Azure",
+     "minutes": 10,
+     "note": "Aktualne ceny F SKU, rezerwacji, OneLake i nowych modeli rozliczeń w Twoim regionie."
+    },
+    {
+     "title": "On-demand billing in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/on-demand-billing",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Nowy model rozliczeń i capacity F0 (preview)."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f01-l4-q1",
+     "type": "single",
+     "question": "Firma ma F64. Pracownik z licencją Fabric Free chce opublikować własny raport do \"workspace\" działu. Czy może?",
+     "options": [
+      "Tak, jeśli ma rolę Viewer",
+      "Tak, na F64 licencja Free wystarcza do wszystkiego",
+      "Nie: tworzenie i publikowanie treści Power BI poza My workspace wymaga Pro lub PPU; Free na F64 pozwala tylko oglądać raporty jako Viewer",
+      "Nie, bo licencja Free nie daje dostępu do portalu"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Granica F64 dotyczy oglądania: odbiorcy z licencją Free i rolą Viewer mogą oglądać raporty. Tworzenie i publikowanie treści Power BI (poza My workspace) zawsze wymaga Pro lub PPU. Free daje dostęp do portalu i pozwala tworzyć elementy Fabric inne niż Power BI."
+    },
+    {
+     "id": "f01-l4-q2",
+     "type": "single",
+     "question": "Zespół ma licencje PPU dla wszystkich i chce zacząć budować \"Lakehouse\". Czego brakuje?",
+     "options": [
+      "Licencji Power BI Desktop",
+      "Capacity Fabric (F SKU) lub Trial, bo PPU nie zapewnia capacity dla elementów Fabric",
+      "Niczego, PPU obejmuje Fabric",
+      "Domeny w OneLake catalog"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "PPU daje funkcje Premium Power BI per użytkownik, ale nie zapewnia \"capacity\" Fabric. Do tworzenia \"Lakehouse\", \"Warehouse\" czy \"notebooków\" potrzebny jest \"workspace\" na F SKU, P SKU z włączonym Fabric lub Trial."
+    },
+    {
+     "id": "f01-l4-q3",
+     "type": "multi",
+     "question": "Które stwierdzenia o F SKU są prawdziwe? (zaznacz wszystkie)",
+     "options": [
+      "F64 odpowiada mocą P1",
+      "Kupuje się je w Azure",
+      "W modelu pay-as-you-go capacity można wstrzymać",
+      "Przechowywanie danych w OneLake jest wliczone w cenę i nigdy nie jest osobno płatne"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "F SKU kupuje się w Azure, pay-as-you-go można pauzować, a F64 = P1 (64 CU = 8 v-core’ów). Magazyn OneLake jest jednak rozliczany osobno za GB, poza wyjątkami, np. darmowym magazynem dla \"Mirroring\"."
+    },
+    {
+     "id": "f01-l4-q4",
+     "type": "single",
+     "question": "Trial Fabric właśnie się skończył. Kolega panikuje, że \"dane z Lakehouse przepadły\". Jaka jest poprawna odpowiedź?",
+     "options": [
+      "Elementy Fabric przestały działać, ale dane czekają w OneLake 14 dni i można je odzyskać, przypisując workspace do płatnej capacity",
+      "Dane zostały automatycznie przeniesione do My workspace",
+      "Trial nigdy się nie kończy, jeśli korzystasz codziennie",
+      "Dane zostały trwale usunięte w chwili końca triala"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Po zakończeniu triala \"workspace’y\" wracają do typu Pro, a elementy Fabric stają się nieaktywne. Dane pozostają w OneLake przez 14 dni i można je reaktywować, przypisując \"workspace\" do płatnej \"capacity\" F lub P. Trial trwa 60 dni niezależnie od aktywności."
+    },
+    {
+     "id": "f01-l4-q5",
+     "type": "single",
+     "question": "Firma ma Power BI Premium P1, którego umowa kończy się za pół roku. Co jest zgodne z zaleceniami Microsoftu?",
+     "options": [
+      "Nic nie robić, P1 automatycznie zamieni się na F64",
+      "Kupić F SKU (np. F64), przepiąć workspace’y, zweryfikować działanie, a dopiero potem zrezygnować z P1",
+      "Przejść na PPU dla wszystkich, bo to to samo",
+      "Odnowić P1 na kolejne trzy lata"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Migracja z P SKU na F SKU nie jest automatyczna. Zalecana kolejność to: zakup F SKU, przepięcie i weryfikacja \"workspace’ów\", a na końcu anulowanie P SKU. PPU nie zapewnia \"capacity\" Fabric, a nowe P SKU nie są już sprzedawane."
+    }
+   ]
+  },
+  {
+   "id": "f01-l5",
+   "title": "Fabric dla programisty Power BI: co się zmienia, a co zostaje",
+   "subtitle": "Twoje DAX, modelowanie i Power Query nie idą do kosza. Zmienia się to, gdzie mieszkają dane i z kim je przygotowujesz.",
+   "minutes": 30,
+   "objectives": [
+    "Wskażesz, które umiejętności Power BI przenoszą się do Fabric bez zmian",
+    "Przełożysz typowe nawyki (Dataflow Gen1, Datamart, ciężki Import) na odpowiedniki w Fabric",
+    "Wyjaśnisz zasadę \"jak najwyżej w górę strumienia\" i jej znaczenie dla Direct Lake",
+    "Zaplanujesz, czego nauczyć się w pierwszej kolejności, żeby stać się analytics engineerem"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Pierwsza myśl wielu programistów Power BI po prezentacji Fabric: *\"Czy teraz muszę zostać inżynierem danych i pisać w Pythonie?\"*. Krótka odpowiedź: **nie musisz, ale opłaca się trochę poszerzyć horyzont**.\n\nTwoje modelowanie, DAX i Power Query pozostają fundamentem. Zmienia się przede wszystkim **miejsce, w którym przygotowujesz dane**, oraz to, że dzielisz je z inżynierami i analitykami zamiast trzymać zamknięte w pliku .pbix. W tej lekcji przejdziemy przez Twój tydzień pracy i zobaczymy, co w nim zostaje, a co się zmienia."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Szef kuchni w nowej restauracji",
+     "text": "Wyobraź sobie szefa kuchni, który przenosi się z małego bistro do dużej restauracji. Przepisy, techniki i smak zostają te same. Zmienia się to, że warzywa przychodzą już umyte i pokrojone z zaplecza (warstwa silver), a on nie musi codziennie rano sam jeździć na targ (odświeżanie Import). Za to musi się dogadać z zespołem zaplecza i pilnować wspólnego budżetu na gaz (capacity)."
+    },
+    {
+     "type": "heading",
+     "text": "Co zostaje bez zmian"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Zostaje",
+      "points": [
+       "DAX: miary, CALCULATE, time intelligence",
+       "Modelowanie: gwiazda, relacje, ziarno faktów",
+       "Power Query (M) w Dataflow Gen2 i Desktop",
+       "Raporty, wizualizacje, aplikacje, subskrypcje",
+       "RLS/OLS w semantic model",
+       "Gateway do źródeł lokalnych, deployment pipelines"
+      ]
+     },
+     "right": {
+      "title": "Zmienia się",
+      "points": [
+       "Dane mieszkają w OneLake jako tabele Delta",
+       "Nowy tryb Direct Lake obok Import i DirectQuery",
+       "Dataflow Gen2 zapisuje do Lakehouse/Warehouse",
+       "Współpraca z inżynierami na wspólnych tabelach",
+       "Elementy jako kod: PBIP, TMDL, Git",
+       "Myślenie o zużyciu CU całej capacity"
+      ]
+     }
+    },
+    {
+     "type": "text",
+     "text": "Najważniejsza zmiana mentalna: w klasycznym Power BI model Import był **jednocześnie magazynem danych i warstwą semantyczną**. Każdy model trzymał własną kopię danych i sam ją odświeżał. W Fabric te role się rozdzielają: **dane mieszkają w OneLake**, a \"semantic model\" jest głównie warstwą znaczenia (relacje, miary, bezpieczeństwo). W trybie \"Direct Lake\" model czyta kolumny bezpośrednio z plików Delta, bez klasycznego importu."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Dawniej: każdy model z własną kopią",
+     "caption": "Typowy świat Power BI: transformacje w Power Query, dane zaimportowane do każdego modelu osobno.",
+     "items": [
+      {
+       "label": "Źródło SQL",
+       "sub": "ERP, CRM"
+      },
+      {
+       "label": "Dataflow Gen1",
+       "sub": "transformacje w M"
+      },
+      {
+       "label": "Model Import A",
+       "sub": "kopia + odświeżanie"
+      },
+      {
+       "label": "Model Import B",
+       "sub": "druga kopia"
+      },
+      {
+       "label": "Raporty",
+       "sub": "różne liczby?"
+      }
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "W Fabric: jedna kopia, warstwa semantyczna na wierzchu",
+     "caption": "Dane przygotowane raz w OneLake; modele w Direct Lake czytają tę samą tabelę Delta.",
+     "items": [
+      {
+       "label": "Źródło SQL",
+       "sub": "ERP, CRM"
+      },
+      {
+       "label": "Dataflow Gen2",
+       "sub": "M + destination"
+      },
+      {
+       "label": "Lakehouse (gold)",
+       "sub": "tabele Delta"
+      },
+      {
+       "label": "Semantic model",
+       "sub": "Direct Lake, miary"
+      },
+      {
+       "label": "Raporty",
+       "sub": "te same liczby"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Twoje nawyki i ich odpowiedniki"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Dziś w Power BI",
+      "W Fabric",
+      "Gdzie więcej"
+     ],
+     "rows": [
+      [
+       "Dataflow Gen1",
+       "Dataflow Gen2 z miejscem docelowym (Lakehouse, Warehouse)",
+       "Moduł 5"
+      ],
+      [
+       "Datamart",
+       "Warehouse (Datamarty wycofano w październiku 2025 r.)",
+       "Moduł 4"
+      ],
+      [
+       "Ciężki model Import odświeżany godzinami",
+       "Direct Lake na tabelach gold",
+       "Moduł 8"
+      ],
+      [
+       "DirectQuery do bazy SQL",
+       "Direct Lake lub Warehouse/SQL endpoint",
+       "Moduł 8"
+      ],
+      [
+       "Dataset",
+       "Semantic model (zmiana nazwy z 2023 r.)",
+       "–"
+      ],
+      [
+       "Plik .pbix na SharePoincie",
+       "PBIP/TMDL w Git, deployment pipelines",
+       "Moduł 9"
+      ],
+      [
+       "Pliki Excel w folderze",
+       "Pliki w Lakehouse lub shortcut do SharePoint/OneDrive",
+       "Moduł 2"
+      ],
+      [
+       "Power BI Premium P1",
+       "F64 (lub inny F SKU)",
+       "Lekcja 4"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "Maksyma Roche’a",
+     "text": "Matthew Roche z zespołu Power BI w Microsofcie spopularyzował zasadę: **\"Data should be transformed as far upstream as possible, and as far downstream as necessary\"**. Czyli: przekształcaj dane jak najbliżej źródła, a tak daleko w dół (np. w modelu), jak to konieczne. W Fabric ta zasada staje się praktyczna, bo masz gdzie przenieść transformacje: do \"Dataflow Gen2\", \"notebooka\" lub widoków SQL. Kolumny obliczeniowe i kolumny Power Query w modelu, które ważą najwięcej, warto przenieść do warstwy gold."
+    },
+    {
+     "type": "code",
+     "language": "dax",
+     "title": "Ta miara nie wie, skąd przychodzą dane",
+     "code": "Sprzedaż YTD =\nCALCULATE (\n    [Sprzedaż netto],\n    DATESYTD ( 'Kalendarz'[Data] )\n)\n\n-- Działa identycznie w trybie Import, DirectQuery i Direct Lake.\n-- Zmienia się tylko to, skąd silnik bierze kolumny.",
+     "caption": "DAX jest niezależny od trybu przechowywania. Twoje miary przenoszą się 1:1. Różnice dotyczą wydajności i ograniczeń trybu (np. kolumn obliczeniowych w \"Direct Lake\"), które omówimy w module 8."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Nie wszystko przeniesiesz jeden do jednego",
+     "text": "Niektóre nawyki trzeba zmienić. W tabelach \"Direct Lake\" nie zrobisz kolumn obliczeniowych tak swobodnie jak w Import, a każda transformacja Power Query wewnątrz modelu musi zamieszkać \"wyżej\", w danych. Dataflow Gen1 nie da się automatycznie \"uaktualnić\" do Gen2 jednym kliknięciem (choć pojawiają się narzędzia ułatwiające migrację), a modele trzeba czasem przeprojektować, a nie tylko przepiąć."
+    },
+    {
+     "type": "heading",
+     "text": "Czego warto się nauczyć najpierw"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Podstawy SQL na poziomie SELECT, JOIN, GROUP BY i widoków: przydadzą się w SQL analytics endpoint i Warehouse.",
+      "Rozumienie Delta i Lakehouse: Tables vs Files, co to jest tabela zarządzana (moduły 2–3).",
+      "Direct Lake: jak działa i kiedy wraca do DirectQuery (moduł 8).",
+      "Odrobina PySpark lub Spark SQL do czytania notebooków kolegów (moduł 6).",
+      "Git i PBIP: praca na plikach tekstowych zamiast pojedynczego .pbix (moduł 9).",
+      "Świadomość kosztów: jak Twoje odświeżenia i zapytania zużywają CU (moduł 11)."
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Twoja nowa etykieta: analytics engineer",
+     "text": "Microsoft opisuje rolę, do której właśnie zmierzasz, jako **Fabric Analytics Engineer** (certyfikat **DP-600**). To osoba pomiędzy inżynierem danych a analitykiem: przygotowuje dane w Lakehouse lub Warehouse, buduje \"semantic models\" i dba o jakość oraz wydajność. Certyfikat dla inżynierów danych to **DP-700**. Mapę obu certyfikatów znajdziesz w module 12."
+    },
+    {
+     "type": "order",
+     "title": "Przenieś raport do Fabric",
+     "prompt": "Ułóż kroki rozsądnej migracji jednego raportu z modelem Import do Fabric.",
+     "items": [
+      "Zidentyfikuj transformacje w Power Query i kolumny obliczeniowe",
+      "Przenieś transformacje do Dataflow Gen2 lub notebooka",
+      "Zapisz tabele gold (gwiazda) w Lakehouse lub Warehouse",
+      "Zbuduj semantic model w Direct Lake i przenieś miary",
+      "Przepnij raport i porównaj liczby ze starym modelem"
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f01-l5-c1",
+      "type": "single",
+      "question": "Masz model Import, w którym Power Query łączy 6 tabel i dodaje 15 kolumn. Ten sam zestaw transformacji jest skopiowany w trzech innych modelach. Co najbardziej zgodnie z duchem Fabric zrobisz?",
+      "options": [
+       "Zamienisz wszystkie modele na DirectQuery do źródła ERP",
+       "Skopiujesz transformacje do czwartego modelu",
+       "Przeniesiesz transformacje do miar DAX",
+       "Przeniesiesz transformacje raz do warstwy danych (Dataflow Gen2, notebook lub SQL), zapiszesz tabelę w OneLake i podłączysz do niej wszystkie modele"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Zgodnie z maksymą Roche’a i ideą jednej kopii danych transformacje powinny trafić \"w górę strumienia\", do warstwy danych, i być wykonane raz. Modele (najlepiej w \"Direct Lake\") czytają wtedy tę samą tabelę. DirectQuery do ERP obciąża system źródłowy, a miary DAX nie są miejscem na transformacje wierszy."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Spójrz na swój najcięższy model Import. Które transformacje i kolumny obliczeniowe mógłbyś przenieść \"w górę strumienia\"? Co by się stało z czasem odświeżania i z innymi modelami korzystającymi z podobnych danych?",
+     "answer": "Kandydaci to zwykle: scalenia tabel, kolumny warunkowe, czyszczenie tekstów, kolumny obliczeniowe DAX liczone wiersz po wierszu, tabele kalendarza powielane w wielu modelach. Po przeniesieniu do warstwy gold model staje się lżejszy, w \"Direct Lake\" nie ma klasycznego odświeżania (jest tylko szybki \"framing\", o którym w module 8), a inne modele mogą korzystać z tej samej tabeli zamiast powielać logikę."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Przenieśmy to w górę\" albo \"upstream\" – przenieś transformację z modelu do warstwy danych.\n\n\"Gold jest dla Power BI\" – tabele w warstwie gold są przygotowane pod modele semantyczne.\n\n\"Zróbmy to na Direct Lake, a nie na imporcie\" – decyzja o trybie przechowywania modelu.\n\n\"Analytics engineer\" – rola łącząca modelowanie i przygotowanie danych; często pada w ogłoszeniach o pracę razem z DP-600.\n\n\"Dataset\" – nadal słyszysz to słowo, choć oficjalnie od 2023 r. to \"semantic model\"."
+    },
+    {
+     "type": "flashcards",
+     "title": "Stare i nowe nazwy",
+     "cards": [
+      {
+       "front": "Dataset",
+       "back": "Semantic model"
+      },
+      {
+       "front": "Datamart",
+       "back": "Warehouse (Datamarty wycofane w 2025 r.)"
+      },
+      {
+       "front": "Dataflow Gen1",
+       "back": "Dataflow Gen2"
+      },
+      {
+       "front": "Power BI Premium P1",
+       "back": "F64"
+      },
+      {
+       "front": "Experience",
+       "back": "Workload"
+      },
+      {
+       "front": "AI skill",
+       "back": "Fabric data agent"
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Twoje kluczowe umiejętności (DAX, modelowanie gwiazdy, Power Query, raporty, RLS) zostają w pełni aktualne.",
+      "Zmienia się miejsce danych: OneLake i tabele Delta zamiast kopii w każdym modelu Import.",
+      "Transformuj \"jak najwyżej w górę strumienia\": Dataflow Gen2, notebook lub SQL zamiast logiki w każdym modelu.",
+      "Nowe odpowiedniki: Gen1 → Dataflow Gen2, Datamart → Warehouse, ciężki Import → Direct Lake, .pbix → PBIP w Git.",
+      "Docelowa rola to analytics engineer (DP-600): SQL, Delta, Direct Lake, Git i świadomość kosztów CU."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Semantic model",
+     "definition": "Warstwa semantyczna Power BI (dawniej dataset): tabele, relacje, miary DAX i zabezpieczenia; źródło dla raportów."
+    },
+    {
+     "term": "Direct Lake",
+     "definition": "Tryb przechowywania semantic model, w którym silnik czyta kolumny bezpośrednio z tabel Delta w OneLake, bez klasycznego importu."
+    },
+    {
+     "term": "Dataflow Gen2",
+     "definition": "Nowa generacja dataflowów Power Query w Fabric, z możliwością zapisu wyniku do Lakehouse, Warehouse i innych miejsc docelowych."
+    },
+    {
+     "term": "Upstream / downstream",
+     "definition": "Kierunki w przepływie danych: upstream to bliżej źródła, downstream to bliżej raportu."
+    },
+    {
+     "term": "Roche’s Maxim",
+     "definition": "Zasada Matthew Roche’a: transformuj dane jak najwyżej w górę strumienia i tylko tak nisko, jak to konieczne."
+    },
+    {
+     "term": "Analytics engineer",
+     "definition": "Rola łącząca przygotowanie danych i modelowanie semantyczne; w Fabric potwierdzana certyfikatem DP-600."
+    },
+    {
+     "term": "PBIP",
+     "definition": "Format projektu Power BI zapisany jako folder plików tekstowych, przyjazny dla Git; omawiany w module 9."
+    },
+    {
+     "term": "Datamart",
+     "definition": "Wycofany element Power BI (samoobsługowa baza z Power Query); zastąpiony przez Fabric Warehouse."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Microsoft Certified: Fabric Analytics Engineer Associate (DP-600)",
+     "url": "https://learn.microsoft.com/en-us/credentials/certifications/fabric-analytics-engineer-associate/",
+     "kind": "course",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Opis roli analytics engineer, zakres egzaminu i darmowe ścieżki szkoleniowe."
+    },
+    {
+     "title": "Power BI meets Microsoft Fabric: what's in it for you?",
+     "url": "https://learn.microsoft.com/en-us/shows/fabric-tech-talk-fridays/power-bi-meets-microsoft-fabric-whats-in-it-for-you",
+     "kind": "video",
+     "source": "Microsoft Learn Shows",
+     "minutes": 45,
+     "note": "Sesja z perspektywy programisty Power BI: co daje Fabric i jak zacząć."
+    },
+    {
+     "title": "The Benefits Of Using Direct Lake Mode In Power BI",
+     "url": "https://blog.crossjoin.co.uk/2026/07/12/the-benefits-of-using-direct-lake-mode-in-power-bi/",
+     "kind": "article",
+     "source": "Chris Webb's BI Blog",
+     "minutes": 10,
+     "note": "Chris Webb o tym, co realnie zyskujesz, gdy dane są w OneLake, a model działa w Direct Lake."
+    },
+    {
+     "title": "SQLBI: semantic model topic",
+     "url": "https://www.sqlbi.com/topics/semantic-model/",
+     "kind": "article",
+     "source": "SQLBI",
+     "minutes": 20,
+     "note": "Artykuły Marco Russo i Alberto Ferrariego o semantic models, także w kontekście Fabric."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f01-l5-q1",
+     "type": "single",
+     "question": "Kolega obawia się, że po przejściu na Fabric jego miary DAX trzeba będzie przepisać. Co mu powiesz?",
+     "options": [
+      "Nie, DAX działa tak samo w Import, DirectQuery i Direct Lake; zmienić mogą się co najwyżej wydajność i ograniczenia trybu",
+      "Tak, w Fabric DAX zastąpiono językiem KQL",
+      "Tak, Direct Lake nie obsługuje CALCULATE",
+      "Nie, bo Fabric w ogóle nie używa semantic models"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "DAX jest niezależny od trybu przechowywania i nadal jest językiem miar w \"semantic models\". KQL to język Real-Time Intelligence, a nie zastępstwo dla DAX. Direct Lake obsługuje CALCULATE; ograniczenia dotyczą innych rzeczy, np. kolumn obliczeniowych."
+    },
+    {
+     "id": "f01-l5-q2",
+     "type": "single",
+     "question": "Twoja organizacja nadal myśli o budowie nowych Datamartów. Co doradzisz w grudniu 2026 r.?",
+     "options": [
+      "Przenieść dane do plików Excel na SharePoincie",
+      "Budować dalej Datamarty, to wciąż rekomendowane rozwiązanie",
+      "Użyć Dataflow Gen1, bo zastąpił Datamarty",
+      "Użyć Fabric Warehouse, bo Datamarty zostały wycofane w październiku 2025 r."
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Power BI Datamarty zostały wycofane w październiku 2025 r., a Microsoft wskazuje \"Warehouse\" jako następcę z pełnym T-SQL i lepszą skalowalnością. Dataflow Gen1 nie jest następcą Datamartów, a pliki Excel to krok wstecz."
+    },
+    {
+     "id": "f01-l5-q3",
+     "type": "multi",
+     "question": "Które umiejętności programisty Power BI pozostają w pełni wartościowe w Fabric? (zaznacz wszystkie)",
+     "options": [
+      "Pisanie miar DAX",
+      "Power Query (M)",
+      "Ręczne kopiowanie plików .pbix na SharePoint jako jedyna kontrola wersji",
+      "Modelowanie gwiazdy i ustalanie ziarna faktów"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Modelowanie, DAX i Power Query (np. w \"Dataflow Gen2\") są w Fabric w pełni aktualne. Ręczne wersjonowanie .pbix to nawyk, który warto zastąpić formatem PBIP i Git (moduł 9)."
+    },
+    {
+     "id": "f01-l5-q4",
+     "type": "single",
+     "question": "Co oznacza zasada \"transformuj jak najwyżej w górę strumienia\" w kontekście Fabric?",
+     "options": [
+      "Przechowuj dane wyłącznie w plikach CSV",
+      "Przenoś przekształcenia danych jak najbliżej źródła (np. do Dataflow Gen2, notebooka lub SQL w warstwie danych), żeby wykonać je raz i współdzielić wynik",
+      "Rób wszystkie transformacje w miarach DAX",
+      "Zawsze używaj DirectQuery do źródła"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Maksyma Roche’a mówi, że dane należy przekształcać jak najbliżej źródła i tylko tak nisko, jak to konieczne. W Fabric oznacza to przenoszenie logiki do warstwy danych w OneLake, skąd korzysta z niej wiele modeli. DAX służy do miar, a DirectQuery do źródła często obciąża system operacyjny."
+    },
+    {
+     "id": "f01-l5-q5",
+     "type": "truefalse",
+     "question": "Prawda czy fałsz: w Fabric \"semantic model\" w trybie Direct Lake przestaje być potrzebny, bo raport może czytać pliki Delta bezpośrednio.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Raporty Power BI nadal łączą się z \"semantic model\". W trybie \"Direct Lake\" to model (silnik VertiPaq) czyta kolumny z plików Delta, a jednocześnie dostarcza relacje, miary DAX i zabezpieczenia."
+    }
+   ]
+  },
+  {
+   "id": "f01-l6",
+   "title": "Mapa żargonu i nowoczesny stos danych",
+   "subtitle": "Hurtownia, jezioro, lakehouse, Delta, medalion: słowa, które padają na każdym spotkaniu, i historia, która je łączy.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz różnicę między data warehouse, data lake i lakehouse",
+    "Opiszesz architekturę medalionu (bronze, silver, gold) i jej związek z Power BI",
+    "Odróżnisz ETL od ELT oraz schema-on-write od schema-on-read",
+    "Umieścisz Fabric na mapie nowoczesnego stosu danych obok Databricks i Snowflake"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Pierwsze spotkanie w projekcie Fabric. Architekt mówi: *\"Robimy lakehouse w medalionie na Delcie, bronze ładujemy ELT-em z Copy joba, silver w notebookach, gold w Warehouse, a na tym Direct Lake. Część danych z Databricksa weźmiemy shortcutem przez Unity Catalog.\"* Kiwasz głową i notujesz słowa do sprawdzenia.\n\nTa lekcja to Twój słownik i mapa. Zobaczysz, skąd te pojęcia się wzięły i jak się łączą. Po niej podobne zdanie przestanie brzmieć jak szyfr."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Biblioteka, magazyn i księgarnia",
+     "text": "**Data warehouse** to biblioteka: każda książka skatalogowana, na właściwej półce, ale zanim trafi na półkę, ktoś musi ją opisać (schemat przed zapisem). **Data lake** to magazyn hurtowni wysyłkowej: wszystko wrzucasz w kartonach, szybko i tanio, ale znalezienie czegoś bywa trudne. Zaniedbany magazyn zamienia się w \"data swamp\".\n\n**Lakehouse** to magazyn, w którym kartony mają etykiety, spis zawartości i historię zmian. Zachowujesz tanie, elastyczne przechowywanie, a zyskujesz porządek biblioteki."
+    },
+    {
+     "type": "heading",
+     "text": "Trzy architektury, trzy epoki"
+    },
+    {
+     "type": "text",
+     "text": "**Data warehouse** (lata 90.: Bill Inmon, Ralph Kimball) to relacyjna baza zoptymalizowana pod analizę. Ma schemat zdefiniowany z góry (**schema-on-write**), wymiary i fakty, transakcje i SQL. To świat, z którego pochodzi Twoja gwiazda w Power BI. **Data lake** (ok. 2010, era Hadoop) to tani magazyn plików dowolnego typu: CSV, JSON, obrazy, logi. Schemat nadaje się dopiero przy odczycie (**schema-on-read**). Jezioro jest elastyczne i skalowalne, ale bez transakcji i z ryzykiem bałaganu.\n\n**Lakehouse** (pojęcie spopularyzowane przez Databricks ok. 2020 r.) łączy oba światy. Dane leżą jako pliki w jeziorze, ale w **otwartym formacie tabel** (Delta Lake, Apache Iceberg), który dodaje transakcje ACID, schemat, historię wersji i wydajne zapytania SQL."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Cecha",
+      "Data warehouse",
+      "Data lake",
+      "Lakehouse"
+     ],
+     "rows": [
+      [
+       "Format danych",
+       "Własny format bazy",
+       "Dowolne pliki",
+       "Otwarte tabele (Delta/Iceberg) + pliki"
+      ],
+      [
+       "Schemat",
+       "Schema-on-write",
+       "Schema-on-read",
+       "Schemat tabel + elastyczne pliki"
+      ],
+      [
+       "Transakcje ACID",
+       "Tak",
+       "Nie",
+       "Tak (dzięki logowi transakcji)"
+      ],
+      [
+       "Silniki",
+       "Jeden silnik SQL",
+       "Wiele, ale bez gwarancji spójności",
+       "Wiele: Spark, SQL, BI na tych samych plikach"
+      ],
+      [
+       "Typowy użytkownik",
+       "Analityk BI",
+       "Data scientist",
+       "Wszyscy"
+      ],
+      [
+       "W Fabric",
+       "Warehouse",
+       "Lakehouse: folder Files",
+       "Lakehouse: folder Tables"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Mapa żargonu",
+     "caption": "Cztery rodziny pojęć, które musisz rozróżniać. Kolejne moduły rozwijają każdą gałąź.",
+     "root": {
+      "label": "Stos danych",
+      "children": [
+       {
+        "label": "Formaty",
+        "sub": "jak zapisane są dane",
+        "children": [
+         {
+          "label": "CSV / JSON",
+          "sub": "tekstowe, wierszowe"
+         },
+         {
+          "label": "Parquet",
+          "sub": "kolumnowy, skompresowany"
+         },
+         {
+          "label": "Delta / Iceberg",
+          "sub": "tabele: Parquet + log"
+         }
+        ]
+       },
+       {
+        "label": "Architektury",
+        "sub": "jak zorganizowany magazyn",
+        "children": [
+         {
+          "label": "Warehouse",
+          "sub": "schema-on-write"
+         },
+         {
+          "label": "Lake",
+          "sub": "schema-on-read"
+         },
+         {
+          "label": "Lakehouse",
+          "sub": "otwarte tabele w jeziorze"
+         }
+        ]
+       },
+       {
+        "label": "Warstwy",
+        "sub": "jak dojrzewają dane",
+        "children": [
+         {
+          "label": "Bronze",
+          "sub": "surowe"
+         },
+         {
+          "label": "Silver",
+          "sub": "oczyszczone"
+         },
+         {
+          "label": "Gold",
+          "sub": "gotowe dla biznesu"
+         }
+        ]
+       },
+       {
+        "label": "Przetwarzanie",
+        "sub": "jak dane się przemieszczają",
+        "children": [
+         {
+          "label": "ETL / ELT",
+          "sub": "wsadowo"
+         },
+         {
+          "label": "Streaming",
+          "sub": "na bieżąco"
+         },
+         {
+          "label": "CDC",
+          "sub": "tylko zmiany"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Delta Lake w jednym akapicie"
+    },
+    {
+     "type": "text",
+     "text": "**Delta Lake** to otwarty format tabel stworzony przez Databricks i przekazany społeczności open source (Linux Foundation). Tabela Delta to folder z plikami **Parquet** (kolumnowymi, skompresowanymi) plus folder `_delta_log` z dziennikiem transakcji. Dziennik mówi, które pliki tworzą aktualną wersję tabeli, i dzięki niemu masz transakcje, cofanie się w czasie (\"time travel\") i bezpieczne MERGE. W Fabric **Delta to domyślny format tabel** we wszystkich silnikach. Szczegóły w module 2, lekcja 2."
+    },
+    {
+     "type": "heading",
+     "text": "Architektura medalionu"
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Medalion: bronze → silver → gold",
+     "caption": "Dane dojrzewają warstwa po warstwie. Power BI zwykle korzysta tylko z gold.",
+     "items": [
+      {
+       "label": "Źródła",
+       "sub": "ERP, API, pliki, strumienie"
+      },
+      {
+       "label": "Bronze",
+       "sub": "surowe, jak przyszły"
+      },
+      {
+       "label": "Silver",
+       "sub": "oczyszczone, zgodne typy"
+      },
+      {
+       "label": "Gold",
+       "sub": "gwiazda, agregaty"
+      },
+      {
+       "label": "Semantic model",
+       "sub": "Direct Lake, miary"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "**Bronze** przechowuje dane dokładnie tak, jak przyszły ze źródła. Nic nie poprawiasz, a dzięki temu zawsze możesz przetworzyć je od nowa. **Silver** to dane oczyszczone: poprawne typy, usunięte duplikaty, ujednolicone kody i złączone źródła. **Gold** to dane zorganizowane pod konkretne zastosowania biznesowe, najczęściej jako **gwiazda** z faktami i wymiarami, czyli dokładnie to, co lubi Twój \"semantic model\".\n\nMedalion to wzorzec, a nie funkcja produktu. Możesz mieć warstwy w jednym \"Lakehouse\" (np. w schematach) albo w osobnych elementach i \"workspace’ach\". O tym, jak to zaprojektować, opowiemy w module 3."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "ETL (Extract, Transform, Load)",
+      "points": [
+       "Transformacje przed załadowaniem do magazynu",
+       "Osobny serwer lub narzędzie ETL (np. SSIS)",
+       "Do magazynu trafiają tylko dane wyczyszczone",
+       "Klasyka hurtowni danych"
+      ]
+     },
+     "right": {
+      "title": "ELT (Extract, Load, Transform)",
+      "points": [
+       "Najpierw ładujesz surowe dane (bronze)",
+       "Transformujesz mocą magazynu (Spark, SQL)",
+       "Surowe dane zostają: można je przeliczyć ponownie",
+       "Typowe dla lakehouse i Fabric"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Fabric na mapie nowoczesnego stosu danych"
+    },
+    {
+     "type": "text",
+     "text": "Termin **modern data stack** opisuje zestaw chmurowych narzędzi: magazyn lub platforma (Snowflake, Databricks, BigQuery, Fabric), integracja (Fivetran, Azure Data Factory), transformacje (dbt, Spark), warstwa semantyczna i BI (Power BI, Tableau) oraz katalog i zarządzanie (Purview, Unity Catalog). Fabric próbuje dostarczyć większość z tych warstw w jednym produkcie SaaS.\n\nJednocześnie Fabric jest **otwarty**: dzięki formatom Delta i Iceberg oraz \"shortcuts\" i \"Mirroring\" współpracuje z danymi w Databricks czy Snowflake. Wiele firm ma architekturę hybrydową i to zupełnie normalne (moduł 12)."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Data mesh w dwóch zdaniach",
+     "text": "**Data mesh** (pojęcie Zhamak Dehghani) to podejście organizacyjne: dane należą do domen biznesowych, które udostępniają je innym jako **produkty danych**, z jasnym właścicielem i jakością. Fabric wspiera ten model \"domenami\", \"workspace’ami\" i \"shortcuts\", ale samo narzędzie nie zrobi z firmy data mesh. To przede wszystkim zmiana organizacyjna."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj pojęcie do definicji",
+     "pairs": [
+      {
+       "left": "Schema-on-write",
+       "right": "Schemat definiujesz przed zapisem danych"
+      },
+      {
+       "left": "Schema-on-read",
+       "right": "Schemat nadajesz dopiero przy odczycie"
+      },
+      {
+       "left": "Bronze",
+       "right": "Surowe dane w postaci ze źródła"
+      },
+      {
+       "left": "Gold",
+       "right": "Dane gotowe dla biznesu, np. gwiazda"
+      },
+      {
+       "left": "ELT",
+       "right": "Najpierw ładujesz, potem przekształcasz"
+      },
+      {
+       "left": "Data swamp",
+       "right": "Zaniedbane jezioro bez porządku"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f01-l6-c1",
+      "type": "single",
+      "question": "W warstwie silver ktoś proponuje ręcznie poprawiać błędne kody produktów bezpośrednio w tabelach bronze, \"żeby było szybciej\". Dlaczego to zły pomysł?",
+      "options": [
+       "Bo bronze ma przechowywać dane dokładnie jak przyszły ze źródła; poprawki należą do silver, a bronze pozwala przetworzyć wszystko od nowa",
+       "Bo bronze może czytać tylko Power BI",
+       "Bo poprawki wolno robić wyłącznie w DAX",
+       "Bo bronze nie obsługuje formatu Delta"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Warstwa bronze to niezmieniony zapis źródła. Dzięki temu możesz w każdej chwili odtworzyć silver i gold z nowymi regułami. Poprawki (czyszczenie, mapowania) należą do silver. Bronze często jest w Delta, a dostęp do niej mają raczej inżynierowie niż Power BI."
+     }
+    },
+    {
+     "type": "flashcards",
+     "title": "Słownik na spotkania",
+     "cards": [
+      {
+       "front": "Lakehouse",
+       "back": "Jezioro danych z otwartymi tabelami (Delta/Iceberg): pliki + transakcje + SQL."
+      },
+      {
+       "front": "Delta Lake",
+       "back": "Format tabel: pliki Parquet + dziennik transakcji _delta_log."
+      },
+      {
+       "front": "Parquet",
+       "back": "Kolumnowy, skompresowany format plików; podstawa Delta."
+      },
+      {
+       "front": "Medallion",
+       "back": "Wzorzec warstw bronze → silver → gold."
+      },
+      {
+       "front": "ACID",
+       "back": "Atomowość, spójność, izolacja, trwałość: gwarancje transakcji."
+      },
+      {
+       "front": "CDC",
+       "back": "Change Data Capture: przechwytywanie tylko zmian ze źródła."
+      },
+      {
+       "front": "Data mesh",
+       "back": "Dane jako produkty należące do domen biznesowych."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Ląduj to w bronzie jak leci\" – załaduj surowe dane bez zmian.\n\n\"Gold ma być gwiazdą pod Direct Lake\" – warstwa gold modelowana pod \"semantic models\".\n\n\"Mamy medalion w trzech workspace’ach\" – każda warstwa w osobnym \"workspace\".\n\n\"To jest otwarty format, nie ma vendor lock-in\" – argument za Delta/Iceberg.\n\n\"Zróbmy ELT, nie ETL\" – załaduj najpierw, przekształcaj mocą Spark/SQL."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Data warehouse: schema-on-write i SQL; data lake: tanie pliki i schema-on-read; lakehouse łączy jedno i drugie dzięki otwartym formatom tabel.",
+      "Delta Lake = pliki Parquet + dziennik transakcji; to domyślny format tabel w Fabric.",
+      "Medalion: bronze (surowe), silver (oczyszczone), gold (gotowe dla biznesu, zwykle gwiazda pod Power BI).",
+      "ELT (najpierw ładuj, potem przekształcaj) to typowy wzorzec w lakehouse i Fabric.",
+      "Fabric to platforma \"modern data stack\" w jednym SaaS, ale otwarta na Databricks i Snowflake dzięki Delta/Iceberg, shortcuts i Mirroring."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Data warehouse",
+     "definition": "Relacyjny magazyn danych analitycznych ze schematem definiowanym przed zapisem, zoptymalizowany pod zapytania SQL."
+    },
+    {
+     "term": "Data lake",
+     "definition": "Tani i skalowalny magazyn plików dowolnego typu, w którym schemat nadaje się przy odczycie."
+    },
+    {
+     "term": "Lakehouse",
+     "definition": "Architektura łącząca jezioro danych z otwartymi formatami tabel (Delta, Iceberg), dająca transakcje i SQL na plikach."
+    },
+    {
+     "term": "Delta Lake",
+     "definition": "Otwarty format tabel: pliki Parquet plus dziennik transakcji _delta_log; domyślny format tabel w Fabric."
+    },
+    {
+     "term": "Parquet",
+     "definition": "Otwarty, kolumnowy i skompresowany format plików, wydajny dla zapytań analitycznych."
+    },
+    {
+     "term": "Medallion architecture",
+     "definition": "Wzorzec organizacji danych w warstwach bronze (surowe), silver (oczyszczone) i gold (gotowe dla biznesu)."
+    },
+    {
+     "term": "ETL / ELT",
+     "definition": "Extract-Transform-Load (przekształcenie przed załadowaniem) vs Extract-Load-Transform (ładowanie surowych danych i przekształcanie w magazynie)."
+    },
+    {
+     "term": "Schema-on-write / schema-on-read",
+     "definition": "Definiowanie schematu przed zapisem danych vs nadawanie schematu dopiero podczas odczytu."
+    },
+    {
+     "term": "ACID",
+     "definition": "Cztery gwarancje transakcji: atomowość, spójność, izolacja i trwałość."
+    },
+    {
+     "term": "Data mesh",
+     "definition": "Podejście organizacyjne, w którym domeny biznesowe są właścicielami danych i udostępniają je jako produkty danych."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Implement medallion lakehouse architecture in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/onelake-medallion-lakehouse-architecture",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Oficjalny opis warstw bronze, silver i gold oraz ich implementacji w Fabric."
+    },
+    {
+     "title": "Lakehouse and Delta tables",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-and-delta-tables",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Dlaczego Delta jest domyślnym formatem tabel w Lakehouse."
+    },
+    {
+     "title": "Delta Lake documentation: Introduction",
+     "url": "https://docs.delta.io/latest/delta-intro.html",
+     "kind": "docs",
+     "source": "Delta Lake (Linux Foundation)",
+     "minutes": 15,
+     "note": "Źródłowa dokumentacja formatu Delta: transakcje, schemat, time travel."
+    },
+    {
+     "title": "Microsoft Fabric terminology",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/fabric-terminology",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Oficjalny słowniczek pojęć Fabric, przydatny jako ściągawka."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f01-l6-q1",
+     "type": "single",
+     "question": "Zespół trzyma w jeziorze tysiące plików CSV bez opisu, właściciela i wersji. Nikt nie wie, które są aktualne. Jak branża nazywa taki stan?",
+     "options": [
+      "Lakehouse",
+      "Gold layer",
+      "Data swamp",
+      "Data mesh"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "\"Data swamp\" (bagno danych) to zaniedbane jezioro bez porządku, metadanych i jakości. Lakehouse to rozwiązanie tego problemu dzięki otwartym tabelom i zarządzaniu. Data mesh to podejście organizacyjne, a gold to warstwa medalionu."
+    },
+    {
+     "id": "f01-l6-q2",
+     "type": "single",
+     "question": "Czym tabela Delta różni się od folderu zwykłych plików Parquet?",
+     "options": [
+      "Delta używa formatu CSV zamiast Parquet",
+      "Delta działa tylko w Power BI",
+      "Delta dodaje dziennik transakcji (_delta_log), który daje transakcje ACID, wersjonowanie i time travel",
+      "Nie ma żadnej różnicy"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Tabela Delta to pliki Parquet plus dziennik transakcji. Dziennik określa, które pliki tworzą aktualną wersję, co daje ACID, historię wersji i bezpieczne operacje MERGE/UPDATE. Delta to otwarty format używany przez Spark, SQL i Power BI."
+    },
+    {
+     "id": "f01-l6-q3",
+     "type": "single",
+     "question": "Która warstwa medalionu jest typowym źródłem dla semantic model w trybie Direct Lake?",
+     "options": [
+      "Bronze",
+      "Żadna, Direct Lake czyta tylko pliki CSV",
+      "Silver",
+      "Gold"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Gold zawiera dane przygotowane pod biznes, najczęściej jako gwiazda faktów i wymiarów, czyli strukturę optymalną dla \"semantic models\". Bronze to dane surowe, silver oczyszczone, ale jeszcze nie zamodelowane. Direct Lake czyta tabele Delta, a nie CSV."
+    },
+    {
+     "id": "f01-l6-q4",
+     "type": "multi",
+     "question": "Które cechy opisują podejście ELT? (zaznacz wszystkie)",
+     "options": [
+      "Pasuje do architektury medalionu z warstwą bronze",
+      "Surowe dane są odrzucane przed załadowaniem",
+      "Najpierw ładujesz surowe dane do magazynu",
+      "Transformacje wykonuje moc magazynu (np. Spark lub SQL)"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "W ELT ładujesz dane surowe (bronze), a przekształcasz je mocą platformy. Surowe dane zostają, więc można je przetworzyć ponownie. Odrzucanie danych przed załadowaniem to cecha klasycznego ETL."
+    },
+    {
+     "id": "f01-l6-q5",
+     "type": "truefalse",
+     "question": "Prawda czy fałsz: włączenie Fabric automatycznie sprawia, że organizacja realizuje data mesh.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Data mesh to przede wszystkim zmiana organizacyjna: domeny są właścicielami danych i udostępniają je jako produkty z jasną odpowiedzialnością. Fabric wspiera ten model \"domenami\", \"workspace’ami\" i \"shortcuts\", ale go nie wymusza."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Fabric – wielki obraz",
+  "description": "15 pytań obejmujących wszystkie lekcje modułu: definicję Fabric, organizację, workloady, licencje, zmiany dla Power BI i żargon.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "f01-cp-q1",
+    "type": "single",
+    "question": "Prezes pyta, czym w jednym zdaniu jest Microsoft Fabric. Która odpowiedź jest najdokładniejsza?",
+    "options": [
+     "Platformą SaaS do całego cyklu analityki danych, w której wszystkie workloady pracują na wspólnym OneLake i wspólnej capacity",
+     "Formatem plików Delta",
+     "Usługą PaaS, którą trzeba skonfigurować w grupach zasobów Azure",
+     "Nową wersją Power BI Desktop"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Fabric to SaaS obejmujący integrację, inżynierię danych, hurtownię, real-time, data science i Power BI na jednym OneLake i wspólnej \"capacity\". Nie jest aplikacją desktopową, nie wymaga konfiguracji PaaS, a Delta to tylko format, w którym przechowuje tabele."
+   },
+   {
+    "id": "f01-cp-q2",
+    "type": "truefalse",
+    "question": "Prawda czy fałsz: tenant Power BI, z którego korzystasz od lat, jest jednocześnie tenantem Fabric.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Prawda. Fabric zbudowano na fundamencie usługi Power BI: ten sam tenant, portal i \"workspace’y\". Administrator może włączyć Fabric w ustawieniach tenanta."
+   },
+   {
+    "id": "f01-cp-q3",
+    "type": "single",
+    "question": "Która para wydarzeń jest poprawnie datowana?",
+    "options": [
+     "Ogłoszenie Fabric: Ignite 2022; GA: Build 2023",
+     "Ogłoszenie Fabric: Build, maj 2023; GA: Ignite, listopad 2023",
+     "Ogłoszenie: 2015; GA: 2017",
+     "Ogłoszenie i GA tego samego dnia w 2021 r."
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Microsoft ogłosił Fabric na Build w maju 2023 r., a ogólna dostępność (GA) nastąpiła na Ignite 15 listopada 2023 r. Rok 2015 to start Power BI, a 2017 to Power BI Premium."
+   },
+   {
+    "id": "f01-cp-q4",
+    "type": "single",
+    "question": "Twój \"workspace\" jest przypisany do \"capacity\" w regionie West Europe. Gdzie domyślnie leżą dane \"Lakehouse\" z tego \"workspace\"?",
+    "options": [
+     "W regionie capacity, do której przypisany jest workspace (West Europe)",
+     "W regionie wybranym losowo przez OneLake",
+     "W regionie domowym tenanta, zawsze",
+     "Na komputerze autora"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Dane elementów są przechowywane w regionie \"capacity\" przypisanej do \"workspace\". Dzięki temu wiele \"capacities\" w różnych regionach pozwala spełnić wymagania lokalizacji danych."
+   },
+   {
+    "id": "f01-cp-q5",
+    "type": "multi",
+    "question": "Które role w \"workspace\" Fabric mają domyślnie odczyt i zapis wszystkich danych w elementach tego \"workspace\"? (zaznacz wszystkie)",
+    "options": [
+     "Contributor",
+     "Viewer",
+     "Admin",
+     "Member"
+    ],
+    "answer": [
+     0,
+     2,
+     3
+    ],
+    "explanation": "Admin, Member i Contributor mają domyślnie pełny dostęp do danych. Viewer nie czyta danych w OneLake, chyba że dostanie dostęp przez role OneLake security (lub przez endpoint SQL zgodnie z uprawnieniami)."
+   },
+   {
+    "id": "f01-cp-q6",
+    "type": "single",
+    "question": "Na spotkaniu ktoś pyta, ile OneLake’ów warto utworzyć dla trzech dywizji firmy. Co odpowiesz?",
+    "options": [
+     "Jeden, bo każdy tenant ma dokładnie jeden OneLake; dywizje organizujesz workspace’ami i domenami",
+     "Zero, OneLake trzeba kupić osobno",
+     "Tyle, ile jest capacities",
+     "Trzy, po jednym na dywizję"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Każdy tenant ma dokładnie jeden OneLake, którego nie da się usunąć ani zduplikować. Podział organizacyjny robi się \"workspace’ami\" i \"domenami\", a nie osobnymi jeziorami."
+   },
+   {
+    "id": "f01-cp-q7",
+    "type": "single",
+    "question": "Który workload wybierzesz do analizy strumienia zdarzeń z czujników w czasie zbliżonym do rzeczywistego?",
+    "options": [
+     "Data Warehouse",
+     "Industry Solutions",
+     "Real-Time Intelligence",
+     "Data Science"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Real-Time Intelligence (Eventstream, Eventhouse, KQL, Activator) służy do danych w ruchu. Warehouse to hurtownia wsadowa T-SQL, a pozostałe workloady mają inne zastosowania."
+   },
+   {
+    "id": "f01-cp-q8",
+    "type": "single",
+    "question": "Co oznacza \"Fabric data agent\"?",
+    "options": [
+     "Usługa kopiowania danych z SQL Server",
+     "Licencja dla odbiorców raportów",
+     "Agent AI odpowiadający na pytania o dane (dawniej AI skill)",
+     "Nowa nazwa Data Activator"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "\"Fabric data agent\" to dawniej \"AI skill\": agent konwersacyjny, który odpowiada na pytania, korzystając z danych i \"semantic models\". \"Activator\" to dawny \"Data Activator\", a kopiowanie danych to Data Factory."
+   },
+   {
+    "id": "f01-cp-q9",
+    "type": "single",
+    "question": "Firma ma F32. 50 odbiorców z licencją Free otrzymało rolę Viewer w \"workspace\" z raportami. Co się stanie?",
+    "options": [
+     "Wszystko zadziała",
+     "Zobaczą raporty, ale bez filtrów",
+     "Nie obejrzą raportów: poniżej F64 każdy odbiorca treści Power BI potrzebuje Pro lub PPU",
+     "Raporty automatycznie przełączą się na trial"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Oglądanie treści Power BI z licencją Free jest możliwe dopiero na \"capacity\" F64 lub większej. Na F32 odbiorcy potrzebują Pro lub PPU."
+   },
+   {
+    "id": "f01-cp-q10",
+    "type": "multi",
+    "question": "Które stwierdzenia o licencjach są prawdziwe? (zaznacz wszystkie)",
+    "options": [
+     "PPU nie zapewnia capacity dla elementów Fabric",
+     "Na F64 każdy może publikować raporty bez licencji Pro",
+     "Twórca treści Power BI potrzebuje Pro lub PPU niezależnie od rozmiaru capacity",
+     "Licencja Free pozwala tworzyć Lakehouse w workspace na F lub Trial"
+    ],
+    "answer": [
+     0,
+     2,
+     3
+    ],
+    "explanation": "PPU to licencja per użytkownik bez \"capacity\" Fabric. Tworzenie treści Power BI wymaga Pro lub PPU. Free pozwala tworzyć elementy Fabric inne niż Power BI. Granica F64 dotyczy oglądania raportów, a nie ich publikowania."
+   },
+   {
+    "id": "f01-cp-q11",
+    "type": "single",
+    "question": "Firma chce oszczędzać na środowisku dev i wyłączać je na noc i w weekendy. Który model rozliczenia F SKU na to pozwala?",
+    "options": [
+     "Power BI Pro",
+     "Pay-as-you-go z możliwością pauzy capacity",
+     "PPU",
+     "Roczna rezerwacja"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "\"Capacity\" w modelu pay-as-you-go można wstrzymywać i wtedy nie płacisz za moc (płacisz nadal za magazyn). Rezerwacja to roczne zobowiązanie z rabatem, a Pro i PPU to licencje per użytkownik."
+   },
+   {
+    "id": "f01-cp-q12",
+    "type": "single",
+    "question": "Masz cztery modele Import, z których każdy powtarza te same scalenia i kolumny w Power Query. Co najlepiej oddaje podejście Fabric?",
+    "options": [
+     "Przenieść logikę do miar DAX",
+     "Dodać piąty model z tymi samymi krokami",
+     "Zamienić modele na DirectQuery do ERP",
+     "Przenieść transformacje raz do warstwy danych (np. Dataflow Gen2 lub notebook), zapisać tabelę w OneLake i podłączyć modele, najlepiej w Direct Lake"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "To maksyma Roche’a w praktyce: transformacje jak najwyżej w górę strumienia, wykonane raz i współdzielone. DAX nie służy do przekształcania wierszy, a DirectQuery do ERP obciąża system źródłowy."
+   },
+   {
+    "id": "f01-cp-q13",
+    "type": "single",
+    "question": "Twoja organizacja nadal używa Power BI Datamarts w planach na 2027 r. Jaka jest właściwa rekomendacja?",
+    "options": [
+     "Przejść na Fabric Warehouse, bo Datamarty wycofano w październiku 2025 r.",
+     "Przejść na Dataflow Gen1",
+     "Nic nie zmieniać",
+     "Przejść na paginated reports"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Datamarty zostały wycofane w październiku 2025 r., a ich następcą jest \"Warehouse\" z pełnym T-SQL. Dataflow Gen1 i paginated reports nie pełnią tej roli."
+   },
+   {
+    "id": "f01-cp-q14",
+    "type": "single",
+    "question": "W której warstwie medalionu przechowujesz dane dokładnie w takiej postaci, w jakiej przyszły ze źródła?",
+    "options": [
+     "Bronze",
+     "Semantic",
+     "Silver",
+     "Gold"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Bronze to surowe dane bez zmian, co pozwala przetworzyć je ponownie. Silver to dane oczyszczone, gold to dane gotowe dla biznesu. \"Semantic\" nie jest warstwą medalionu, tylko warstwą modelu Power BI."
+   },
+   {
+    "id": "f01-cp-q15",
+    "type": "single",
+    "question": "Co odróżnia lakehouse od klasycznego data lake?",
+    "options": [
+     "Lakehouse używa otwartych formatów tabel (np. Delta) z dziennikiem transakcji, co daje ACID, schemat i wydajny SQL na plikach w jeziorze",
+     "Lakehouse nie obsługuje plików",
+     "Lakehouse przechowuje dane tylko w bazie relacyjnej",
+     "Nie ma różnicy, to marketingowa nazwa"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Lakehouse łączy elastyczność i niski koszt jeziora z cechami hurtowni dzięki otwartym formatom tabel (Delta, Iceberg). To nie jest baza relacyjna, nadal przechowuje pliki (np. w folderze Files w Fabric) i ma realne, techniczne różnice względem zwykłego jeziora."
+   }
+  ]
+ }
+}

@@ -1,0 +1,2995 @@
+{
+ "id": "f03",
+ "number": 3,
+ "title": "Lakehouse",
+ "subtitle": "Pliki, tabele Delta i SQL w jednym elemencie",
+ "description": "Po tym module zbudujesz \"Lakehouse\" od zera: załadujesz dane odpowiednim narzędziem, zadbasz o zdrowie tabel Delta (V-Order, OPTIMIZE, VACUUM), ułożysz warstwy bronze, silver i gold oraz świadomie wykorzystasz \"SQL analytics endpoint\". Zaprojektujesz też warstwę gold przyjazną dla Power BI.",
+ "icon": "🏠",
+ "color": "#22C55E",
+ "lessons": [
+  {
+   "id": "f03-l1",
+   "title": "Czym jest \"Lakehouse\": \"Files\", \"Tables\" i \"SQL analytics endpoint\"",
+   "subtitle": "Jeden element w \"workspace\", a w środku: jezioro plików, tabele Delta i darmowy punkt dostępu SQL.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, czym \"Lakehouse\" różni się od klasycznej hurtowni i od zwykłego folderu z plikami",
+    "Rozróżnisz sekcje \"Files\" i \"Tables\" i wiesz, co trafia do każdej z nich",
+    "Odróżnisz tabele \"managed\" od \"unmanaged\" (external) i przewidzisz skutki `DROP TABLE`",
+    "Opiszesz, co dostajesz automatycznie razem z elementem \"Lakehouse\", w tym \"SQL analytics endpoint\""
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Tworzysz w \"workspace\" nowy element \"Lakehouse\", wpisujesz nazwę `lh_sales` i klikasz \"Create\". Kilka sekund później widzisz eksplorator z dwoma folderami: \"Tables\" i \"Files\". Obok, w liście elementów, pojawia się jeszcze coś o tej samej nazwie z dopiskiem \"SQL analytics endpoint\".\n\nNa pierwszy rzut oka to tylko dwa foldery. W praktyce to serce większości rozwiązań w Fabric: miejsce, w którym lądują surowe pliki, powstają tabele Delta i z którego Power BI czyta dane w trybie \"Direct Lake\". W tej lekcji rozbierzemy ten element na części."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Dom z garażem i salonem",
+     "text": "Wyobraź sobie dom. **Garaż** (\"Files\") to miejsce, gdzie wrzucasz wszystko: kartony z CSV, worki z JSON-ami, zdjęcia, PDF-y. Nikt nie wymaga porządku, byle się zmieściło. **Salon** (\"Tables\") to część reprezentacyjna: meble stoją w określonym miejscu, każdy wie, gdzie jest kanapa, a goście (SQL, Power BI) mogą wejść bez przewodnika.\n\n\"Lakehouse\" to cały dom pod jednym dachem i na jednym fundamencie, czyli w \"OneLake\". Nie musisz przewozić mebli między dwoma budynkami."
+    },
+    {
+     "type": "heading",
+     "text": "Skąd w ogóle słowo \"lakehouse\""
+    },
+    {
+     "type": "text",
+     "text": "Przez lata firmy miały dwa światy. **Data lake** był tani i elastyczny: pliki w dowolnym formacie, ale bez transakcji, bez schematu i często z bałaganem (\"data swamp\"). **Data warehouse** był uporządkowany, transakcyjny i szybki dla SQL, ale drogi i zamknięty w formacie dostawcy.\n\n**Lakehouse** to architektura, która łączy oba podejścia: dane leżą w otwartych plikach w jeziorze, ale format **Delta Lake** dodaje do nich transakcje ACID, schemat i historię wersji. Pojęcie spopularyzował Databricks około 2020 roku. Fabric przyjął je jako jeden z głównych elementów (o Delta i Parquet mówiliśmy w module 2)."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Klasyczny data lake",
+      "points": [
+       "Pliki w dowolnym formacie",
+       "Brak transakcji: dwa zapisy naraz mogą się popsuć",
+       "Schemat \"przy odczycie\", łatwo o bałagan",
+       "Tani storage, otwarty format"
+      ]
+     },
+     "right": {
+      "title": "Lakehouse w Fabric",
+      "points": [
+       "Pliki w \"Files\" plus tabele Delta w \"Tables\"",
+       "Transakcje ACID dzięki dziennikowi Delta (`_delta_log`)",
+       "Schemat wymuszany przy zapisie do tabel",
+       "Ten sam tani storage \"OneLake\", ten sam otwarty format"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Anatomia: \"Tables\" i \"Files\""
+    },
+    {
+     "type": "text",
+     "text": "Sekcja \"Tables\" to **zarządzany obszar tabel**. Każdy podfolder z poprawnym dziennikiem Delta jest automatycznie wykrywany i rejestrowany jako tabela: widzi ją Spark, \"SQL analytics endpoint\" i Power BI. W lakehouse z włączonymi schematami (domyślnie przy tworzeniu w portalu) tabele są pogrupowane w schematy, np. `dbo`, `sales`, `hr`.\n\nSekcja \"Files\" to **zwykły system plików**. Możesz tam trzymać CSV, Parquet, JSON, obrazy czy logi w dowolnej strukturze folderów. Nic nie jest tu automatycznie rejestrowane jako tabela. Pliki czytasz Sparkiem, notebookiem albo przez \"shortcut\"."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Co jest w środku elementu Lakehouse",
+     "caption": "Uproszczony widok fizycznej struktury w OneLake. Folder Tables jest zarządzany przez Fabric, Files to Twoja przestrzeń.",
+     "root": {
+      "label": "lh_sales.Lakehouse",
+      "sub": "element w workspace",
+      "children": [
+       {
+        "label": "Tables",
+        "sub": "zarządzany obszar Delta",
+        "children": [
+         {
+          "label": "dbo",
+          "sub": "schemat domyślny",
+          "children": [
+           {
+            "label": "fact_sales",
+            "sub": "Parquet + _delta_log"
+           }
+          ]
+         },
+         {
+          "label": "sales",
+          "sub": "Twój schemat"
+         }
+        ]
+       },
+       {
+        "label": "Files",
+        "sub": "dowolne pliki",
+        "children": [
+         {
+          "label": "raw/crm/2026-12-14",
+          "sub": "CSV, JSON..."
+         },
+         {
+          "label": "images",
+          "sub": "PDF, PNG"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Cecha",
+      "Tables",
+      "Files"
+     ],
+     "rows": [
+      [
+       "Format",
+       "Delta Lake (Parquet + dziennik)",
+       "Dowolny"
+      ],
+      [
+       "Rejestracja",
+       "Automatyczna, tabela widoczna od razu",
+       "Brak, to tylko pliki"
+      ],
+      [
+       "Widoczne w SQL analytics endpoint",
+       "Tak",
+       "Nie"
+      ],
+      [
+       "Widoczne dla Direct Lake",
+       "Tak",
+       "Nie"
+      ],
+      [
+       "Typowe użycie",
+       "Dane gotowe do analizy (silver, gold)",
+       "Surowe zrzuty, landing zone, pliki nietabelaryczne"
+      ],
+      [
+       "Przykład ścieżki",
+       "Tables/dbo/dim_customer",
+       "Files/raw/erp/orders_2026-12.csv"
+      ]
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f03-l1-c1",
+      "type": "single",
+      "question": "Kolega wrzucił plik `orders.parquet` do folderu \"Files/raw\" i dziwi się, że nie widzi go w \"SQL analytics endpoint\". Co mu powiesz?",
+      "options": [
+       "Endpoint synchronizuje się raz na dobę, trzeba poczekać do jutra",
+       "\"Files\" to zwykły obszar plików: endpoint widzi tylko tabele Delta w \"Tables\", więc trzeba załadować plik do tabeli",
+       "Pliki Parquet nie są obsługiwane w Fabric, trzeba je skonwertować do CSV",
+       "Musi nadać sobie rolę \"Admin\" w \"workspace\""
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Endpoint automatycznie wykrywa tylko tabele Delta w sekcji \"Tables\". Sam plik Parquet w \"Files\" nie ma dziennika Delta ani rejestracji. Wystarczy np. opcja \"Load to Tables\" albo zapis z notebooka. Synchronizacja działa w tle w sekundach lub minutach, a nie raz na dobę, a Parquet jest wręcz formatem bazowym Delta."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Tabele \"managed\" i \"unmanaged\""
+    },
+    {
+     "type": "text",
+     "text": "W świecie Sparka tabela ma dwie warstwy: **metadane** (nazwa, kolumny, gdzie leżą dane) i **same dane** (pliki Parquet). Różnica między typami tabel polega na tym, kto jest właścicielem danych.\n\nTabela **managed** (zarządzana) trzyma i metadane, i dane w obszarze \"Tables\". Gdy robisz `DROP TABLE`, znikają oba. Tabela **unmanaged** (external) ma tylko metadane w katalogu, a dane wskazuje ścieżką `LOCATION`, np. w \"Files\". `DROP TABLE` usuwa wtedy tylko wpis w katalogu, a pliki zostają."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Spark SQL: tabela managed vs external",
+     "code": "-- Managed: dane i metadane w Tables/\nCREATE TABLE sales.dim_product (\n  product_id INT, name STRING, category STRING\n) USING DELTA;\n\n-- External (unmanaged): dane zostają we wskazanym miejscu\nCREATE TABLE sales.ext_orders\nUSING DELTA\nLOCATION 'Files/external/orders_delta';\n\nDROP TABLE sales.dim_product; -- usuwa metadane I pliki\nDROP TABLE sales.ext_orders;  -- usuwa tylko metadane",
+     "caption": "Uruchamiasz to w notebooku z domyślnym \"Lakehouse\". Pierwsza tabela jest w pełni zarządzana przez Fabric. Druga tylko \"pokazuje\" dane z folderu. Uwaga: tabele external poza folderem \"Tables\" nie są widoczne w \"SQL analytics endpoint\". Jeśli chcesz je tam zobaczyć, użyj \"shortcut\" w sekcji \"Tables\"."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Pułapka: external = niewidoczna dla SQL",
+     "text": "Dokumentacja Microsoft mówi wprost: tabele Delta utworzone jako external poza folderem \"Tables\" nie pojawią się w \"SQL analytics endpoint\" ani w \"Direct Lake\". Dlatego w Fabric domyślnym wyborem są tabele managed, a dane z zewnątrz (ADLS, S3, inny \"Lakehouse\") podpinasz przez \"shortcut\" w sekcji \"Tables\", o którym była mowa w module 2."
+    },
+    {
+     "type": "heading",
+     "text": "Co dostajesz w pakiecie"
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "Lakehouse i jego towarzysze",
+     "caption": "Jeden element, wiele sposobów dostępu. Wszystkie korzystają z tych samych plików Delta w OneLake: zero kopii.",
+     "items": [
+      {
+       "label": "Spark / notebook",
+       "sub": "czyta i pisze (read-write)"
+      },
+      {
+       "label": "SQL analytics endpoint",
+       "sub": "T-SQL tylko do odczytu"
+      },
+      {
+       "label": "Power BI Direct Lake",
+       "sub": "semantic model czyta Delta"
+      },
+      {
+       "label": "Shortcuts",
+       "sub": "dane z zewnątrz bez kopiowania"
+      },
+      {
+       "label": "OneLake API",
+       "sub": "ADLS Gen2, file explorer"
+      }
+     ],
+     "center": "Lakehouse"
+    },
+    {
+     "type": "text",
+     "text": "Najważniejsza rzecz, którą Fabric tworzy automatycznie, to **\"SQL analytics endpoint\"**. To osobny element o tej samej nazwie, który pokazuje tabele z \"Tables\" jako tabele SQL. Działa na tym samym silniku co \"Warehouse\" i jest **tylko do odczytu**: możesz robić `SELECT`, tworzyć widoki, funkcje i procedury, ale nie zmienisz danych w tabelach. Szczegółom poświęcimy lekcję 5.\n\nDla Ciebie jako dewelopera Power BI to znaczy, że od razu możesz podłączyć się z Power BI Desktop, SSMS albo VS Code connection stringiem TDS, tak jak do Azure SQL."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Po co dwa silniki do tych samych danych?",
+     "text": "Spark to silnik do **przetwarzania**: duże transformacje, Python, uczenie maszynowe, pliki nietabelaryczne. SQL to silnik do **serwowania i odpytywania**: analitycy znają T-SQL, narzędzia BI rozmawiają przez TDS. Fabric nie każe wybierać: oba silniki czytają te same pliki Delta. To jak jeden plik Excela otwarty jednocześnie w Excelu i w Power Query, tylko że tu działa to transakcyjnie i na terabajtach."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj element do opisu",
+     "pairs": [
+      {
+       "left": "Tables",
+       "right": "Tabele Delta rejestrowane automatycznie"
+      },
+      {
+       "left": "Files",
+       "right": "Dowolne pliki, bez rejestracji"
+      },
+      {
+       "left": "Managed table",
+       "right": "DROP usuwa metadane i dane"
+      },
+      {
+       "left": "External table",
+       "right": "DROP usuwa tylko metadane"
+      },
+      {
+       "left": "SQL analytics endpoint",
+       "right": "T-SQL tylko do odczytu na tabelach"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Jak to wygląda z perspektywy Power BI"
+    },
+    {
+     "type": "text",
+     "text": "Porównaj to z tym, co znasz. W Power BI Premium miałeś \"Dataflow Gen1\", który zapisywał dane do ukrytego CDM w Azure Data Lake. Nie mogłeś ich łatwo odpytać SQL-em ani przeczytać Sparkiem. \"Lakehouse\" odwraca tę logikę: dane są **jawne, otwarte i wspólne**. Ten sam plik Delta czyta notebook inżyniera danych, analityk przez SQL i Twój raport przez \"Direct Lake\" (moduł 8)."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twoja firma ma dziś 40 raportów Power BI w trybie Import, każdy z własnymi zapytaniami Power Query do tych samych źródeł ERP. Jak \"Lakehouse\" mógłby zmienić ten obraz?",
+     "answer": "Zamiast 40 kopii tych samych transformacji w 40 plikach .pbix, dane z ERP ładujesz raz do \"Lakehouse\" (np. \"Dataflow Gen2\" lub \"pipeline\"), czyścisz raz i zapisujesz jako tabele Delta. Raporty korzystają z jednego wspólnego modelu na tych tabelach, często w trybie \"Direct Lake\", więc odświeżanie Import przestaje być wąskim gardłem. Logika biznesowa żyje w jednym miejscu, a analitycy mogą też pytać dane SQL-em przez \"SQL analytics endpoint\"."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "\"Wrzuć to do Files, a potem zrób z tego tabelę\" (załaduj surowy plik, potem przekształć do Delta). \"To jest managed czy external?\" (pytanie, czy `DROP` skasuje dane). \"Podepnij się do endpointu\" (połącz przez \"SQL analytics endpoint\"). \"LH\" i \"WH\" to skróty od \"Lakehouse\" i \"Warehouse\" w nazwach, np. `lh_bronze`, `wh_gold`. \"Landing zone\" to folder w \"Files\", do którego wpadają surowe zrzuty."
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: anatomia Lakehouse",
+     "cards": [
+      {
+       "front": "Tables",
+       "back": "Zarządzany obszar tabel Delta; tabele są wykrywane i rejestrowane automatycznie"
+      },
+      {
+       "front": "Files",
+       "back": "Niezarządzany obszar plików w dowolnym formacie; nic nie jest tu automatycznie tabelą"
+      },
+      {
+       "front": "Managed table",
+       "back": "Tabela, której dane i metadane należą do Lakehouse; DROP kasuje pliki"
+      },
+      {
+       "front": "Unmanaged / external table",
+       "back": "Tabela wskazująca dane w innym miejscu; DROP kasuje tylko wpis w katalogu"
+      },
+      {
+       "front": "SQL analytics endpoint",
+       "back": "Automatycznie tworzony, tylko do odczytu punkt T-SQL nad tabelami Delta"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"Lakehouse\" łączy elastyczność jeziora danych z transakcjami i schematem dzięki formatowi Delta, a wszystko leży w \"OneLake\".",
+      "\"Tables\" to zarządzane tabele Delta (widoczne dla SQL i \"Direct Lake\"), \"Files\" to dowolne pliki bez rejestracji.",
+      "Tabela managed: `DROP` kasuje dane. Tabela external: `DROP` kasuje tylko metadane. W Fabric preferuj managed plus \"shortcuts\".",
+      "Każdy \"Lakehouse\" dostaje automatycznie \"SQL analytics endpoint\" tylko do odczytu, na tym samym silniku co \"Warehouse\".",
+      "Spark pisze i przetwarza, SQL i Power BI czytają: wszystkie na tych samych plikach, bez kopiowania."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Lakehouse",
+     "definition": "Element Fabric łączący pliki w jeziorze danych z tabelami Delta. Udostępnia dane dla Sparka, SQL i Power BI bez kopiowania."
+    },
+    {
+     "term": "Tables (sekcja)",
+     "definition": "Zarządzany obszar Lakehouse, w którym tabele Delta są automatycznie wykrywane i rejestrowane w katalogu."
+    },
+    {
+     "term": "Files (sekcja)",
+     "definition": "Niezarządzany obszar Lakehouse na pliki w dowolnym formacie, np. landing zone dla surowych danych."
+    },
+    {
+     "term": "Managed table",
+     "definition": "Tabela, której metadane i pliki zarządza Lakehouse. Usunięcie tabeli kasuje także dane."
+    },
+    {
+     "term": "External (unmanaged) table",
+     "definition": "Tabela zarejestrowana w katalogu, ale wskazująca dane w innym miejscu. Usunięcie kasuje tylko metadane."
+    },
+    {
+     "term": "SQL analytics endpoint",
+     "definition": "Automatycznie tworzony, tylko do odczytu punkt dostępu T-SQL nad tabelami Delta, działający na silniku Fabric Data Warehouse."
+    },
+    {
+     "term": "Lakehouse schemas",
+     "definition": "Grupowanie tabel w schematy (np. dbo, sales). Domyślnie włączone przy tworzeniu Lakehouse w portalu."
+    },
+    {
+     "term": "Landing zone",
+     "definition": "Folder (zwykle w Files), do którego trafiają surowe dane przed dalszym przetwarzaniem."
+    }
+   ],
+   "resources": [
+    {
+     "title": "What is a lakehouse in Microsoft Fabric?",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Oficjalny przegląd: Files, Tables, automatyczne wykrywanie tabel i scenariusze użycia."
+    },
+    {
+     "title": "Lakehouse schemas",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-schemas",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak działają schematy w Lakehouse, schemat dbo i schema shortcuts."
+    },
+    {
+     "title": "Get started with lakehouses in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/training/modules/get-started-lakehouses/",
+     "kind": "course",
+     "source": "Microsoft Learn (DP-600)",
+     "minutes": 40,
+     "note": "Moduł szkoleniowy z ćwiczeniem: tworzysz Lakehouse, ładujesz plik i tworzysz tabelę."
+    },
+    {
+     "title": "Shortcuts in a lakehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-shortcuts",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "Dlaczego shortcut w Tables jest lepszy niż tabela external."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f03-l1-q1",
+     "type": "single",
+     "question": "Analityk usunął w notebooku tabelę poleceniem `DROP TABLE sales.ext_orders`, utworzoną wcześniej z `LOCATION 'Files/external/orders_delta'`. Co się stało z plikami?",
+     "options": [
+      "Zostały usunięte razem z tabelą",
+      "Zostały, bo była to tabela external: usunięto tylko metadane",
+      "Trafiły do kosza OneLake na 7 dni",
+      "Zostały przeniesione do sekcji \"Tables\""
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Dla tabeli external (unmanaged) `DROP` usuwa tylko wpis w katalogu, a pliki we wskazanej lokalizacji zostają. Usunięcie plików dotyczy tabel managed. Pliki nie są też przenoszone do \"Tables\"."
+    },
+    {
+     "id": "f03-l1-q2",
+     "type": "truefalse",
+     "question": "Plik CSV wrzucony do sekcji \"Files\" jest automatycznie widoczny jako tabela w \"SQL analytics endpoint\".",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Automatycznie wykrywane są tylko tabele Delta w sekcji \"Tables\". Plik w \"Files\" trzeba najpierw załadować do tabeli, np. przez \"Load to Tables\", notebook lub \"Dataflow Gen2\"."
+    },
+    {
+     "id": "f03-l1-q3",
+     "type": "multi",
+     "question": "Które sposoby dostępu korzystają z tych samych plików Delta z \"Lakehouse\" bez ich kopiowania? (zaznacz wszystkie poprawne)",
+     "options": [
+      "\"SQL analytics endpoint\"",
+      "\"Semantic model\" w trybie \"Direct Lake\"",
+      "Raport w trybie Import po odświeżeniu",
+      "Notebook Spark"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Spark, endpoint SQL i \"Direct Lake\" czytają pliki Delta bezpośrednio z \"OneLake\". Tryb Import kopiuje dane do pamięci modelu (VertiPaq) przy każdym odświeżeniu, więc to jest kopia."
+    },
+    {
+     "id": "f03-l1-q4",
+     "type": "single",
+     "question": "Zespół chce udostępnić w \"Lakehouse\" tabele Delta leżące w zewnętrznym ADLS Gen2 tak, by widział je SQL i Power BI. Co jest najlepszym wyborem?",
+     "options": [
+      "\"Shortcut\" w sekcji \"Tables\"",
+      "Eksport do CSV i import do Power BI",
+      "Tabela external z `LOCATION` wskazującym na ADLS",
+      "Skopiowanie plików do \"Files\""
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "\"Shortcut\" w \"Tables\" sprawia, że zewnętrzna tabela Delta jest widoczna jak lokalna, także dla \"SQL analytics endpoint\" i \"Direct Lake\", bez kopiowania. Tabele external spoza \"Tables\" nie są widoczne w endpoincie, a kopiowanie do \"Files\" niczego nie rejestruje."
+    },
+    {
+     "id": "f03-l1-q5",
+     "type": "single",
+     "question": "Co Fabric tworzy automatycznie, gdy zakładasz nowy element \"Lakehouse\"?",
+     "options": [
+      "Klaster Spark działający 24/7",
+      "Osobny \"Warehouse\" z kopią danych",
+      "\"SQL analytics endpoint\" tylko do odczytu",
+      "\"Pipeline\" ładujący dane"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Razem z \"Lakehouse\" powstaje \"SQL analytics endpoint\". Nie powstaje żaden \"Warehouse\" ani \"pipeline\", a Spark uruchamia się na żądanie (sesje, starter pools), nie działa stale."
+    }
+   ]
+  },
+  {
+   "id": "f03-l2",
+   "title": "Ładowanie danych do \"Lakehouse\": pięć dróg i jak wybrać",
+   "subtitle": "Upload, \"Dataflow Gen2\", \"pipeline\", notebook czy \"Copy job\"? Każda droga ma swoją osobowość.",
+   "minutes": 30,
+   "objectives": [
+    "Wymienisz główne sposoby ładowania danych do \"Lakehouse\" i ich mocne strony",
+    "Dobierzesz narzędzie do scenariusza według wolumenu, złożoności transformacji i umiejętności zespołu",
+    "Odróżnisz kopiowanie danych od podłączania ich przez \"shortcut\" lub \"Mirroring\"",
+    "Opiszesz typowy przepływ: landing w \"Files\" i zapis do tabel Delta"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Poniedziałek, 9:00. Szefowa prosi: \"Do piątku chcę mieć w Fabric dane z ERP (SQL Server on-premises), pliki CSV od dystrybutorów z SharePointa i 2 TB historii z Azure Blob\". Otwierasz \"Lakehouse\", klikasz \"Get data\" i widzisz listę: \"Upload files\", \"New Dataflow Gen2\", \"New data pipeline\", \"New notebook\", \"New Copy job\", \"New shortcut\"...\n\nKażda z tych opcji zadziała. Ale tylko część zadziała **dobrze** w Twoim scenariuszu. Ta lekcja daje Ci mapę decyzji. Szczegóły narzędzi poznasz w modułach 5 (Data Factory) i 6 (Spark)."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Przeprowadzka",
+     "text": "Ładowanie danych to jak przeprowadzka. Kilka pudełek przewieziesz **własnym samochodem** (upload z przeglądarki). Meble, które trzeba po drodze rozkręcić i przemalować, wymagają **ekipy remontowej** (\"Dataflow Gen2\" lub notebook). Cały dom z harmonogramem i kontrolą wymaga **firmy przeprowadzkowej z kierownikiem** (\"pipeline\"). A jeśli codziennie dowozisz tylko nowe rzeczy, wystarczy **kurier na abonament** (\"Copy job\" z ładowaniem przyrostowym). Czasem w ogóle nie trzeba nic wieźć, bo wystarczy **klucz do cudzego magazynu** (\"shortcut\")."
+    },
+    {
+     "type": "heading",
+     "text": "Najpierw pytanie zero: kopiować czy podłączyć?"
+    },
+    {
+     "type": "text",
+     "text": "Zanim wybierzesz narzędzie do kopiowania, zapytaj, czy w ogóle musisz kopiować. Jeśli dane już są w formacie Delta lub Parquet w ADLS, S3, GCS albo w innym \"workspace\", **\"shortcut\"** pokaże je w \"Lakehouse\" bez kopiowania. Jeśli źródłem jest wspierana baza (Azure SQL, Snowflake, Cosmos DB i inne), **\"Mirroring\"** utrzyma niemal bieżącą replikę w \"OneLake\". Obie techniki omawialiśmy w module 2.\n\nKopiowanie ma sens, gdy źródło nie jest w otwartym formacie, gdy trzeba dane przekształcić albo gdy chcesz odciąć się od wydajności źródła."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Drzewo decyzji: jak dane trafią do Lakehouse",
+     "caption": "Upraszczająca ściąga. W praktyce często łączysz kilka dróg, np. pipeline uruchamiający notebook.",
+     "root": {
+      "label": "Skąd dane?",
+      "children": [
+       {
+        "label": "Delta/Parquet w chmurze",
+        "children": [
+         {
+          "label": "Shortcut",
+          "sub": "zero kopii"
+         }
+        ]
+       },
+       {
+        "label": "Wspierana baza danych",
+        "children": [
+         {
+          "label": "Mirroring",
+          "sub": "replika near real-time"
+         }
+        ]
+       },
+       {
+        "label": "Trzeba skopiować",
+        "children": [
+         {
+          "label": "Proste 1:1, przyrostowo",
+          "sub": "Copy job"
+         },
+         {
+          "label": "Low-code transformacje",
+          "sub": "Dataflow Gen2"
+         },
+         {
+          "label": "Duże, złożone, kod",
+          "sub": "Notebook (Spark)"
+         },
+         {
+          "label": "Orkiestracja kroków",
+          "sub": "Pipeline"
+         }
+        ]
+       },
+       {
+        "label": "Kilka plików ręcznie",
+        "children": [
+         {
+          "label": "Upload + Load to Tables",
+          "sub": "z przeglądarki"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Pięć dróg kopiowania"
+    },
+    {
+     "type": "steps",
+     "title": "Przegląd narzędzi",
+     "steps": [
+      {
+       "title": "1. Upload i \"Load to Tables\"",
+       "text": "Przeciągasz pliki do \"Files\" w przeglądarce lub przez OneLake file explorer. Potem prawy klik na pliku CSV albo Parquet i \"Load to Tables\" tworzy tabelę Delta. Idealne do prototypów i jednorazowych zasileń, ale nie do produkcji."
+      },
+      {
+       "title": "2. \"Dataflow Gen2\"",
+       "text": "Power Query Online, które znasz z Power BI, ale z **miejscem docelowym** (\"data destination\"): tabela w \"Lakehouse\", \"Warehouse\" i inne. Ponad sto konektorów, gateway do źródeł on-premises, transformacje bez kodu. Najbliższe Twoim obecnym umiejętnościom."
+      },
+      {
+       "title": "3. \"Pipeline\"",
+       "text": "Orkiestrator z Azure Data Factory. Aktywność \"Copy\" przenosi duże wolumeny szybko i bez transformacji, a reszta aktywności (pętle, warunki, uruchamianie notebooków i dataflowów, harmonogramy) spina cały proces."
+      },
+      {
+       "title": "4. Notebook (Spark)",
+       "text": "Kod w PySpark lub Spark SQL. Najlepszy przy dużych wolumenach, złożonej logice, plikach JSON czy XML, API i wszystkim, czego Power Query nie lubi. Wymaga umiejętności programowania."
+      },
+      {
+       "title": "5. \"Copy job\"",
+       "text": "Uproszczone kopiowanie bez budowania \"pipeline\": wybierasz źródło, cel i tryb (pełny lub przyrostowy, w tym CDC dla wspieranych źródeł). Świetne do prostego przenoszenia wielu tabel 1:1."
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Narzędzie",
+      "Kto zwykle używa",
+      "Transformacje",
+      "Skala",
+      "Kiedy wybrać"
+     ],
+     "rows": [
+      [
+       "Upload",
+       "Każdy",
+       "Brak",
+       "Mała",
+       "Prototyp, jednorazowy plik"
+      ],
+      [
+       "Dataflow Gen2",
+       "Analityk, dev Power BI",
+       "Low-code, Power Query",
+       "Mała do średniej",
+       "Znasz M, źródła SaaS lub on-prem, średnie wolumeny"
+      ],
+      [
+       "Pipeline (Copy)",
+       "Inżynier danych",
+       "Minimalne",
+       "Duża",
+       "Masowe kopiowanie, orkiestracja, harmonogramy"
+      ],
+      [
+       "Notebook",
+       "Inżynier danych",
+       "Pełne, kod",
+       "Bardzo duża",
+       "Złożona logika, JSON, API, MERGE, SCD"
+      ],
+      [
+       "Copy job",
+       "Każdy",
+       "Brak lub proste mapowanie",
+       "Średnia do dużej",
+       "Proste kopie 1:1, przyrostowo, wiele tabel"
+      ]
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f03-l2-c1",
+      "type": "single",
+      "question": "Musisz codziennie przenosić 60 tabel z Azure SQL Database do \"Lakehouse\" bez transformacji, tylko nowe i zmienione wiersze. Którą opcję wybierzesz najpierw (zakładając, że \"Mirroring\" odpada z powodów organizacyjnych)?",
+      "options": [
+       "60 osobnych \"Dataflow Gen2\"",
+       "\"Copy job\" w trybie przyrostowym",
+       "Notebook z ręcznie pisanym kodem dla każdej tabeli",
+       "Upload plików z przeglądarki"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "\"Copy job\" jest zaprojektowany właśnie do prostego kopiowania wielu tabel 1:1, w tym przyrostowo. 60 dataflowów to dużo utrzymania i pracy dla \"capacity\", notebook to niepotrzebny kod, a upload jest ręczny."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Typowy przepływ: landing, potem Delta"
+    },
+    {
+     "type": "text",
+     "text": "W produkcji dane rzadko lecą prosto do tabeli docelowej. Częsty wzorzec to dwa kroki. Najpierw surowy zrzut ląduje w \"Files\" (np. `Files/landing/erp/2026-12-14/`) w formacie źródłowym, dokładnie tak, jak przyszedł. Potem osobny proces (notebook lub \"Dataflow Gen2\") czyta te pliki, waliduje je i zapisuje do tabel Delta w \"Tables\".\n\nDzięki temu masz **ślad audytowy** (co dokładnie przyszło i kiedy) i możesz **przetworzyć dane ponownie**, gdy zmieni się logika. To zalążek architektury medalionowej z lekcji 4."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Wzorzec landing → Delta",
+     "caption": "Surowe pliki zostają jako kopia źródła. Tabele Delta są tym, co widzą SQL i Power BI.",
+     "items": [
+      {
+       "label": "Źródło",
+       "sub": "ERP, API, SharePoint, Blob"
+      },
+      {
+       "label": "Kopiowanie",
+       "sub": "pipeline / Copy job"
+      },
+      {
+       "label": "Files/landing",
+       "sub": "surowy format, data w ścieżce"
+      },
+      {
+       "label": "Transformacja",
+       "sub": "notebook / Dataflow Gen2"
+      },
+      {
+       "label": "Tables",
+       "sub": "Delta, gotowe do analizy"
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "PySpark: z landing do tabeli Delta",
+     "code": "# Czytamy dzisiejszy zrzut CSV z landing zone\ndf = (spark.read\n      .option(\"header\", True)\n      .option(\"inferSchema\", True)\n      .csv(\"Files/landing/erp/orders/2026-12-14/\"))\n\n# Prosta walidacja i dopisanie do tabeli Delta\n(df.dropDuplicates([\"order_id\"])\n   .write.mode(\"append\")\n   .saveAsTable(\"bronze.erp_orders\"))",
+     "caption": "Notebook czyta wszystkie pliki CSV z folderu danego dnia, usuwa duplikaty po `order_id` i dopisuje wiersze do tabeli `bronze.erp_orders` w schemacie `bronze`. `saveAsTable` tworzy tabelę managed w \"Tables\", więc od razu widzi ją \"SQL analytics endpoint\". Więcej o Sparku w module 6."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Dataflow Gen2: wskazówka dla Power Query experta",
+     "text": "Jeśli ładujesz przez \"Dataflow Gen2\" do \"Lakehouse\", zwróć uwagę na ustawienie miejsca docelowego: **Replace** vs **Append** i mapowanie kolumn. Nazwy kolumn ze spacjami i znakami specjalnymi bywają kłopotliwe dla Delta i SQL, więc lepiej nazywać je w stylu `customer_name`. Szczegóły, w tym \"staging\" i \"Fast Copy\", poznasz w module 5."
+    },
+    {
+     "type": "barchart",
+     "title": "Ile pracy kosztuje utrzymanie? (ilustracyjnie)",
+     "caption": "Subiektywna skala 1-10 nakładu utrzymania przy 50 tabelach kopiowanych codziennie. Nie są to pomiary, tylko intuicja z projektów.",
+     "bars": [
+      {
+       "label": "Upload ręczny",
+       "value": 10
+      },
+      {
+       "label": "50 x Dataflow Gen2",
+       "value": 7
+      },
+      {
+       "label": "Notebook generyczny",
+       "value": 4
+      },
+      {
+       "label": "Pipeline metadata-driven",
+       "value": 3
+      },
+      {
+       "label": "Copy job",
+       "value": 2
+      }
+     ],
+     "unit": "pkt"
+    },
+    {
+     "type": "order",
+     "title": "Ułóż kroki pierwszego zasilenia z CSV",
+     "prompt": "Masz plik `sales_2026.csv` na dysku i chcesz mieć tabelę Delta w \"Lakehouse\". Ułóż kroki w kolejności.",
+     "items": [
+      "Otwórz \"Lakehouse\" w \"workspace\"",
+      "Wgraj plik do folderu w \"Files\" (Upload files)",
+      "Kliknij prawym na pliku i wybierz \"Load to Tables\"",
+      "Podaj nazwę nowej tabeli i zatwierdź",
+      "Sprawdź tabelę w \"SQL analytics endpoint\" zapytaniem SELECT"
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Każda droga kosztuje CU",
+     "text": "Każde z tych narzędzi zużywa \"Capacity Units (CU)\" Twojej \"capacity\", tylko w różnym stopniu. Dataflow z ciężkimi transformacjami potrafi być kosztowny, a kopiowanie przez \"Copy\" lub \"Copy job\" jest zwykle tanie w przeliczeniu na gigabajt. Jeśli wybór jest wątpliwy, porównaj zużycie w aplikacji \"Fabric Capacity Metrics\" (moduł 11)."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Wróć do zadania szefowej: ERP on-premises (SQL Server), CSV z SharePointa, 2 TB historii w Azure Blob (pliki Parquet). Którą drogę wybierzesz dla każdego źródła i dlaczego?",
+     "answer": "ERP on-premises: \"pipeline\" z aktywnością \"Copy\" albo \"Copy job\" przez on-premises data gateway, najlepiej przyrostowo po kolumnie daty modyfikacji. Alternatywnie \"Mirroring\" dla SQL Server, jeśli jest dostępny w Twojej konfiguracji. CSV z SharePointa: \"Dataflow Gen2\", bo konektor SharePoint i lekkie czyszczenie w Power Query to Twoja mocna strona. 2 TB Parquet w Blob: najpierw rozważ \"shortcut\" (zero kopii). Jeśli musisz przekształcić, notebook Spark przeczyta te pliki i zapisze je jako Delta wydajniej niż dataflow."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "\"Zrób shortcut zamiast kopiować\" (najczęstsza rada na code review). \"Wrzuć to Copy jobem\" (proste kopiowanie 1:1). \"Mamy metadata-driven pipeline\" (jeden \"pipeline\" czyta listę tabel z tabeli konfiguracyjnej i kopiuje je w pętli). \"Landing\", \"raw\", \"staging\" to nazwy folderów na surowe dane. \"DFG2\" to skrót od \"Dataflow Gen2\"."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj scenariusz do narzędzia",
+     "pairs": [
+      {
+       "left": "Jeden plik do prototypu",
+       "right": "Upload + Load to Tables"
+      },
+      {
+       "left": "Czyszczenie w Power Query, źródło SaaS",
+       "right": "Dataflow Gen2"
+      },
+      {
+       "left": "Złożony JSON z API, duży wolumen",
+       "right": "Notebook"
+      },
+      {
+       "left": "Orkiestracja: kopiuj, potem uruchom notebook",
+       "right": "Pipeline"
+      },
+      {
+       "left": "Delta już leży w ADLS Gen2",
+       "right": "Shortcut"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Najpierw zapytaj, czy kopiować: \"shortcut\" i \"Mirroring\" często załatwiają sprawę bez kopii.",
+      "Upload i \"Load to Tables\" służą do prototypów, \"Dataflow Gen2\" do low-code z Power Query, notebook do złożonej logiki w kodzie.",
+      "\"Pipeline\" orkiestruje wiele kroków i świetnie kopiuje duże wolumeny, \"Copy job\" upraszcza proste kopie 1:1 i przyrostowe.",
+      "Częsty wzorzec: surowe pliki lądują w \"Files\", a przetworzone dane trafiają do tabel Delta w \"Tables\".",
+      "Wybieraj według wolumenu, złożoności, umiejętności zespołu i kosztu w CU."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Load to Tables",
+     "definition": "Akcja w eksploratorze Lakehouse, która zamienia plik CSV lub Parquet z sekcji Files w tabelę Delta."
+    },
+    {
+     "term": "Dataflow Gen2",
+     "definition": "Power Query Online w Fabric z możliwością zapisu wyniku do miejsca docelowego, np. tabeli w Lakehouse lub Warehouse."
+    },
+    {
+     "term": "Data pipeline",
+     "definition": "Orkiestrator procesów danych w Fabric (dziedzictwo Azure Data Factory) z aktywnościami takimi jak Copy, Notebook czy ForEach."
+    },
+    {
+     "term": "Copy activity",
+     "definition": "Aktywność pipeline do szybkiego kopiowania danych między źródłem a celem, bez złożonych transformacji."
+    },
+    {
+     "term": "Copy job",
+     "definition": "Uproszczony element Data Factory do kopiowania danych 1:1, pełnego lub przyrostowego, bez budowania pipeline."
+    },
+    {
+     "term": "Notebook",
+     "definition": "Interaktywny dokument z komórkami kodu (PySpark, Spark SQL i inne) uruchamianymi na Sparku w Fabric."
+    },
+    {
+     "term": "Data destination",
+     "definition": "Miejsce docelowe, do którego Dataflow Gen2 zapisuje wynik zapytania, np. tabela Lakehouse."
+    },
+    {
+     "term": "Metadata-driven pipeline",
+     "definition": "Wzorzec, w którym jeden pipeline kopiuje wiele tabel na podstawie listy z tabeli konfiguracyjnej."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Options to get data into the Fabric Lakehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/load-data-lakehouse",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "Przegląd wszystkich dróg ładowania danych do Lakehouse w jednym miejscu."
+    },
+    {
+     "title": "Fabric decision guide: copy activity, dataflow, Eventstream, or Spark",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-pipeline-dataflow-spark",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 12,
+     "note": "Oficjalny przewodnik decyzyjny z tabelą porównawczą i scenariuszami."
+    },
+    {
+     "title": "What is Copy job in Data Factory",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/what-is-copy-job",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Tryby kopiowania (pełny, przyrostowy) i obsługiwane źródła."
+    },
+    {
+     "title": "Use Apache Spark in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/training/modules/use-apache-spark-work-files-lakehouse/",
+     "kind": "course",
+     "source": "Microsoft Learn (DP-600/DP-700)",
+     "minutes": 45,
+     "note": "Ćwiczenie: czytanie plików z Lakehouse w notebooku i zapis do tabel."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f03-l2-q1",
+     "type": "single",
+     "question": "Masz 3 TB plików Parquet w Amazon S3, które partner aktualizuje codziennie. Chcesz je analizować w Fabric jak najtaniej. Co robisz najpierw?",
+     "options": [
+      "Ładujesz je \"Dataflow Gen2\"",
+      "Pobierasz je na dysk i wgrywasz przez Upload",
+      "Kopiujesz je \"pipeline\" każdej nocy",
+      "Tworzysz \"shortcut\" do S3"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "\"Shortcut\" do S3 pokazuje dane w \"OneLake\" bez kopiowania, więc zawsze widzisz aktualny stan i nie płacisz za kopiowanie. Kopiowanie byłoby uzasadnione dopiero przy potrzebie transformacji lub problemach z wydajnością źródła."
+    },
+    {
+     "id": "f03-l2-q2",
+     "type": "single",
+     "question": "Deweloper Power BI bez doświadczenia z Pythonem musi zasilić \"Lakehouse\" danymi z Salesforce z kilkoma krokami czyszczenia. Co jest najbardziej naturalne?",
+     "options": [
+      "Tabela external",
+      "Notebook PySpark",
+      "\"Dataflow Gen2\" z miejscem docelowym \"Lakehouse\"",
+      "Upload plików"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "\"Dataflow Gen2\" to Power Query Online z konektorami do usług SaaS i z zapisem do \"Lakehouse\". Notebook wymaga kodu, upload jest ręczny, a tabela external tylko wskazuje istniejące pliki."
+    },
+    {
+     "id": "f03-l2-q3",
+     "type": "multi",
+     "question": "Które stwierdzenia o wzorcu \"landing w Files, potem tabele Delta\" są prawdziwe?",
+     "options": [
+      "Sprawia, że \"SQL analytics endpoint\" widzi surowe pliki CSV",
+      "Oddziela kopiowanie od transformacji",
+      "Daje ślad audytowy surowych danych",
+      "Pozwala ponownie przetworzyć dane po zmianie logiki"
+     ],
+     "answer": [
+      1,
+      2,
+      3
+     ],
+     "explanation": "Surowe pliki zostają jako kopia źródła (audyt i ponowne przetwarzanie), a kopiowanie i transformacja to osobne kroki. Endpoint nadal nie widzi plików w \"Files\", tylko tabele Delta."
+    },
+    {
+     "id": "f03-l2-q4",
+     "type": "truefalse",
+     "question": "\"Pipeline\" w Fabric służy wyłącznie do kopiowania danych i nie potrafi uruchamiać notebooków ani dataflowów.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. \"Pipeline\" to orkiestrator: oprócz aktywności \"Copy\" uruchamia notebooki, \"Dataflow Gen2\", procedury składowane, pętle i warunki. Szczegóły w module 5."
+    },
+    {
+     "id": "f03-l2-q5",
+     "type": "single",
+     "question": "Twój zespół kopiuje 80 tabel 1:1 z bazy, wyłącznie przyrostowo, a nikt nie chce utrzymywać złożonych \"pipeline\". Co polecasz?",
+     "options": [
+      "80 \"Dataflow Gen2\" w trybie Replace",
+      "\"Copy job\"",
+      "80 notebooków",
+      "Upload"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "\"Copy job\" upraszcza właśnie takie scenariusze: wiele tabel, kopiowanie 1:1, tryb przyrostowy, bez budowania własnej orkiestracji. Pozostałe opcje są ręczne albo drogie w utrzymaniu."
+    }
+   ]
+  },
+  {
+   "id": "f03-l3",
+   "title": "Tabele Delta w praktyce: schemat, partycje, V-Order, OPTIMIZE i VACUUM",
+   "subtitle": "Tabela Delta jest jak ogród: bez regularnej pielęgnacji zarasta tysiącami małych plików.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz problem małych plików i to, jak rozwiązuje go `OPTIMIZE`",
+    "Opiszesz, czym jest V-Order, kiedy go włączać i jak ma się do profili zasobów (\"resource profiles\")",
+    "Użyjesz `VACUUM` świadomie, rozumiejąc wpływ na \"time travel\"",
+    "Zdecydujesz, czy partycjonować tabelę i po jakiej kolumnie"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Twój raport w \"Direct Lake\" przez pierwsze tygodnie śmigał. Po trzech miesiącach codziennych dopisów przez \"pipeline\" co 15 minut zaczyna mulić, a \"SQL analytics endpoint\" odpowiada coraz wolniej. Danych przybyło tylko 20%. Co się stało?\n\nZaglądasz do folderu tabeli i widzisz **38 000 plików Parquet**, większość po kilkaset kilobajtów. Witaj w problemie małych plików, chorobie numer jeden zaniedbanych tabel Delta."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Biblioteka i kartki luzem",
+     "text": "Wyobraź sobie bibliotekę, do której codziennie ktoś wrzuca setki pojedynczych kartek zamiast książek. Żeby przeczytać rozdział, bibliotekarz musi otworzyć tysiące teczek. **OPTIMIZE** zszywa kartki w grube tomy. **V-Order** dodatkowo układa treść w tomach tak, by czytało się ją najszybciej. **VACUUM** wynosi na makulaturę stare wersje, których nikt już nie potrzebuje. A **partycjonowanie** to podział biblioteki na działy, sensowny tylko wtedy, gdy książek jest naprawdę dużo."
+    },
+    {
+     "type": "heading",
+     "text": "Krótka powtórka: jak zapisuje Delta"
+    },
+    {
+     "type": "text",
+     "text": "Każdy zapis do tabeli Delta (append, update, merge) tworzy **nowe pliki Parquet** i nowy wpis w dzienniku `_delta_log`. Stare pliki nie są modyfikowane, tylko oznaczane w dzienniku jako usunięte. Dzięki temu masz transakcje i \"time travel\" (moduł 2), ale płacisz za to rosnącą liczbą plików.\n\nCzęste, małe zapisy (streaming, mikropartie co kilka minut) produkują dużo małych plików. Każdy silnik, który czyta tabelę (Spark, SQL, \"Direct Lake\"), musi otworzyć i przeczytać metadane każdego z nich. Dlatego liczba plików wprost przekłada się na czas zapytań."
+    },
+    {
+     "type": "linechart",
+     "title": "Czas zapytania a liczba plików (ilustracyjnie)",
+     "caption": "Ta sama ilość danych, różna liczba plików. Po OPTIMIZE czas wraca do normy. Wartości poglądowe, nie benchmark.",
+     "xLabel": "Dni codziennych mikro-zapisów",
+     "yLabel": "Czas zapytania (s)",
+     "series": [
+      {
+       "name": "Bez maintenance",
+       "points": [
+        [
+         0,
+         2
+        ],
+        [
+         15,
+         3
+        ],
+        [
+         30,
+         5
+        ],
+        [
+         45,
+         7
+        ],
+        [
+         60,
+         10
+        ],
+        [
+         75,
+         13
+        ],
+        [
+         90,
+         17
+        ]
+       ]
+      },
+      {
+       "name": "OPTIMIZE co tydzień",
+       "points": [
+        [
+         0,
+         2
+        ],
+        [
+         15,
+         2.3
+        ],
+        [
+         30,
+         2.4
+        ],
+        [
+         45,
+         2.5
+        ],
+        [
+         60,
+         2.6
+        ],
+        [
+         75,
+         2.7
+        ],
+        [
+         90,
+         2.8
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "OPTIMIZE: zszywanie małych plików"
+    },
+    {
+     "type": "text",
+     "text": "`OPTIMIZE` to polecenie Delta, które **kompaktuje** wiele małych plików w mniejszą liczbę dużych (bin-compaction). Dane logicznie się nie zmieniają, tylko ich fizyczny układ. Opcjonalnie możesz dodać `ZORDER BY` (kolokacja podobnych wartości wybranej kolumny, co pomaga pomijać pliki przy filtrach) oraz `VORDER`.\n\nFabric oferuje też mechanizmy automatyczne. **Optimized write** zmniejsza liczbę plików już w trakcie zapisu, a **auto compaction** po zapisie sprawdza, czy warto skompaktować małe pliki. Ich domyślne ustawienia zależą od profilu zasobów i wersji runtime, więc warto je sprawdzić w dokumentacji swojego \"workspace\"."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Spark SQL: pielęgnacja tabeli",
+     "code": "-- Kompaktowanie małych plików + V-Order\nOPTIMIZE gold.fact_sales VORDER;\n\n-- Kompaktowanie z kolokacją po kolumnie często filtrowanej\nOPTIMIZE silver.events ZORDER BY (customer_id);\n\n-- Usunięcie plików nieużywanych od ponad 7 dni (168 h)\nVACUUM gold.fact_sales RETAIN 168 HOURS;\n\n-- Podgląd historii operacji na tabeli\nDESCRIBE HISTORY gold.fact_sales;",
+     "caption": "Trzy polecenia, które warto znać na pamięć. `OPTIMIZE ... VORDER` kompaktuje i stosuje V-Order. `ZORDER BY` porządkuje dane po kolumnie używanej w filtrach. `VACUUM` fizycznie kasuje pliki, które nie należą już do aktualnej wersji i są starsze niż próg retencji. `DESCRIBE HISTORY` pokazuje, kto i kiedy co zrobił z tabelą."
+    },
+    {
+     "type": "heading",
+     "text": "V-Order: optymalizacja pod odczyt"
+    },
+    {
+     "type": "text",
+     "text": "**V-Order** to optymalizacja Microsoftu stosowana **w momencie zapisu** plików Parquet: specjalne sortowanie, kodowanie słownikowe i kompresja, inspirowane silnikiem VertiPaq z Power BI. Plik dalej jest w 100% zgodnym Parquetem, więc czyta go każde narzędzie. Silniki Microsoftu (\"Direct Lake\", SQL, Power BI) czytają go jednak szybciej.\n\nMicrosoft podaje, że V-Order wydłuża zapis średnio o około 15%, ale może dać do 50% lepszą kompresję. To klasyczny kompromis: płacisz przy zapisie, zyskujesz przy każdym odczycie."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Ważne: w nowych workspace'ach V-Order jest domyślnie wyłączony dla Sparka",
+     "text": "Obecnie nowe \"workspace\" w Fabric mają domyślny profil zasobów Spark **`writeHeavy`**, zoptymalizowany pod ładowanie danych. W tym profilu `spark.sql.parquet.vorder.default` ma wartość `false`. Jeśli tabela ma być czytana przez \"Direct Lake\" lub SQL, włącz V-Order świadomie: ustawieniem sesji, właściwością tabeli, przez `OPTIMIZE ... VORDER` albo przez profil `readHeavyForPBI` lub `readHeavyForSpark`. Starsze artykuły w sieci mówią, że V-Order jest zawsze włączony. Dla Sparka to już nieaktualne."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Profil zasobów",
+      "Do czego",
+      "V-Order"
+     ],
+     "rows": [
+      [
+       "writeHeavy (domyślny)",
+       "Ingest, ETL, streaming, warstwy bronze/silver",
+       "Wyłączony"
+      ],
+      [
+       "readHeavyForPBI",
+       "Tabele czytane przez Power BI i Direct Lake",
+       "Włączony"
+      ],
+      [
+       "readHeavyForSpark",
+       "Tabele często czytane przez Spark",
+       "Włączony"
+      ],
+      [
+       "custom",
+       "Własny zestaw ustawień",
+       "Według ustawień"
+      ]
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f03-l3-c1",
+      "type": "single",
+      "question": "Tabela `gold.fact_sales` jest zasilana raz dziennie i czytana setki razy dziennie przez raport \"Direct Lake\". \"Workspace\" działa na domyślnym profilu. Co warto zrobić?",
+      "options": [
+       "Wyłączyć Delta i zapisywać CSV",
+       "Uruchamiać VACUUM co godzinę",
+       "Nic, V-Order jest zawsze włączony",
+       "Włączyć V-Order dla tej tabeli lub uruchamiać `OPTIMIZE ... VORDER` po załadowaniu"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Domyślny profil `writeHeavy` nie stosuje V-Order. Dla tabeli czytanej głównie przez Power BI opłaca się go włączyć, bo koszt zapisu jest jednorazowy, a zysk przy odczycie powtarza się setki razy. VACUUM nie przyspiesza odczytu w ten sposób, a CSV nie jest formatem tabel w \"Tables\"."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "VACUUM: sprzątanie starych wersji"
+    },
+    {
+     "type": "text",
+     "text": "Pliki oznaczone w dzienniku jako usunięte nadal leżą w \"OneLake\" i zajmują miejsce, za które płacisz. `VACUUM` fizycznie je kasuje, o ile są starsze niż **próg retencji**. Domyślny próg to 7 dni (168 godzin) i Fabric pilnuje, żeby nie zejść niżej bez świadomego obejścia zabezpieczenia.\n\nHaczyk: \"time travel\" działa tylko tak daleko wstecz, jak sięgają zachowane pliki. Po `VACUUM RETAIN 168 HOURS` nie odczytasz wersji tabeli sprzed tygodnia. Ustal próg retencji z zespołem: ile historii potrzebujecie do odtwarzania błędów, a ile jesteście gotowi płacić za storage."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Deletion vectors",
+     "text": "Nowsze tabele Delta mogą używać **deletion vectors**: przy `DELETE` lub `UPDATE` zamiast przepisywać cały plik Parquet, Delta zapisuje mały plik z informacją, które wiersze są usunięte. Zapis jest szybszy, ale odczyt musi te informacje uwzględniać. Okno \"Maintenance\" w \"Lakehouse\" ma opcję, która scala te zmiany z plikami Parquet i usuwa pliki deletion vectors."
+    },
+    {
+     "type": "heading",
+     "text": "Partycjonowanie: rzadziej, niż myślisz"
+    },
+    {
+     "type": "text",
+     "text": "Partycjonowanie dzieli tabelę na podfoldery według wartości kolumny, np. `year=2026/month=12/`. Zapytanie z filtrem na tę kolumnę czyta tylko pasujące foldery (partition pruning). Brzmi świetnie, ale łatwo przesadzić.\n\nZasada praktyczna: partycjonuj tylko **duże** tabele (setki GB i więcej) i tylko po kolumnie o **niskiej kardynalności**, często używanej w filtrach, np. rok lub miesiąc. Każda partycja powinna mieć sensowny rozmiar, rzędu co najmniej gigabajta. Partycjonowanie małej tabeli po dacie dziennej albo po `customer_id` daje tysiące folderów z drobnymi plikami, czyli dokładnie ten problem, który chcieliśmy rozwiązać."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Dobre partycjonowanie",
+      "points": [
+       "Tabela faktów 2 TB, partycje po `year`",
+       "Zapytania prawie zawsze filtrują po roku",
+       "Kilkanaście partycji, każda po dziesiątki GB",
+       "Łatwe usuwanie starych lat"
+      ]
+     },
+     "right": {
+      "title": "Złe partycjonowanie",
+      "points": [
+       "Tabela 5 GB partycjonowana po `order_date`",
+       "Tysiące partycji po kilka MB",
+       "Kolumna o wysokiej kardynalności, np. `customer_id`",
+       "Wolniej niż bez partycji"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Pielęgnacja w praktyce"
+    },
+    {
+     "type": "steps",
+     "title": "Jak uruchamiać maintenance w Fabric",
+     "steps": [
+      {
+       "title": "Ad hoc w portalu",
+       "text": "W eksploratorze \"Lakehouse\" kliknij prawym na tabelę i wybierz \"Maintenance\". Zaznaczasz OPTIMIZE (opcjonalnie z V-Order), VACUUM z progiem retencji i usuwanie deletion vectors, potem \"Run now\"."
+      },
+      {
+       "title": "Notebook",
+       "text": "Polecenia `OPTIMIZE` i `VACUUM` w Spark SQL, zwykle w pętli po wszystkich tabelach schematu. Pełna kontrola i łatwa automatyzacja."
+      },
+      {
+       "title": "Pipeline",
+       "text": "Aktywność \"Lakehouse Maintenance\" (obecnie w preview) uruchamia OPTIMIZE i VACUUM jako krok po załadowaniu danych. Możesz po niej dołączyć odświeżenie metadanych \"SQL analytics endpoint\"."
+      },
+      {
+       "title": "REST API",
+       "text": "Fabric REST API pozwala uruchomić zadanie maintenance z zewnętrznego narzędzia lub harmonogramu."
+      },
+      {
+       "title": "Monitorowanie",
+       "text": "Wyniki zobaczysz w \"Monitor hub\" (aktywności z nazwą TableMaintenance) i w historii tabeli (`DESCRIBE HISTORY`)."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Schemat: wymuszanie i ewolucja",
+     "text": "Delta pilnuje schematu: zapis z nową kolumną lub innym typem domyślnie się nie powiedzie (schema enforcement). Jeśli zmiana jest zamierzona, w Sparku dodajesz opcję `mergeSchema` (schema evolution). To dobra wiadomość dla BI: nikt nie wrzuci Ci po cichu tekstu do kolumny z kwotą."
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: pielęgnacja Delta",
+     "cards": [
+      {
+       "front": "OPTIMIZE",
+       "back": "Kompaktuje małe pliki Parquet w większe; opcjonalnie ZORDER BY i VORDER"
+      },
+      {
+       "front": "V-Order",
+       "back": "Optymalizacja zapisu Parquet (sortowanie, kodowanie, kompresja) przyspieszająca odczyt przez silniki Microsoft"
+      },
+      {
+       "front": "VACUUM",
+       "back": "Fizycznie usuwa nieużywane pliki starsze niż próg retencji (domyślnie 7 dni)"
+      },
+      {
+       "front": "Z-Order",
+       "back": "Kolokacja podobnych wartości kolumny w tych samych plikach, aby pomijać pliki przy filtrach"
+      },
+      {
+       "front": "writeHeavy",
+       "back": "Domyślny profil zasobów Spark w nowych workspace'ach; V-Order wyłączony"
+      },
+      {
+       "front": "Partition pruning",
+       "back": "Pomijanie całych partycji przy zapytaniu z filtrem na kolumnę partycjonowania"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "\"Tabela ma small file problem, puść OPTIMIZE\". \"Zvacuumowałeś to? Bo time travel nie działa\". \"Gold musi być V-Orderowany, inaczej Direct Lake cierpi\". \"Nie partycjonuj po dacie dziennej, to nie Hive z 2015\". \"Mamy nocny job maintenance po wszystkich tabelach\"."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Każdy zapis do Delta tworzy nowe pliki. Częste małe zapisy prowadzą do problemu małych plików i wolnych zapytań.",
+      "`OPTIMIZE` kompaktuje pliki, `ZORDER BY` porządkuje dane pod filtry, `VORDER` stosuje V-Order.",
+      "V-Order przyspiesza odczyt przez \"Direct Lake\" i SQL kosztem około 15% wolniejszego zapisu. W domyślnym profilu `writeHeavy` jest wyłączony dla Sparka.",
+      "`VACUUM` usuwa stare pliki i oszczędza storage, ale skraca okno \"time travel\". Domyślna retencja to 7 dni.",
+      "Partycjonuj tylko duże tabele i po kolumnach o niskiej kardynalności. Przy małych tabelach partycje szkodzą.",
+      "Maintenance uruchomisz w portalu, w notebooku, w \"pipeline\" (Lakehouse Maintenance, preview) lub przez REST API."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "OPTIMIZE",
+     "definition": "Polecenie Delta Lake, które kompaktuje wiele małych plików Parquet w mniejszą liczbę większych, bez zmiany danych."
+    },
+    {
+     "term": "V-Order",
+     "definition": "Optymalizacja Microsoftu stosowana przy zapisie plików Parquet (sortowanie, kodowanie, kompresja), która przyspiesza odczyt w silnikach Fabric."
+    },
+    {
+     "term": "VACUUM",
+     "definition": "Polecenie usuwające fizycznie pliki niepotrzebne już aktualnej wersji tabeli i starsze niż próg retencji."
+    },
+    {
+     "term": "Z-Order",
+     "definition": "Technika kolokacji podobnych wartości kolumny w tych samych plikach, aby zapytania z filtrem mogły pomijać pliki."
+    },
+    {
+     "term": "Small file problem",
+     "definition": "Spadek wydajności wynikający z tysięcy małych plików w tabeli, typowy przy częstych małych zapisach."
+    },
+    {
+     "term": "Resource profile",
+     "definition": "Predefiniowany zestaw ustawień Spark w Fabric (np. writeHeavy, readHeavyForPBI) dopasowany do charakteru obciążenia."
+    },
+    {
+     "term": "Partitioning",
+     "definition": "Fizyczny podział tabeli na foldery według wartości kolumny, umożliwiający pomijanie niepotrzebnych danych."
+    },
+    {
+     "term": "Deletion vectors",
+     "definition": "Mechanizm Delta oznaczający usunięte wiersze w osobnym pliku zamiast przepisywania całego pliku Parquet."
+    },
+    {
+     "term": "Schema enforcement",
+     "definition": "Odrzucanie zapisów niezgodnych ze schematem tabeli Delta, chyba że świadomie włączysz ewolucję schematu (mergeSchema)."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Delta Lake table optimization and V-Order",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/delta-optimization-and-v-order",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Podstawowe źródło o OPTIMIZE, V-Order, Z-Order i optimized write w Fabric."
+    },
+    {
+     "title": "Delta table maintenance in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-table-maintenance",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "Krok po kroku: okno Maintenance w Lakehouse i aktywność w pipeline."
+    },
+    {
+     "title": "Cross-workload table maintenance and optimization",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/table-maintenance-optimization",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Jak pielęgnować tabele, które czytają SQL, Direct Lake i Warehouse jednocześnie."
+    },
+    {
+     "title": "Configure resource profile configurations",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/configure-resource-profile-configurations",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "Profile writeHeavy, readHeavyForPBI i readHeavyForSpark oraz ich ustawienia V-Order."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f03-l3-q1",
+     "type": "single",
+     "question": "Tabela zasilana co 5 minut ma po pół roku 50 000 małych plików, a zapytania zwolniły kilkukrotnie. Co pomoże najbardziej?",
+     "options": [
+      "Zmiana formatu na CSV",
+      "`VACUUM` z retencją 0 godzin",
+      "`OPTIMIZE` (najlepiej regularnie, np. co noc)",
+      "Partycjonowanie po `customer_id`"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "`OPTIMIZE` kompaktuje małe pliki w duże, co bezpośrednio przyspiesza odczyt. `VACUUM` usuwa tylko pliki spoza aktualnej wersji, więc nie zmniejszy liczby plików czytanych przez zapytanie, a retencja 0 h niszczy \"time travel\". Partycje po `customer_id` pogorszą sytuację."
+    },
+    {
+     "id": "f03-l3-q2",
+     "type": "truefalse",
+     "question": "Plik Parquet zapisany z V-Order może przeczytać każde narzędzie zgodne ze standardem Parquet, nie tylko Fabric.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. V-Order to optymalizacja układu danych w ramach standardu Parquet. Pliki pozostają w pełni zgodne, a silniki Microsoftu po prostu czytają je szybciej."
+    },
+    {
+     "id": "f03-l3-q3",
+     "type": "single",
+     "question": "Po uruchomieniu `VACUUM gold.dim_customer RETAIN 168 HOURS` analityk chce odczytać tabelę w wersji sprzed 10 dni. Co się stanie?",
+     "options": [
+      "Fabric automatycznie odtworzy pliki z kopii zapasowej",
+      "Zadziała tylko w \"SQL analytics endpoint\"",
+      "Zadziała bez problemu",
+      "Prawdopodobnie się nie uda, bo pliki starszych wersji mogły zostać usunięte"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "\"Time travel\" w Delta wymaga, by fizyczne pliki starej wersji nadal istniały. VACUUM z retencją 7 dni mógł usunąć pliki potrzebne do wersji sprzed 10 dni. Nie ma automatycznego odtworzenia z kopii."
+    },
+    {
+     "id": "f03-l3-q4",
+     "type": "single",
+     "question": "Tabela ma 8 GB i zapytania często filtrują po dacie. Kolega proponuje partycjonowanie po `order_date` (dzień). Twoja ocena?",
+     "options": [
+      "Partycjonowanie jest w Fabric niedostępne",
+      "Świetny pomysł, partycje zawsze przyspieszają",
+      "Raczej zły: tabela jest mała, powstaną tysiące drobnych partycji. Lepiej bez partycji, z OPTIMIZE i ewentualnie Z-Order",
+      "Lepiej partycjonować po `order_id`"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Przy 8 GB partycjonowanie po dniu daje tysiące małych plików. Dla takiej tabeli lepiej zadbać o kompaktowanie i ewentualnie Z-Order. Partycjonowanie po `order_id` byłoby jeszcze gorsze (wysoka kardynalność)."
+    },
+    {
+     "id": "f03-l3-q5",
+     "type": "multi",
+     "question": "Które sposoby pozwalają zastosować V-Order do tabeli zapisywanej Sparkiem w \"workspace\" z domyślnym profilem `writeHeavy`?",
+     "options": [
+      "Uruchomienie `VACUUM`",
+      "`OPTIMIZE nazwa_tabeli VORDER`",
+      "Przełączenie profilu na `readHeavyForPBI`",
+      "Ustawienie `spark.sql.parquet.vorder.default` na `true`"
+     ],
+     "answer": [
+      1,
+      2,
+      3
+     ],
+     "explanation": "V-Order można zastosować przez OPTIMIZE z VORDER, przez profil nastawiony na odczyt albo przez ustawienie konfiguracji Sparka. VACUUM tylko usuwa stare pliki i nie zmienia układu danych."
+    }
+   ]
+  },
+  {
+   "id": "f03-l4",
+   "title": "Architektura medalionowa: bronze, silver, gold",
+   "subtitle": "Trzy warstwy jakości danych, czyli jak nie zamienić jeziora w bagno.",
+   "minutes": 30,
+   "objectives": [
+    "Opiszesz, co trafia do warstw bronze, silver i gold i jakie reguły w nich obowiązują",
+    "Porównasz układy: jeden \"Lakehouse\" ze schematami, osobne elementy na warstwy i osobne \"workspace\" na warstwy",
+    "Wskażesz, gdzie w medalionie najlepiej pasują \"Warehouse\" i \"materialized lake views\"",
+    "Unikniesz typowych błędów, np. raportów budowanych wprost na bronze"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Słyszysz na spotkaniu: \"Wrzucimy to do bronze, oczyścimy w silver, a gold wystawimy dla Power BI\". Wszyscy kiwają głowami, jakby to była oczywistość. Dla dewelopera Power BI te kolory brzmią jak klasyfikacja medali olimpijskich, a nie jak architektura danych.\n\nW tej lekcji zobaczysz, że **architektura medalionowa** to po prostu uporządkowany sposób myślenia o jakości danych, bardzo podobny do tego, co robisz w Power Query: zapytania \"staging\", potem zapytania czyszczące, na końcu tabele modelu."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Kuchnia restauracji",
+     "text": "Bronze to **dostawa** na zapleczu: skrzynki z warzywami prosto od dostawcy, nieumyte, z ziemią, ale wszystko jest i wiesz, skąd przyszło. Silver to **mise en place**: umyte, obrane, pokrojone, odważone składniki. Gold to **talerz podany gościowi**: skomponowany pod konkretne danie i podany tak, by od razu dało się jeść. Nikt nie podaje gościom skrzynki z ziemniakami, a raporty nie powinny czytać bronze."
+    },
+    {
+     "type": "heading",
+     "text": "Trzy warstwy"
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Medalion w Fabric",
+     "caption": "Każda warstwa podnosi jakość i zawęża odbiorców. Strzałki to procesy: pipeline, notebook, Dataflow Gen2 lub widoki.",
+     "items": [
+      {
+       "label": "Źródła",
+       "sub": "ERP, CRM, API, pliki"
+      },
+      {
+       "label": "Bronze",
+       "sub": "surowe, jak w źródle"
+      },
+      {
+       "label": "Silver",
+       "sub": "oczyszczone, zintegrowane"
+      },
+      {
+       "label": "Gold",
+       "sub": "model pod biznes, star schema"
+      },
+      {
+       "label": "Konsumpcja",
+       "sub": "Direct Lake, SQL, AI"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Warstwa",
+      "Co zawiera",
+      "Reguły",
+      "Kto czyta"
+     ],
+     "rows": [
+      [
+       "Bronze (raw)",
+       "Dane jak w źródle, często z metadanymi ładowania (data, plik, partia)",
+       "Tylko dopisywanie, brak logiki biznesowej, pełna historia",
+       "Inżynierowie danych"
+      ],
+      [
+       "Silver (cleansed)",
+       "Oczyszczone, zdeduplikowane, typowane, zintegrowane dane",
+       "Wspólne słowniki, poprawne typy, klucze, często SCD",
+       "Inżynierowie, analitycy, data science"
+      ],
+      [
+       "Gold (curated)",
+       "Tabele wymiarów i faktów, agregaty, dane pod konkretne domeny",
+       "Nazwy biznesowe, star schema, gotowe miary pośrednie",
+       "Power BI, analitycy, data agents"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "**Bronze** to kopia źródła w czasie. Gdy coś pójdzie nie tak, możesz przeliczyć silver i gold od nowa, bez ponownego pobierania danych ze źródła. Często bronze to po prostu pliki w \"Files\" plus tabele Delta 1:1 ze źródłem.\n\n**Silver** to warstwa, w której dane przestają być \"systemowe\", a stają się \"firmowe\": jeden format dat, jedno ID klienta z CRM i ERP, usunięte duplikaty, odfiltrowane rekordy testowe. **Gold** jest zaprojektowany pod konsumpcję: star schema dla Power BI, agregaty dla dashboardów, czasem osobne zestawy dla różnych domen."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "To znasz z Power Query",
+     "text": "W dobrze zrobionym pliku .pbix masz zapytania \"Source\" lub \"Staging\" z wyłączonym ładowaniem, potem zapytania czyszczące, a na końcu tabele `Dim` i `Fact`, które trafiają do modelu. To jest medalion w miniaturze. Fabric przenosi ten wzorzec z wnętrza jednego pliku do wspólnej platformy, z której korzysta cała firma."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f03-l4-c1",
+      "type": "single",
+      "question": "Gdzie umieścisz tabelę, w której klient z CRM i klient z ERP zostali połączeni w jeden rekord z ujednoliconym ID, ale bez agregacji i bez modelu gwiazdy?",
+      "options": [
+       "Silver",
+       "Gold",
+       "W pliku .pbix",
+       "Bronze"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Integracja i ujednolicenie danych z wielu systemów to typowa praca warstwy silver. Bronze ma dane jak w źródle, a gold to model pod konkretnych konsumentów, np. star schema."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Jak to rozłożyć na elementy i \"workspace\""
+    },
+    {
+     "type": "text",
+     "text": "Medalion to koncepcja logiczna. Fizycznie możesz go zbudować na kilka sposobów, a Fabric nie narzuca jednego. Najczęściej spotkasz trzy układy, różniące się izolacją, bezpieczeństwem i złożonością."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Układ",
+      "Jak wygląda",
+      "Plusy",
+      "Minusy"
+     ],
+     "rows": [
+      [
+       "Jeden Lakehouse, schematy",
+       "lh_sales ze schematami bronze, silver, gold",
+       "Prosto, mało elementów, łatwe złączenia",
+       "Słaba izolacja uprawnień, wszystko w jednym miejscu"
+      ],
+      [
+       "Element na warstwę",
+       "lh_bronze, lh_silver, lh_gold w jednym workspace",
+       "Czytelne granice, osobne uprawnienia do elementów",
+       "Więcej elementów, shortcuty między nimi"
+      ],
+      [
+       "Workspace na warstwę",
+       "WS Bronze, WS Silver, WS Gold (+ dev/test/prod)",
+       "Najlepsza izolacja, osobne role i capacity",
+       "Najwięcej zarządzania, więcej shortcutów"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Przykład: workspace na warstwę",
+     "caption": "Popularny układ w większych firmach. Gold może być Lakehouse albo Warehouse, a raporty siedzą w osobnym workspace.",
+     "height": 60,
+     "nodes": [
+      {
+       "id": "src",
+       "label": "Źródła",
+       "sub": "ERP, CRM, pliki",
+       "x": 8,
+       "y": 50
+      },
+      {
+       "id": "b",
+       "label": "WS Bronze",
+       "sub": "lh_bronze",
+       "x": 30,
+       "y": 50
+      },
+      {
+       "id": "s",
+       "label": "WS Silver",
+       "sub": "lh_silver",
+       "x": 52,
+       "y": 50
+      },
+      {
+       "id": "g",
+       "label": "WS Gold",
+       "sub": "lh_gold lub wh_gold",
+       "x": 74,
+       "y": 30
+      },
+      {
+       "id": "r",
+       "label": "WS Raporty",
+       "sub": "semantic model + raporty",
+       "x": 74,
+       "y": 75
+      },
+      {
+       "id": "ai",
+       "label": "Data agent",
+       "sub": "pytania w języku naturalnym",
+       "x": 94,
+       "y": 52
+      }
+     ],
+     "edges": [
+      {
+       "from": "src",
+       "to": "b",
+       "label": "kopiowanie"
+      },
+      {
+       "from": "b",
+       "to": "s",
+       "label": "notebook"
+      },
+      {
+       "from": "s",
+       "to": "g",
+       "label": "transformacje"
+      },
+      {
+       "from": "g",
+       "to": "r",
+       "label": "Direct Lake"
+      },
+      {
+       "from": "g",
+       "to": "ai",
+       "label": "odczyt",
+       "dashed": true
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Gold jako Warehouse?",
+     "text": "Wiele zespołów robi bronze i silver w \"Lakehouse\" (Spark świetnie radzi sobie z surowymi danymi), a gold w \"Warehouse\", bo modelowanie gwiazdy, procedury i bezpieczeństwo w T-SQL są bliższe zespołom BI. Oba podejścia są poprawne i oba zapisują Delta w \"OneLake\". Decyzję omówimy w module 4, lekcja 1."
+    },
+    {
+     "type": "heading",
+     "text": "Nowe narzędzie: materialized lake views"
+    },
+    {
+     "type": "text",
+     "text": "Fabric oferuje **materialized lake views** (MLV): definiujesz warstwę silver lub gold jako zapytanie Spark SQL (`CREATE MATERIALIZED LAKE VIEW ... AS SELECT ...`), a Fabric sam utrzymuje wynik jako tabelę Delta, pilnuje zależności między widokami, odświeża je i pozwala dodać reguły jakości danych. Funkcja jest dostępna ogólnie (GA) od marca 2026 i wymaga \"Lakehouse\" z włączonymi schematami.\n\nDla Ciebie to deklaratywny medalion: piszesz, **co** ma powstać, a nie **jak** to przeliczać krok po kroku."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Spark SQL: warstwa silver jako materialized lake view",
+     "code": "CREATE MATERIALIZED LAKE VIEW IF NOT EXISTS silver.customers\n(\n  CONSTRAINT valid_email CHECK (email LIKE '%@%') ON MISMATCH DROP\n)\nAS\nSELECT DISTINCT\n  CAST(customer_id AS INT)  AS customer_id,\n  TRIM(UPPER(country_code)) AS country_code,\n  LOWER(email)              AS email\nFROM bronze.crm_customers\nWHERE is_test = false;",
+     "caption": "Widok czyta tabelę z bronze, usuwa rekordy testowe i duplikaty, poprawia typy i formaty. Reguła `CONSTRAINT ... ON MISMATCH DROP` odrzuca wiersze z niepoprawnym e-mailem. Fabric zapisuje wynik jako tabelę Delta w schemacie `silver` i odświeża ją według harmonogramu, z widokiem zależności (lineage)."
+    },
+    {
+     "type": "heading",
+     "text": "Typowe błędy"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Raport Power BI podłączony wprost do bronze, bo \"tam już są dane\". Każda zmiana w źródle psuje raport.",
+      "Logika biznesowa w bronze (filtrowanie, łączenie). Tracisz surową kopię i możliwość przeliczenia od nowa.",
+      "Silver jako kopia bronze 1:1 tylko po to, by \"mieć trzy warstwy\". Warstwa bez celu to koszt bez wartości.",
+      "Zbyt wiele warstw (bronze, silver, silver2, platinum...). Trzy warstwy zwykle wystarczą, a czasem wystarczą dwie.",
+      "Brak konwencji nazw. Po roku nikt nie wie, czy `customers_final_v2` to silver czy gold."
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Ułóż drogę rekordu zamówienia",
+     "prompt": "Zamówienie powstaje w ERP i trafia do raportu sprzedaży. Ułóż etapy od źródła do raportu.",
+     "items": [
+      "Zamówienie zapisane w systemie ERP",
+      "Surowy wiersz skopiowany do bronze z datą ładowania",
+      "Wiersz oczyszczony i powiązany z klientem w silver",
+      "Wiersz zagregowany lub dołączony do tabeli faktów w gold",
+      "Raport \"Direct Lake\" pokazuje sprzedaż"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twoja firma ma trzy zespoły: inżynierów danych, centralny zespół BI i analityków w działach. Jaki układ workspace dla medalionu byś zaproponował i kto miałby dostęp do której warstwy?",
+     "answer": "Rozsądny start: osobny \"workspace\" na bronze i silver (zarządzany przez inżynierów, analitycy bez dostępu do bronze), osobny \"workspace\" gold (inżynierowie i zespół BI piszą, analitycy czytają przez SQL lub modele) oraz osobne \"workspace\" z raportami dla działów. Każdy z nich może mieć wersje dev i prod (moduł 9). Analitycy dostają dostęp do gold, a w razie potrzeby do wybranych tabel silver przez \"shortcut\" lub uprawnienia do odczytu, nigdy do bronze."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "\"Medalion: bronze, silver, gold\". \"Raw\", \"cleansed\", \"curated\" to synonimy warstw. \"To jest jeszcze bronze, nie raportuj z tego\". \"Gold jest w Warehouse, reszta w Lakehouse\" (popularny hybrydowy układ). \"Zrób z tego MLV\" (materialized lake view). \"Platinum\" bywa żartobliwą nazwą warstwy agregatów pod konkretne dashboardy."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj warstwę do opisu",
+     "pairs": [
+      {
+       "left": "Bronze",
+       "right": "Dane jak w źródle, tylko dopisywane"
+      },
+      {
+       "left": "Silver",
+       "right": "Oczyszczone i zintegrowane z wielu systemów"
+      },
+      {
+       "left": "Gold",
+       "right": "Star schema gotowa dla Power BI"
+      },
+      {
+       "left": "Materialized lake view",
+       "right": "Deklaratywna warstwa jako zapytanie Spark SQL"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Medalion to trzy warstwy jakości: bronze (surowe), silver (oczyszczone i zintegrowane), gold (pod konsumpcję).",
+      "To ten sam wzorzec co staging, czyszczenie i tabele modelu w Power Query, tylko na poziomie całej firmy.",
+      "Fizycznie: jeden \"Lakehouse\" ze schematami, element na warstwę albo \"workspace\" na warstwę. Im większa firma, tym większa izolacja.",
+      "Gold może być w \"Lakehouse\" albo w \"Warehouse\". Hybryda jest częsta i poprawna.",
+      "\"Materialized lake views\" (GA od marca 2026) pozwalają zbudować warstwy deklaratywnie w Spark SQL.",
+      "Raporty czytają gold, nigdy bronze."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Medallion architecture",
+     "definition": "Wzorzec organizacji danych w trzech warstwach jakości: bronze, silver i gold."
+    },
+    {
+     "term": "Bronze layer",
+     "definition": "Warstwa surowych danych zapisanych tak, jak przyszły ze źródła, zwykle tylko dopisywanych."
+    },
+    {
+     "term": "Silver layer",
+     "definition": "Warstwa danych oczyszczonych, typowanych, zdeduplikowanych i zintegrowanych z wielu źródeł."
+    },
+    {
+     "term": "Gold layer",
+     "definition": "Warstwa danych przygotowanych dla konsumentów, np. star schema dla Power BI lub agregaty."
+    },
+    {
+     "term": "Materialized lake view",
+     "definition": "Widok w Lakehouse zdefiniowany zapytaniem Spark SQL, którego wynik Fabric utrzymuje i odświeża jako tabelę Delta."
+    },
+    {
+     "term": "Data quality constraint",
+     "definition": "Reguła w materialized lake view, która odrzuca lub oznacza wiersze niespełniające warunku."
+    },
+    {
+     "term": "Lineage",
+     "definition": "Graf zależności pokazujący, z jakich źródeł i kroków powstały dane w danej tabeli."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Implement medallion lakehouse architecture in Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/onelake-medallion-lakehouse-architecture",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Oficjalne wskazówki: warstwy, układ workspace i rola Delta."
+    },
+    {
+     "title": "Organize a Fabric lakehouse using medallion architecture design",
+     "url": "https://learn.microsoft.com/en-us/training/modules/describe-medallion-architecture/",
+     "kind": "course",
+     "source": "Microsoft Learn (DP-600)",
+     "minutes": 45,
+     "note": "Moduł szkoleniowy z ćwiczeniem budowy medalionu w Fabric."
+    },
+    {
+     "title": "Overview of materialized lake views",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/materialized-lake-views/overview-materialized-lake-view",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak działają MLV, odświeżanie, lineage i reguły jakości."
+    },
+    {
+     "title": "Lakehouse end-to-end scenario",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/tutorial-lakehouse-introduction",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 60,
+     "note": "Tutorial end-to-end: od pozyskania danych po raport, z medalionem w tle."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f03-l4-q1",
+     "type": "single",
+     "question": "Analityk podłączył raport bezpośrednio do tabeli w bronze, bo \"jest najświeższa\". Dlaczego to zły pomysł?",
+     "options": [
+      "Bronze jest zawsze w CSV",
+      "Power BI nie obsługuje tabel z bronze",
+      "Bronze jest tylko do zapisu i nie da się go czytać",
+      "Bronze zawiera dane w surowej, źródłowej postaci: bez czyszczenia, ze zmianami schematu źródła i bez logiki biznesowej"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Bronze to kopia źródła: duplikaty, kody systemowe, zmiany schematu. Raport na bronze będzie niespójny i kruchy. Technicznie da się go czytać, ale do raportów służy gold."
+    },
+    {
+     "id": "f03-l4-q2",
+     "type": "multi",
+     "question": "Które zadania typowo należą do warstwy silver?",
+     "options": [
+      "Zapisywanie danych dokładnie tak, jak przyszły ze źródła",
+      "Deduplikacja rekordów",
+      "Ujednolicenie typów i formatów dat",
+      "Połączenie klientów z CRM i ERP we wspólny identyfikator"
+     ],
+     "answer": [
+      1,
+      2,
+      3
+     ],
+     "explanation": "Silver czyści, typuje i integruje dane. Zapisywanie danych bez zmian to rola bronze."
+    },
+    {
+     "id": "f03-l4-q3",
+     "type": "single",
+     "question": "Duża firma z rygorystycznymi wymaganiami bezpieczeństwa chce, by tylko inżynierowie widzieli surowe dane, a analitycy tylko gold. Który układ najlepiej to wspiera?",
+     "options": [
+      "Jeden \"Lakehouse\" bez schematów",
+      "Osobne \"workspace\" dla warstw z różnymi rolami",
+      "Wszystko w jednym pliku .pbix",
+      "Jeden \"Lakehouse\" i ufanie, że analitycy nie zajrzą do bronze"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Osobne \"workspace\" na warstwy dają najczystszą izolację uprawnień: analityk nie musi mieć żadnej roli w \"workspace\" z bronze. Jeden element bez schematów oznacza wspólne uprawnienia."
+    },
+    {
+     "id": "f03-l4-q4",
+     "type": "truefalse",
+     "question": "Warstwa gold w architekturze medalionowej w Fabric musi być zbudowana w \"Lakehouse\". \"Warehouse\" nie może jej pełnić.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Gold może być w \"Warehouse\", co jest częstym wzorcem dla zespołów T-SQL. Oba elementy zapisują Delta w \"OneLake\", więc \"Direct Lake\" działa w obu przypadkach."
+    },
+    {
+     "id": "f03-l4-q5",
+     "type": "single",
+     "question": "Co jest wymaganiem wstępnym do używania \"materialized lake views\"?",
+     "options": [
+      "\"Warehouse\" w tym samym workspace",
+      "Wyłączony V-Order",
+      "\"Lakehouse\" z włączonymi schematami",
+      "Licencja Power BI Premium Per User"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Materialized lake views wymagają \"Lakehouse\" z włączonymi schematami (domyślnie włączone przy tworzeniu w portalu). PPU, \"Warehouse\" ani ustawienia V-Order nie są tu warunkiem."
+    }
+   ]
+  },
+  {
+   "id": "f03-l5",
+   "title": "\"SQL analytics endpoint\": T-SQL nad jeziorem",
+   "subtitle": "Darmowy dodatek do każdego Lakehouse: czyta szybko, nic nie zapisuje i czasem się spóźnia.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, co potrafi \"SQL analytics endpoint\", a czego nie (tylko odczyt)",
+    "Opiszesz synchronizację metadanych i to, skąd bierze się opóźnienie między Sparkiem a SQL",
+    "Użyjesz widoków i uprawnień SQL w endpoincie, rozumiejąc ich zasięg",
+    "Zdiagnozujesz typowe problemy: brakująca tabela, nieaktualne dane, niewidoczna kolumna"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Inżynier danych pisze na Teams: \"Tabela `gold.fact_sales` jest już przeładowana, możesz odświeżać\". Odpalasz w SSMS zapytanie na \"SQL analytics endpoint\" i... widzisz wczorajsze dane. Minutę później wszystko jest już aktualne.\n\nTo nie błąd, tylko architektura. \"SQL analytics endpoint\" to osobna warstwa nad plikami Delta, która musi się dowiedzieć o zmianach. W tej lekcji zrozumiesz, jak działa, co potrafi i gdzie są jego granice."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Witryna sklepowa",
+     "text": "Spark to **zaplecze sklepu**: tam rozpakowuje się dostawy i przestawia towar. \"SQL analytics endpoint\" to **witryna**: klienci (zapytania SQL, Power BI) oglądają towar przez szybę. Możesz wieszać na witrynie własne etykiety i plakaty (widoki, funkcje), ale nie możesz przez szybę przestawić towaru (brak INSERT, UPDATE i DELETE na tabelach). A gdy zaplecze zmieni ekspozycję, ktoś musi jeszcze przestawić witrynę, stąd chwilowe opóźnienie."
+    },
+    {
+     "type": "heading",
+     "text": "Czym jest endpoint"
+    },
+    {
+     "type": "text",
+     "text": "Każdy \"Lakehouse\" dostaje automatycznie **dokładnie jeden** \"SQL analytics endpoint\". Ma ten sam silnik co Fabric \"Warehouse\", a połączysz się z nim przez protokół TDS, czyli tak jak z SQL Server. Działa w Power BI Desktop, SSMS, VS Code, Excelu i dowolnym narzędziu z ODBC lub OLE DB.\n\nEndpoint nie jest wyłącznością \"Lakehouse\". Własny endpoint mają też \"Warehouse\", \"mirrored database\" i \"SQL database in Fabric\". Doświadczenie i ograniczenia są wszędzie takie same."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Co możesz",
+      "points": [
+       "`SELECT` na wszystkich tabelach Delta w \"Tables\" (także przez \"shortcuts\")",
+       "Tworzyć widoki, funkcje tabelaryczne i procedury składowane",
+       "Nadawać uprawnienia SQL: GRANT, DENY, RLS, CLS, maskowanie",
+       "Łączyć dane z innymi elementami w workspace (nazwy trzyczęściowe)",
+       "Podłączać Power BI, Excel, SSMS i inne narzędzia przez TDS"
+      ]
+     },
+     "right": {
+      "title": "Czego nie możesz",
+      "points": [
+       "`INSERT`, `UPDATE`, `DELETE` i `MERGE` na tabelach",
+       "`CREATE TABLE` i `ALTER TABLE` na tabelach Lakehouse",
+       "Widzieć plików z \"Files\" i tabel external spoza \"Tables\"",
+       "Czytać tabel z mapowaniem kolumn Delta po ID",
+       "Liczyć na to, że uprawnienia SQL zadziałają też w Sparku"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Uprawnienia SQL działają tylko w SQL",
+     "text": "Reguły nadane w endpoincie (np. RLS albo DENY na kolumnie) obowiązują **tylko przy dostępie przez endpoint**. Jeśli ktoś ma dostęp do \"Lakehouse\" przez Spark lub OneLake API, te reguły go nie zatrzymają. Bezpieczeństwo trzeba więc projektować warstwowo: role w \"workspace\", uprawnienia elementów, \"OneLake security\" i reguły SQL. Pełny obraz w module 10."
+    },
+    {
+     "type": "heading",
+     "text": "Synchronizacja metadanych: skąd opóźnienie"
+    },
+    {
+     "type": "text",
+     "text": "Gdy Spark tworzy lub zmienia tabelę Delta, endpoint musi to zauważyć. Robi to **proces synchronizacji metadanych** działający w tle: czyta dzienniki Delta z folderu `/Tables`, wykrywa nowe i usunięte tabele, zmiany schematu i nowe wersje danych, po czym aktualizuje swój katalog SQL.\n\nW typowych warunkach opóźnienie jest małe, rzędu sekund do około minuty. Rośnie przy dużej liczbie tabel, bardzo częstych zapisach i zaniedbanych tabelach z tysiącami plików."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Droga zmiany od Sparka do zapytania SQL",
+     "caption": "Opóźnienie powstaje między zapisem dziennika Delta a aktualizacją katalogu SQL.",
+     "items": [
+      {
+       "label": "Spark zapisuje",
+       "sub": "nowe pliki Parquet"
+      },
+      {
+       "label": "_delta_log",
+       "sub": "nowa wersja tabeli"
+      },
+      {
+       "label": "Metadata sync",
+       "sub": "tło lub ręczny refresh"
+      },
+      {
+       "label": "Katalog SQL",
+       "sub": "schemat i wersja danych"
+      },
+      {
+       "label": "Zapytanie SELECT",
+       "sub": "widzi aktualne dane"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Fabric wprowadza **nową synchronizację metadanych** (\"New metadata sync\"), opisaną w dokumentacji jako wersja w preview. Wykrywa zmiany schematu i danych osobno, odświeża dane w tle i sprawdza świeżość przy przychodzącym zapytaniu, dzięki czemu dane są dostępne zwykle w ciągu sekund. Włączasz ją w ustawieniach \"workspace\" (sekcja Data Warehouse), a istniejące endpointy można zaktualizować.\n\nGdy potrzebujesz pewności, że endpoint widzi dane przed odświeżeniem modelu, uruchom **ręczny refresh**: przycisk w portalu, REST API (Refresh SQL analytics endpoint metadata, GA) lub aktywność w \"pipeline\" zaraz po załadowaniu danych."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Wzorzec dla pipeline",
+     "text": "Częsty wzorzec w produkcji: notebook ładuje dane, potem aktywność odświeżająca metadane endpointu, a dopiero potem odświeżenie \"semantic model\". Bez kroku środkowego model może przez chwilę zobaczyć poprzednią wersję tabel."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f03-l5-c1",
+      "type": "single",
+      "question": "Notebook skończył zapis do `gold.fact_sales` o 6:00:00, a pipeline od razu o 6:00:05 odświeża \"semantic model\" przez SQL. Model czasem pokazuje stare dane. Co dodać?",
+      "options": [
+       "VACUUM po notebooku",
+       "Drugi \"Lakehouse\"",
+       "Zmianę tabeli na external",
+       "Krok odświeżenia metadanych \"SQL analytics endpoint\" między notebookiem a odświeżeniem modelu"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Problem wynika z opóźnienia synchronizacji metadanych. Jawny refresh endpointu po załadowaniu gwarantuje, że SQL widzi najnowszą wersję tabel. VACUUM ani tabele external tego nie rozwiążą."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Widoki i logika w endpoincie"
+    },
+    {
+     "type": "text",
+     "text": "Choć nie zapiszesz danych do tabel, endpoint jest świetnym miejscem na **lekką warstwę semantyczną w SQL**: widoki z nazwami biznesowymi, filtrami i złączeniami. Widoki, funkcje i procedury żyją w samym endpoincie (nie w plikach Delta), więc Spark ich nie widzi. Dla analityków SQL i dla raportów DirectQuery to bardzo wygodne."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "T-SQL w endpoincie: widok i zapytanie",
+     "code": "CREATE VIEW gold.v_sales_by_month AS\nSELECT  d.[year], d.[month_name],\n        c.country,\n        SUM(f.net_amount) AS net_sales\nFROM    gold.fact_sales   AS f\nJOIN    gold.dim_date     AS d ON d.date_key = f.date_key\nJOIN    gold.dim_customer AS c ON c.customer_key = f.customer_key\nGROUP BY d.[year], d.[month_name], c.country;\nGO\n\nSELECT TOP 10 * FROM gold.v_sales_by_month\nORDER BY net_sales DESC;",
+     "caption": "Widok agreguje sprzedaż po miesiącu i kraju. Powstaje w endpoincie, a nie w \"Lakehouse\", więc nie widać go w eksploratorze tabel Sparka. Uwaga dla \"Direct Lake\": model w tym trybie czyta tabele Delta, a widoki SQL wymuszają przejście na DirectQuery (moduł 8). Do modeli Direct Lake lepiej materializować wynik jako tabelę."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Widoki a Direct Lake",
+     "text": "Widoki w endpoincie są świetne dla analityków SQL i raportów DirectQuery. \"Direct Lake\" czyta jednak tylko tabele Delta. Gdy model w trybie Direct Lake on SQL odwołuje się do widoku, zapytania wpadają w \"DirectQuery fallback\". Dlatego logikę dla modeli Direct Lake zwykle materializuje się w gold jako tabele (notebook, MLV lub \"Warehouse\")."
+    },
+    {
+     "type": "heading",
+     "text": "Diagnostyka: najczęstsze problemy"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Objaw",
+      "Prawdopodobna przyczyna",
+      "Co zrobić"
+     ],
+     "rows": [
+      [
+       "Tabeli nie ma w endpoincie",
+       "Tabela external poza /Tables albo plik w Files",
+       "Zapisz jako managed lub dodaj shortcut w Tables"
+      ],
+      [
+       "Nowa tabela pojawia się z opóźnieniem",
+       "Synchronizacja metadanych w toku",
+       "Ręczny refresh metadanych lub poczekaj chwilę"
+      ],
+      [
+       "Brak nowej kolumny",
+       "Zmiana schematu jeszcze niezsynchronizowana",
+       "Refresh metadanych, sprawdź typ kolumny"
+      ],
+      [
+       "Tabela nie synchronizuje się wcale",
+       "Nieobsługiwana funkcja Delta, np. column mapping by ID",
+       "Sprawdź właściwości tabeli i limity w dokumentacji"
+      ],
+      [
+       "Zapytania coraz wolniejsze",
+       "Tysiące małych plików, brak maintenance",
+       "OPTIMIZE, V-Order, VACUUM (lekcja 3)"
+      ]
+     ]
+    },
+    {
+     "type": "barchart",
+     "title": "Ile trwa widoczność zmian w endpoincie (ilustracyjnie)",
+     "caption": "Orientacyjne rzędy wielkości dla typowej tabeli. Rzeczywiste czasy zależą od liczby tabel, plików i obciążenia.",
+     "bars": [
+      {
+       "label": "New metadata sync",
+       "value": 5
+      },
+      {
+       "label": "Legacy sync, zdrowa tabela",
+       "value": 45
+      },
+      {
+       "label": "Legacy sync, 10k małych plików",
+       "value": 300
+      },
+      {
+       "label": "Ręczny refresh",
+       "value": 10
+      }
+     ],
+     "unit": "s"
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: SQL analytics endpoint",
+     "cards": [
+      {
+       "front": "Read-only",
+       "back": "Endpoint nie pozwala na INSERT/UPDATE/DELETE na tabelach Lakehouse; dane zmieniasz Sparkiem"
+      },
+      {
+       "front": "Metadata sync",
+       "back": "Proces w tle, który przenosi zmiany z dziennika Delta do katalogu SQL endpointu"
+      },
+      {
+       "front": "TDS",
+       "back": "Protokół SQL Server; dzięki niemu łączysz się z endpointem z SSMS, Power BI czy Excela"
+      },
+      {
+       "front": "Widok w endpoincie",
+       "back": "Obiekt T-SQL zapisany w endpoincie; niewidoczny dla Sparka"
+      },
+      {
+       "front": "Refresh metadata API",
+       "back": "REST API (GA) do wymuszenia synchronizacji metadanych, np. w pipeline"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "\"Endpoint jeszcze nie złapał zmian, odśwież metadane\". \"Sync lag\" to opóźnienie synchronizacji. \"To jest tylko read-only, zapis robimy Sparkiem albo w Warehouse\". \"Podaj mi connection string do endpointu\" (adres serwera TDS z ustawień elementu). \"Widok poleciał w DirectQuery\" (model Direct Lake trafił na widok SQL)."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Zespół analityków chce \"po prostu dopisać kilka wierszy korekt\" do tabeli w \"Lakehouse\" przez SQL, bo nie zna Sparka. Endpoint na to nie pozwala. Jakie widzisz opcje?",
+     "answer": "Opcje: (1) Tabela korekt w \"Warehouse\" (pełny T-SQL read-write), połączona z danymi z \"Lakehouse\" zapytaniem międzybazowym lub w widoku (moduł 4). (2) \"Dataflow Gen2\" lub prosty formularz zapisujący korekty do tabeli w \"Lakehouse\". (3) Notebook ze Spark SQL, który zespół uruchamia według szablonu (Spark SQL to też SQL). Wybór zależy od tego, kto ma utrzymywać proces i czy korekty muszą być transakcyjne."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Każdy \"Lakehouse\" ma jeden \"SQL analytics endpoint\" na silniku Fabric \"Warehouse\", dostępny przez TDS.",
+      "Endpoint jest tylko do odczytu na tabelach, ale pozwala tworzyć widoki, funkcje, procedury i uprawnienia SQL.",
+      "Uprawnienia SQL obowiązują tylko przy dostępie przez endpoint, a nie w Sparku czy OneLake API.",
+      "Zmiany ze Sparka trafiają do endpointu przez synchronizację metadanych. Zwykle trwa to sekundy, a w pipeline warto wymusić refresh.",
+      "Endpoint nie widzi \"Files\", tabel external spoza \"Tables\" ani niektórych funkcji Delta.",
+      "Widoki SQL są świetne dla analityków, ale model \"Direct Lake\" przez nie przechodzi w DirectQuery."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "SQL analytics endpoint",
+     "definition": "Automatycznie tworzony punkt dostępu T-SQL tylko do odczytu nad tabelami Delta elementu (Lakehouse, mirrored database i innych)."
+    },
+    {
+     "term": "Metadata sync",
+     "definition": "Proces synchronizujący zmiany z dziennika Delta (nowe tabele, schemat, wersje danych) z katalogiem SQL endpointu."
+    },
+    {
+     "term": "New metadata sync",
+     "definition": "Nowsza wersja synchronizacji metadanych (preview) z odświeżaniem w tle i przy zapytaniu, zwykle w ciągu sekund."
+    },
+    {
+     "term": "TDS (Tabular Data Stream)",
+     "definition": "Protokół komunikacji SQL Server, przez który narzędzia łączą się z endpointem i Warehouse."
+    },
+    {
+     "term": "Connection string",
+     "definition": "Adres serwera SQL endpointu lub Warehouse, używany w SSMS, Power BI Desktop czy narzędziach ETL."
+    },
+    {
+     "term": "SQL granular permissions",
+     "definition": "Uprawnienia T-SQL (GRANT, DENY, RLS, CLS) nadawane w endpoincie lub Warehouse, obowiązujące tylko przy dostępie przez SQL."
+    },
+    {
+     "term": "DirectQuery fallback",
+     "definition": "Sytuacja, w której model Direct Lake zamiast czytać Delta wykonuje zapytania DirectQuery przez SQL, np. przy widokach."
+    }
+   ],
+   "resources": [
+    {
+     "title": "What is the SQL analytics endpoint for a lakehouse?",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-sql-analytics-endpoint",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Co potrafi endpoint, ograniczenia i model bezpieczeństwa."
+    },
+    {
+     "title": "SQL analytics endpoint metadata sync",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/sql-analytics-endpoint-metadata-sync",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 12,
+     "note": "Jak działa synchronizacja, nowa wersja sync i ręczne odświeżanie."
+    },
+    {
+     "title": "SQL analytics endpoint performance considerations",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/sql-analytics-endpoint-performance",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Co wpływa na opóźnienie i wydajność endpointu."
+    },
+    {
+     "title": "Query the Warehouse or SQL analytics endpoint",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/query-warehouse",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "Edytor zapytań, narzędzia klienckie i zapytania międzybazowe."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f03-l5-q1",
+     "type": "single",
+     "question": "Analityk próbuje w \"SQL analytics endpoint\" wykonać `UPDATE gold.dim_customer SET segment = 'VIP' WHERE ...`. Co się stanie?",
+     "options": [
+      "Zadziała tylko dla właściciela workspace",
+      "Zadziała, endpoint wspiera pełny T-SQL",
+      "Zakończy się błędem, bo tabele Lakehouse są w endpoincie tylko do odczytu",
+      "Zadziała, ale zmiana zniknie po synchronizacji"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Endpoint jest tylko do odczytu na tabelach Lakehouse. Dane zmienia się Sparkiem (np. Spark SQL `UPDATE` w notebooku) albo trzyma tabelę w \"Warehouse\", który wspiera DML."
+    },
+    {
+     "id": "f03-l5-q2",
+     "type": "single",
+     "question": "W endpoincie ustawiłeś RLS na tabeli `fact_sales`. Data scientist z rolą \"Contributor\" czyta tę tabelę w notebooku Sparka. Czy RLS go ograniczy?",
+     "options": [
+      "Nie, reguły SQL działają tylko przy dostępie przez endpoint",
+      "Tak, ale tylko dla kolumn tekstowych",
+      "Nie, bo RLS w endpoincie jest niedostępne",
+      "Tak, RLS działa wszędzie"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Uprawnienia SQL nadane w endpoincie obowiązują tylko przy zapytaniach przez endpoint. Dostęp Sparkiem lub przez OneLake trzeba ograniczać innymi mechanizmami (role w workspace, \"OneLake security\")."
+    },
+    {
+     "id": "f03-l5-q3",
+     "type": "multi",
+     "question": "Których obiektów lub danych NIE zobaczysz w \"SQL analytics endpoint\" swojego \"Lakehouse\"?",
+     "options": [
+      "Tabeli managed w schemacie `gold`",
+      "Tabeli udostępnionej przez \"shortcut\" w \"Tables\"",
+      "Plików CSV w \"Files\"",
+      "Tabeli external utworzonej Sparkiem z lokalizacją w \"Files\""
+     ],
+     "answer": [
+      2,
+      3
+     ],
+     "explanation": "Endpoint widzi tabele Delta w \"Tables\", w tym te udostępnione przez \"shortcut\". Pliki w \"Files\" i tabele external spoza \"Tables\" nie są widoczne."
+    },
+    {
+     "id": "f03-l5-q4",
+     "type": "truefalse",
+     "question": "Widok utworzony w \"SQL analytics endpoint\" jest widoczny również jako tabela w eksploratorze Sparka w tym samym \"Lakehouse\".",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Widoki, funkcje i procedury żyją w katalogu SQL endpointu, a nie jako tabele Delta, więc Spark ich nie widzi."
+    },
+    {
+     "id": "f03-l5-q5",
+     "type": "single",
+     "question": "Model \"Direct Lake on SQL\" korzysta z widoku SQL `gold.v_sales` zamiast z tabeli. Czego się spodziewać?",
+     "options": [
+      "Automatycznej materializacji widoku w OneLake",
+      "Szybszych zapytań, bo widok jest zoptymalizowany",
+      "Przejścia zapytań do DirectQuery (fallback) dla tego obiektu",
+      "Błędu: Power BI nie obsługuje widoków"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "\"Direct Lake\" czyta tabele Delta. Widoki SQL nie mają plików Delta, więc model przechodzi na DirectQuery przez endpoint. Lepiej materializować taki wynik jako tabelę w gold."
+    }
+   ]
+  },
+  {
+   "id": "f03-l6",
+   "title": "Wzorce projektowe \"Lakehouse\" dla BI",
+   "subtitle": "Star schema w gold, sensowne nazwy i układ workspace, z którego Power BI będzie się cieszyć.",
+   "minutes": 30,
+   "objectives": [
+    "Zaprojektujesz warstwę gold jako star schema przyjazną dla \"Direct Lake\"",
+    "Zastosujesz spójne konwencje nazw dla elementów, schematów, tabel i kolumn",
+    "Dobierzesz układ \"workspace\" do wielkości zespołu i wymagań bezpieczeństwa",
+    "Wskażesz decyzje projektowe, które później wpływają na wydajność raportów"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Dostajesz w spadku \"Lakehouse\" po poprzednim zespole: 140 tabel o nazwach `Table1`, `sales_final`, `sales_final_NEW`, `Customer Data (2)`, kolumny ze spacjami, daty jako tekst i jedna gigantyczna tabela `report_flat` z 230 kolumnami, z której korzysta każdy raport. Wszystko działa, dopóki ktoś nie poprosi o nowy wymiar albo dopóki \"Direct Lake\" nie zacznie odmawiać współpracy.\n\nTa lekcja zbiera wzorce, które sprawiają, że \"Lakehouse\" jest przyjemny dla Power BI dziś i za dwa lata."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Magazyn IKEA",
+     "text": "Dobra warstwa gold jest jak magazyn IKEA: **regały z numerami** (konwencje nazw), **towary pogrupowane w działy** (schematy), a każdy produkt ma **etykietę z tym samym formatem** (spójne typy i nazwy kolumn). Klient (Power BI) wie, gdzie iść, i nie musi pytać obsługi. Płaska tabela z 230 kolumnami to z kolei wielki kosz z napisem \"wszystko\": niby jest, ale szukać trudno."
+    },
+    {
+     "type": "heading",
+     "text": "Star schema w gold: dlaczego dalej"
+    },
+    {
+     "type": "text",
+     "text": "Star schema nie znika w Fabric, wręcz przeciwnie. \"Direct Lake\" ładuje do pamięci **kolumny** z tabel Delta i korzysta z tego samego silnika VertiPaq co tryb Import. Wszystko, czego nauczyłeś się o modelowaniu (wąskie fakty, wymiary z kluczami, relacje jeden do wielu), nadal działa, a nawet ma większe znaczenie, bo w \"Direct Lake\" nie ma Power Query w modelu, a kolumny obliczeniowe są mocno ograniczone (dla Direct Lake on OneLake dopiero w preview, liczone w czasie zapytania i nie do użycia w relacjach).\n\nZasada: **transformacje robisz upstream** (w silver i gold), a model w Power BI jest cienką warstwą miar DAX i relacji. To słynna maksyma Matthew Roche'a: dane przekształcaj jak najwcześniej, jak najbliżej źródła i tak daleko, jak trzeba."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Gold jako star schema",
+     "caption": "Klasyczna gwiazda w schemacie gold. Każda tabela to osobna tabela Delta. Model Direct Lake czyta je bezpośrednio.",
+     "height": 70,
+     "nodes": [
+      {
+       "id": "f",
+       "label": "fact_sales",
+       "sub": "klucze + miary liczbowe",
+       "x": 50,
+       "y": 50
+      },
+      {
+       "id": "d",
+       "label": "dim_date",
+       "sub": "date_key, rok, miesiąc",
+       "x": 18,
+       "y": 18
+      },
+      {
+       "id": "c",
+       "label": "dim_customer",
+       "sub": "customer_key, segment",
+       "x": 82,
+       "y": 18
+      },
+      {
+       "id": "p",
+       "label": "dim_product",
+       "sub": "product_key, kategoria",
+       "x": 18,
+       "y": 82
+      },
+      {
+       "id": "s",
+       "label": "dim_store",
+       "sub": "store_key, region",
+       "x": 82,
+       "y": 82
+      }
+     ],
+     "edges": [
+      {
+       "from": "d",
+       "to": "f",
+       "label": "1:*"
+      },
+      {
+       "from": "c",
+       "to": "f",
+       "label": "1:*"
+      },
+      {
+       "from": "p",
+       "to": "f",
+       "label": "1:*"
+      },
+      {
+       "from": "s",
+       "to": "f",
+       "label": "1:*"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Decyzja w gold",
+      "Dobra praktyka",
+      "Dlaczego"
+     ],
+     "rows": [
+      [
+       "Klucze",
+       "Całkowite klucze zastępcze (int/bigint) w wymiarach",
+       "Mniejsze kolumny, szybsze relacje, niezależność od źródła"
+      ],
+      [
+       "Typy danych",
+       "Daty jako date, kwoty jako decimal, brak tekstu z liczbami",
+       "Lepsza kompresja i poprawne sortowanie"
+      ],
+      [
+       "Szerokość faktów",
+       "Tylko klucze i miary, bez opisów",
+       "Mniej kolumn ładowanych do pamięci"
+      ],
+      [
+       "Kolumny pochodne",
+       "Liczone w silver lub gold, nie w modelu",
+       "W Direct Lake kolumny obliczeniowe są ograniczone (preview, bez relacji)"
+      ],
+      [
+       "Wymiar daty",
+       "Osobna tabela dim_date w gold",
+       "Wspólna dla wszystkich modeli, spójny kalendarz"
+      ],
+      [
+       "Maintenance",
+       "V-Order i OPTIMIZE dla tabel gold",
+       "Szybszy odczyt i mniej problemów z guardrails"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Płaska tabela to pułapka",
+     "text": "Jedna szeroka tabela z setkami kolumn wydaje się prostsza, ale w \"Direct Lake\" każda użyta kolumna musi zmieścić się w pamięci, a duplikacja opisów w każdym wierszu faktów zawyża rozmiar. Do tego \"guardrails\" dla danej SKU (limity wierszy, plików i rozmiaru tabel) łatwiej przekroczyć jedną gigantyczną tabelą. Szczegóły w module 8."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f03-l6-c1",
+      "type": "single",
+      "question": "Model \"Direct Lake\" potrzebuje kolumny `age_group` (przedział wieku klienta). Gdzie najlepiej ją utworzyć?",
+      "options": [
+       "W raporcie jako grupowanie wizualne",
+       "W pliku Excel ładowanym ręcznie",
+       "Jako kolumnę obliczeniową DAX w modelu",
+       "W tabeli `dim_customer` w warstwie gold (lub wcześniej), np. w notebooku lub MLV"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "W \"Direct Lake\" kolumny pochodne najlepiej liczyć upstream, w tabeli Delta, bo kolumny obliczeniowe są tu ograniczone. Wtedy są dostępne dla każdego modelu i narzędzia, a model pozostaje w czystym Direct Lake. Grupowanie w wizualizacji działa tylko w jednym raporcie."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Konwencje nazw"
+    },
+    {
+     "type": "text",
+     "text": "Konwencja nazw to najtańsza dokumentacja. Nie ma jednej oficjalnej, ale ważne jest, żeby była **jedna w całej firmie** i żeby było ją widać w nazwie elementu, schematu i tabeli. Poniżej przykładowy, często spotykany zestaw."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Obiekt",
+      "Wzorzec",
+      "Przykład"
+     ],
+     "rows": [
+      [
+       "Workspace",
+       "<domena>-<warstwa>-<środowisko>",
+       "sales-gold-prod"
+      ],
+      [
+       "Lakehouse",
+       "lh_<warstwa>_<domena>",
+       "lh_silver_sales"
+      ],
+      [
+       "Warehouse",
+       "wh_<warstwa>_<domena>",
+       "wh_gold_finance"
+      ],
+      [
+       "Schemat",
+       "warstwa lub obszar biznesowy",
+       "gold, sales, hr"
+      ],
+      [
+       "Tabela faktów",
+       "fact_<proces>",
+       "fact_sales, fact_inventory"
+      ],
+      [
+       "Tabela wymiaru",
+       "dim_<encja>",
+       "dim_customer, dim_date"
+      ],
+      [
+       "Kolumny",
+       "snake_case, bez spacji i polskich znaków",
+       "net_amount, order_date"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Nazwy kolumn: snake_case w lake, ładne nazwy w modelu",
+     "text": "W tabelach Delta używaj `snake_case` bez spacji i znaków diakrytycznych, bo przyjmie to każdy silnik i język. Przyjazne nazwy (\"Sprzedaż netto\") nadajesz w \"semantic model\", który jest warstwą prezentacji dla biznesu. Delta obsługuje wprawdzie spacje dzięki column mapping, ale to częste źródło problemów w różnych narzędziach."
+    },
+    {
+     "type": "heading",
+     "text": "Układ workspace dla BI"
+    },
+    {
+     "type": "text",
+     "text": "Najczęstszy błąd to trzymanie wszystkiego w jednym \"workspace\": \"Lakehouse\", notebooki, \"pipeline\", modele i 50 raportów. Działa, dopóki nie trzeba nadać komuś dostępu tylko do raportów albo wdrożyć zmian między dev i prod.\n\nPraktyczny podział rozdziela **dane** (warstwy, procesy) od **konsumpcji** (modele, raporty, aplikacje). Wtedy role i cykl wdrożeń są niezależne. Dalsze aspekty (Git, \"deployment pipelines\", workspace per environment) omówimy w module 9."
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Przykładowy układ dla średniej firmy",
+     "caption": "Od dołu: dane surowe, przetworzone, gold. Na górze konsumpcja. Każda warstwa może mieć wersje dev, test i prod.",
+     "items": [
+      {
+       "label": "WS Raporty (per dział)",
+       "sub": "raporty, aplikacje Power BI"
+      },
+      {
+       "label": "WS Modele",
+       "sub": "wspólne semantic models Direct Lake"
+      },
+      {
+       "label": "WS Gold",
+       "sub": "lh_gold / wh_gold, star schema"
+      },
+      {
+       "label": "WS Data Engineering",
+       "sub": "bronze + silver, notebooki, pipeline"
+      }
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "Checklista projektu gold przed pierwszym raportem",
+     "steps": [
+      {
+       "title": "Gwiazda",
+       "text": "Każdy proces biznesowy ma tabelę faktów, wymiary są współdzielone (conformed) między faktami."
+      },
+      {
+       "title": "Klucze i typy",
+       "text": "Klucze zastępcze całkowite, daty jako `date`, kwoty jako `decimal`, brak tekstowych liczb."
+      },
+      {
+       "title": "Kolumny pochodne",
+       "text": "Wszystko, czego potrzebuje model, jest policzone w tabelach, bez kolumn obliczeniowych w modelu."
+      },
+      {
+       "title": "Maintenance",
+       "text": "Tabele gold mają V-Order, są kompaktowane po załadowaniu i mają ustaloną retencję VACUUM."
+      },
+      {
+       "title": "Nazwy",
+       "text": "Konwencja nazw zastosowana do elementów, schematów, tabel i kolumn."
+      },
+      {
+       "title": "Dostęp",
+       "text": "Konsumenci mają dostęp do gold (lub do modelu), a nie do bronze czy silver."
+      }
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Ułóż kroki refaktoryzacji płaskiej tabeli",
+     "prompt": "Masz jedną tabelę `report_flat` (230 kolumn). Ułóż kroki zamiany jej na star schema w gold.",
+     "items": [
+      "Zidentyfikuj procesy biznesowe i ziarno faktów",
+      "Wydziel wymiary (klient, produkt, data) z kluczami zastępczymi",
+      "Zbuduj tabelę faktów tylko z kluczami i miarami",
+      "Zbuduj model Direct Lake na nowych tabelach",
+      "Przepnij raporty na nowy model i wyłącz `report_flat`"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Jak przekonasz zespół, który przyzwyczaił się do jednej płaskiej tabeli, że warto przejść na star schema w gold? Podaj trzy argumenty.",
+     "answer": "1) Wydajność i koszt: fakty są wąskie, opisy nie powtarzają się w milionach wierszy, model mieści się w pamięci i w \"guardrails\" SKU. 2) Spójność: jeden `dim_customer` i jeden `dim_date` dla wszystkich modeli oznaczają te same definicje w każdym raporcie. 3) Łatwość zmian: nowy atrybut klienta dodajesz w jednym wymiarze, zamiast przebudowywać ogromną tabelę. Bonus: DAX na gwieździe jest prostszy i przewidywalny (filtry płyną od wymiarów do faktów)."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "\"Push transformations upstream\" (maksyma Roche'a: przekształcaj jak najwcześniej). \"Conformed dimensions\" to wymiary wspólne dla wielu faktów. \"Gold musi być Direct Lake friendly\". \"Nie rób calculated columns, zrób to w lake\". \"Mamy osobny workspace na modele, raporty są thin\" (cienkie raporty podłączone do wspólnego modelu)."
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: wzorce BI na Lakehouse",
+     "cards": [
+      {
+       "front": "Star schema",
+       "back": "Model z tabelą faktów w centrum i wymiarami dookoła, połączonymi relacjami 1:*"
+      },
+      {
+       "front": "Surrogate key",
+       "back": "Techniczny klucz całkowity wymiaru, niezależny od kluczy źródłowych"
+      },
+      {
+       "front": "Conformed dimension",
+       "back": "Wymiar współdzielony przez wiele tabel faktów, np. dim_date"
+      },
+      {
+       "front": "Roche's maxim",
+       "back": "Przekształcaj dane jak najwcześniej, jak najbliżej źródła i tak daleko, jak trzeba"
+      },
+      {
+       "front": "Thin report",
+       "back": "Raport bez własnego modelu, podłączony do wspólnego semantic model"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Gold to star schema: wąskie fakty, wymiary z kluczami zastępczymi, wspólny `dim_date`.",
+      "Kolumny pochodne licz upstream. W modelach \"Direct Lake\" kolumny obliczeniowe są ograniczone (w preview tylko dla Direct Lake on OneLake).",
+      "Jedna konwencja nazw dla całej firmy: elementy (`lh_`, `wh_`), schematy, `fact_` i `dim_`, kolumny w `snake_case`.",
+      "Oddziel \"workspace\" z danymi od \"workspace\" z modelami i raportami.",
+      "Tabele gold powinny mieć V-Order i regularny maintenance, żeby raporty działały szybko."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Star schema",
+     "definition": "Model danych z tabelą faktów w centrum i tabelami wymiarów powiązanymi relacjami jeden do wielu."
+    },
+    {
+     "term": "Surrogate key",
+     "definition": "Techniczny, zwykle całkowity klucz wymiaru, niezależny od kluczy z systemów źródłowych."
+    },
+    {
+     "term": "Conformed dimension",
+     "definition": "Wymiar współdzielony przez wiele tabel faktów, zapewniający spójne definicje w raportach."
+    },
+    {
+     "term": "Roche's maxim",
+     "definition": "Zasada: przekształcaj dane jak najwcześniej, jak najbliżej źródła i tak daleko, jak to konieczne."
+    },
+    {
+     "term": "Guardrails",
+     "definition": "Limity Direct Lake dla danej SKU (np. liczba wierszy, plików, rozmiar modelu), po przekroczeniu których model przechodzi w DirectQuery lub zgłasza błąd."
+    },
+    {
+     "term": "Thin report",
+     "definition": "Raport Power BI bez własnego modelu danych, podłączony do współdzielonego semantic model."
+    },
+    {
+     "term": "Naming convention",
+     "definition": "Uzgodniony w firmie wzorzec nazw elementów, schematów, tabel i kolumn."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Understand star schema and the importance for Power BI",
+     "url": "https://learn.microsoft.com/en-us/power-bi/guidance/star-schema",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Klasyka modelowania wymiarowego, w pełni aktualna dla gold w Fabric."
+    },
+    {
+     "title": "Implement medallion lakehouse architecture in Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/onelake-medallion-lakehouse-architecture",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Wskazówki dotyczące układu workspace i warstw dla BI."
+    },
+    {
+     "title": "Cross-workload table maintenance and optimization",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/table-maintenance-optimization",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Jak przygotować tabele gold pod Direct Lake i SQL."
+    },
+    {
+     "title": "Guy in a Cube (YouTube)",
+     "url": "https://www.youtube.com/@GuyInACube",
+     "kind": "video",
+     "source": "Guy in a Cube",
+     "minutes": 15,
+     "note": "Krótkie filmy Adama i Patricka o Lakehouse, Direct Lake i modelowaniu w Fabric."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f03-l6-q1",
+     "type": "single",
+     "question": "Zespół chce dodać w modelu \"Direct Lake\" kolumnę obliczeniową DAX `margin_pct` do tabeli faktów. Co doradzisz?",
+     "options": [
+      "Przełączyć cały model na Import tylko dla tej kolumny",
+      "Dodać kolumnę w raporcie przez Power Query",
+      "Kolumna obliczeniowa DAX to najlepsza opcja",
+      "Policzyć kolumnę w tabeli Delta w gold (upstream) albo zrobić z niej miarę"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "W \"Direct Lake\" kolumny pochodne liczy się upstream w tabeli Delta, a wskaźniki procentowe zwykle i tak lepiej sprawdzają się jako miary DAX. Przejście na Import tylko z tego powodu odbiera zalety Direct Lake."
+    },
+    {
+     "id": "f03-l6-q2",
+     "type": "multi",
+     "question": "Które praktyki sprzyjają wydajności modeli \"Direct Lake\" na warstwie gold?",
+     "options": [
+      "Jedna płaska tabela z 230 kolumnami",
+      "V-Order i regularne OPTIMIZE dla tabel gold",
+      "Wąskie tabele faktów z kluczami i miarami",
+      "Klucze zastępcze typu całkowitego"
+     ],
+     "answer": [
+      1,
+      2,
+      3
+     ],
+     "explanation": "Wąskie fakty, całkowite klucze oraz V-Order z kompaktowaniem pomagają. Szeroka płaska tabela zwiększa zużycie pamięci i ryzyko przekroczenia \"guardrails\"."
+    },
+    {
+     "id": "f03-l6-q3",
+     "type": "single",
+     "question": "Które nazewnictwo kolumn w tabelach Delta jest najbezpieczniejsze dla wielu silników?",
+     "options": [
+      "`net_amount_pln`",
+      "`Net-Amount/PLN`",
+      "`NetAmount PLN`",
+      "`Sprzedaż Netto (PLN)`"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "`snake_case` bez spacji, znaków specjalnych i diakrytyków działa w Sparku, SQL i każdym narzędziu. Przyjazne nazwy nadajesz w \"semantic model\"."
+    },
+    {
+     "id": "f03-l6-q4",
+     "type": "truefalse",
+     "question": "Oddzielenie \"workspace\" z danymi (lakehouse, notebooki) od \"workspace\" z raportami ułatwia nadawanie uprawnień i wdrożenia.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Konsumenci raportów nie potrzebują ról w \"workspace\" z danymi, a cykle wdrożeń danych i raportów mogą być niezależne."
+    },
+    {
+     "id": "f03-l6-q5",
+     "type": "single",
+     "question": "Co oznacza zasada \"push transformations upstream\" (Roche's maxim) w kontekście Fabric?",
+     "options": [
+      "Przekształcaj dane jak najwcześniej, np. w silver lub gold, a model trzymaj cienki",
+      "Wysyłaj dane z powrotem do systemu źródłowego",
+      "Przenoś transformacje do raportu",
+      "Wszystkie transformacje rób w DAX"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Zasada mówi, by przekształcać dane jak najbliżej źródła i tak daleko, jak trzeba. W Fabric oznacza to logikę w warstwach lake lub warehouse, a w modelu tylko miary i relacje."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Lakehouse",
+  "description": "15 pytań obejmujących wszystkie lekcje o Lakehouse.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "f03-cp-q1",
+    "type": "single",
+    "question": "Gdzie w \"Lakehouse\" umieścisz surowe pliki JSON z API, zanim zostaną przetworzone?",
+    "options": [
+     "W \"Files\", np. w folderze landing",
+     "W \"SQL analytics endpoint\"",
+     "W \"semantic model\"",
+     "W \"Tables\" jako tabelę managed"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Surowe pliki w dowolnym formacie trafiają do \"Files\". Do \"Tables\" trafiają dopiero tabele Delta, a endpoint i model nie przechowują plików."
+   },
+   {
+    "id": "f03-cp-q2",
+    "type": "single",
+    "question": "Co się dzieje z danymi po `DROP TABLE` na tabeli managed w \"Lakehouse\"?",
+    "options": [
+     "Zostają w Files",
+     "Są usuwane razem z metadanymi",
+     "Trafiają do Warehouse",
+     "Zostają ukryte, ale dostępne przez time travel na zawsze"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Tabela managed jest w pełni zarządzana przez Lakehouse, więc DROP usuwa metadane i pliki. Pliki zostają tylko w przypadku tabel external."
+   },
+   {
+    "id": "f03-cp-q3",
+    "type": "truefalse",
+    "question": "\"SQL analytics endpoint\" pozwala wykonywać `INSERT` i `UPDATE` na tabelach \"Lakehouse\".",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Fałsz. Endpoint jest tylko do odczytu na tabelach. Możesz tworzyć widoki, funkcje i procedury, ale dane zmieniasz Sparkiem lub w \"Warehouse\"."
+   },
+   {
+    "id": "f03-cp-q4",
+    "type": "single",
+    "question": "Zespół codziennie kopiuje 1:1 kilkadziesiąt tabel z bazy, przyrostowo, bez transformacji. Najprostsze narzędzie to:",
+    "options": [
+     "\"Semantic model\"",
+     "\"Copy job\"",
+     "Notebook z ręcznym kodem",
+     "Upload z przeglądarki"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "\"Copy job\" jest stworzony do prostych kopii wielu tabel, także przyrostowych, bez budowania własnej orkiestracji."
+   },
+   {
+    "id": "f03-cp-q5",
+    "type": "single",
+    "question": "Dane w formacie Delta leżą już w ADLS Gen2 partnera. Jak najtaniej udostępnić je w \"Lakehouse\"?",
+    "options": [
+     "\"Shortcut\" w sekcji \"Tables\"",
+     "\"Dataflow Gen2\"",
+     "Eksport do CSV",
+     "Kopiować \"pipeline\" co noc"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "\"Shortcut\" pokazuje dane bez kopiowania i bez kosztów kopiowania, a umieszczony w \"Tables\" jest widoczny dla SQL i Direct Lake."
+   },
+   {
+    "id": "f03-cp-q6",
+    "type": "single",
+    "question": "Tabela zasilana mikro-partiami co minutę ma dziesiątki tysięcy małych plików. Co przywróci wydajność odczytu?",
+    "options": [
+     "Usunięcie dziennika Delta",
+     "`OPTIMIZE`",
+     "`VACUUM RETAIN 0 HOURS`",
+     "Partycjonowanie po identyfikatorze zamówienia"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "OPTIMIZE kompaktuje małe pliki. VACUUM nie zmniejsza liczby plików aktualnej wersji, partycje po ID pogorszą sytuację, a usunięcie dziennika zniszczy tabelę."
+   },
+   {
+    "id": "f03-cp-q7",
+    "type": "multi",
+    "question": "Które stwierdzenia o V-Order są prawdziwe?",
+    "options": [
+     "Działa tylko na plikach CSV",
+     "Pliki pozostają zgodne ze standardem Parquet",
+     "Spowalnia zapis średnio o około 15%",
+     "W domyślnym profilu `writeHeavy` jest wyłączony dla Sparka"
+    ],
+    "answer": [
+     1,
+     2,
+     3
+    ],
+    "explanation": "V-Order to optymalizacja w ramach Parquet, kosztem wolniejszego zapisu, w nowych workspace'ach domyślnie wyłączona dla Sparka. Nie dotyczy CSV."
+   },
+   {
+    "id": "f03-cp-q8",
+    "type": "single",
+    "question": "Po `VACUUM` z retencją 7 dni chcesz odczytać tabelę w wersji sprzed 30 dni. Najbardziej prawdopodobny wynik to:",
+    "options": [
+     "Odczyt zwróci pustą tabelę bez błędu",
+     "Sukces",
+     "Błąd, bo pliki tej wersji mogły zostać usunięte",
+     "Fabric odtworzy dane z kopii"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Time travel w Delta wymaga istnienia starych plików. Po VACUUM z retencją 7 dni wersje starsze niż tydzień zwykle nie są już dostępne."
+   },
+   {
+    "id": "f03-cp-q9",
+    "type": "single",
+    "question": "W której warstwie medalionu dane z CRM i ERP zostaną połączone we wspólny identyfikator klienta?",
+    "options": [
+     "W raporcie",
+     "Bronze",
+     "Silver",
+     "Gold"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Integracja i ujednolicenie danych to rola silver. Bronze przechowuje dane jak w źródle, a gold modeluje je pod konsumentów."
+   },
+   {
+    "id": "f03-cp-q10",
+    "type": "truefalse",
+    "question": "Raporty Power BI powinny w miarę możliwości czytać dane z warstwy gold, a nie z bronze.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Prawda. Bronze zawiera surowe dane źródłowe. Gold jest przygotowany dla konsumentów: oczyszczony, zamodelowany i stabilny."
+   },
+   {
+    "id": "f03-cp-q11",
+    "type": "single",
+    "question": "Czego wymagają \"materialized lake views\"?",
+    "options": [
+     "Licencji PPU",
+     "Wyłączonego \"SQL analytics endpoint\"",
+     "Tabel w formacie CSV",
+     "\"Lakehouse\" z włączonymi schematami"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "MLV wymagają Lakehouse ze schematami. Pozostałe opcje nie są warunkiem."
+   },
+   {
+    "id": "f03-cp-q12",
+    "type": "single",
+    "question": "Notebook skończył ładowanie, a odświeżenie modelu przez SQL chwilę później widzi stare dane. Co dodasz do \"pipeline\"?",
+    "options": [
+     "Drugi notebook z tym samym kodem",
+     "Ręczny eksport do Excela",
+     "Refresh metadanych \"SQL analytics endpoint\" po notebooku",
+     "VACUUM"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Opóźnienie wynika z synchronizacji metadanych endpointu. Jawny refresh metadanych przed odświeżeniem modelu rozwiązuje problem."
+   },
+   {
+    "id": "f03-cp-q13",
+    "type": "single",
+    "question": "Nadałeś RLS w \"SQL analytics endpoint\". Kogo ta reguła NIE ograniczy?",
+    "options": [
+     "Analityka w SSMS",
+     "Użytkownika Excela przez TDS",
+     "Użytkownika raportu DirectQuery przez endpoint",
+     "Użytkownika czytającego tabelę w notebooku Sparka"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Reguły SQL działają tylko przy dostępie przez endpoint. Spark czyta pliki bezpośrednio, więc trzeba go ograniczać rolami i \"OneLake security\"."
+   },
+   {
+    "id": "f03-cp-q14",
+    "type": "multi",
+    "question": "Które decyzje sprzyjają wydajnym modelom \"Direct Lake\" na gold?",
+    "options": [
+     "Kolumny pochodne liczone upstream",
+     "Kolumny obliczeniowe DAX w każdej tabeli",
+     "Konsekwentne V-Order i OPTIMIZE",
+     "Star schema z wąskimi faktami"
+    ],
+    "answer": [
+     0,
+     2,
+     3
+    ],
+    "explanation": "Gwiazda, logika upstream i dobrze utrzymane tabele pomagają. Kolumny obliczeniowe na tabelach Direct Lake są ograniczone (preview, liczone w czasie zapytania), więc to nie jest dobra strategia."
+   },
+   {
+    "id": "f03-cp-q15",
+    "type": "single",
+    "question": "Która nazwa tabeli wymiaru najlepiej pasuje do przykładowej konwencji z lekcji?",
+    "options": [
+     "`Customer Data (2)`",
+     "`dim_customer`",
+     "`customers_final_NEW`",
+     "`Tabela1`"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Prefiks `dim_` i `snake_case` jasno mówią, czym jest tabela. Pozostałe nazwy to typowe objawy braku konwencji."
+   }
+  ]
+ }
+}

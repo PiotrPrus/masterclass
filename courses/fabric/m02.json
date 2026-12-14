@@ -1,0 +1,2791 @@
+{
+ "id": "f02",
+ "number": 2,
+ "title": "OneLake: jedno jezioro na wszystko",
+ "subtitle": "OneLake, Delta, shortcuts, Mirroring, katalog i bezpieczeństwo danych",
+ "description": "Po tym module wyjaśnisz, jak zbudowany jest OneLake i dlaczego format Delta Parquet pozwala wielu silnikom korzystać z jednej kopii danych. Użyjesz shortcuts i Mirroring zamiast kopiowania, znajdziesz zaufane dane w OneLake catalog i zaplanujesz podstawowy model dostępu z rolami workspace i OneLake security.",
+ "icon": "💧",
+ "color": "#06B6D4",
+ "lessons": [
+  {
+   "id": "f02-l1",
+   "title": "OneLake: \"OneDrive dla danych\"",
+   "subtitle": "Jedno jezioro na całą organizację, podzielone na workspace’y i elementy, dostępne dla każdego silnika bez kopiowania.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, czym jest OneLake i dlaczego jest tylko jeden na tenant",
+    "Opiszesz hierarchię tenant → workspace → item → Tables/Files i jej odbicie w ścieżkach",
+    "Wymienisz elementy, które przechowują dane w OneLake, i różnicę między Tables a Files",
+    "Wyjaśnisz, jak rozliczany jest magazyn i operacje w OneLake"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Pamiętasz czasy, gdy pliki firmowe leżały na dyskach sieciowych `\\\\serwer1\\finanse`, `\\\\serwer7\\sprzedaz_stare` i na pendrive’ach? Potem przyszedł **OneDrive i SharePoint**: jedno miejsce, wspólne uprawnienia, wersje i wyszukiwanie. Nikt dziś nie tęskni za dyskiem `Z:`.\n\n**OneLake** robi to samo z danymi analitycznymi. Microsoft sam nazywa go \"OneDrive for data\". To jedno, logiczne jezioro danych dla całej organizacji, z którego korzystają wszystkie silniki Fabric. W tej lekcji zobaczysz, jak jest zbudowane i co z tego wynika dla Ciebie."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "OneDrive dla danych",
+     "text": "W OneDrive masz jedną przestrzeń na firmę, foldery zespołów, pliki w środku i uprawnienia dziedziczone z folderów. Word, Excel i PowerPoint otwierają pliki bez kopiowania ich do \"swojego\" magazynu.\n\nW OneLake: jedna przestrzeń na tenant, **workspace’y** jak foldery zespołów, **elementy** (Lakehouse, Warehouse) jak podfoldery, a w środku pliki Delta Parquet. Spark, T-SQL i Power BI otwierają te same pliki, tak jak aplikacje Office otwierają ten sam dokument."
+    },
+    {
+     "type": "heading",
+     "text": "Jedno jezioro na tenant"
+    },
+    {
+     "type": "text",
+     "text": "Każdy tenant Fabric automatycznie ma **dokładnie jeden OneLake**. Nie tworzysz go, nie konfigurujesz kont magazynu i nie możesz go usunąć ani utworzyć drugiego. Pod spodem OneLake jest zbudowany na **Azure Data Lake Storage (ADLS) Gen2**, więc dziedziczy jego skalę, trwałość i zgodność z API.\n\nTo, że OneLake jest jeden, nie znaczy, że wszystkie dane leżą w jednym centrum danych. Dane każdego \"workspace\" są przechowywane w regionie \"capacity\", do której \"workspace\" jest przypisany. OneLake to **jedna logiczna przestrzeń nazw**, rozpięta nad wieloma regionami."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Hierarchia OneLake",
+     "caption": "Tenant to korzeń, workspace’y to foldery najwyższego poziomu, elementy to podfoldery. W Lakehouse masz dwa główne foldery: Tables i Files.",
+     "root": {
+      "label": "OneLake (tenant)",
+      "sub": "jeden na organizację",
+      "children": [
+       {
+        "label": "Workspace Sprzedaż",
+        "sub": "region z capacity",
+        "children": [
+         {
+          "label": "Sprzedaz_LH.Lakehouse",
+          "sub": "Tables + Files"
+         },
+         {
+          "label": "Sprzedaz_WH.Warehouse",
+          "sub": "tabele Delta"
+         }
+        ]
+       },
+       {
+        "label": "Workspace Finanse",
+        "sub": "inny zespół",
+        "children": [
+         {
+          "label": "Finanse_LH.Lakehouse",
+          "sub": "Tables + Files"
+         },
+         {
+          "label": "KPI.SemanticModel",
+          "sub": "model Power BI"
+         }
+        ]
+       },
+       {
+        "label": "Workspace IoT",
+        "sub": "Real-Time Intelligence",
+        "children": [
+         {
+          "label": "Telemetria.Eventhouse",
+          "sub": "KQL, opcjonalnie w Delta"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Tables i Files: dwa światy w jednym Lakehouse"
+    },
+    {
+     "type": "text",
+     "text": "Każdy \"Lakehouse\" ma dwa foldery najwyższego poziomu. **Tables** to obszar zarządzany: każdy podfolder to tabela Delta, którą widzą Spark, \"SQL analytics endpoint\" i Power BI. **Files** to obszar niezarządzany: możesz tam wrzucić cokolwiek, czyli CSV, JSON, obrazy czy PDF-y, w dowolnej strukturze folderów. Pliki w Files nie są automatycznie tabelami.\n\nTypowy wzorzec: surowe pliki lądują w Files (np. `Files/raw/2026/12/`), a po przetworzeniu trafiają jako tabele Delta do Tables. Szczegóły zarządzania tabelami poznasz w module 3."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Tables",
+      "points": [
+       "Tylko tabele Delta (lub Iceberg przez wirtualizację metadanych)",
+       "Automatycznie widoczne w SQL analytics endpoint",
+       "Gotowe dla Direct Lake",
+       "Struktura: Tables/<tabela> lub Tables/<schemat>/<tabela>"
+      ]
+     },
+     "right": {
+      "title": "Files",
+      "points": [
+       "Dowolne pliki: CSV, JSON, Parquet, obrazy",
+       "Dowolna struktura folderów",
+       "Spark czyta je po ścieżce",
+       "Idealne na dane surowe (landing zone)"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Które elementy przechowują dane w OneLake"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Element",
+      "Jak dane trafiają do OneLake",
+      "Format"
+     ],
+     "rows": [
+      [
+       "Lakehouse",
+       "Bezpośrednio: Tables i Files",
+       "Delta Parquet + dowolne pliki"
+      ],
+      [
+       "Warehouse",
+       "Bezpośrednio, silnik T-SQL zapisuje tabele",
+       "Delta Parquet"
+      ],
+      [
+       "SQL database in Fabric",
+       "Automatyczna replikacja z bazy operacyjnej",
+       "Delta Parquet"
+      ],
+      [
+       "Mirrored database",
+       "Replikacja ze źródła (moduł 2, lekcja 4)",
+       "Delta Parquet"
+      ],
+      [
+       "Eventhouse / KQL database",
+       "Opcja OneLake availability",
+       "Delta Parquet"
+      ],
+      [
+       "Semantic model (Import)",
+       "Opcja OneLake integration (eksport tabel)",
+       "Delta Parquet"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Jeden format, wiele silników",
+     "text": "Kluczowe jest to, że niemal wszystko w OneLake ląduje w **jednym otwartym formacie: Delta Parquet**. Dlatego \"Warehouse\" może przeczytać tabelę z \"Lakehouse\", \"notebook\" Spark może przeczytać tabelę z \"Warehouse\", a Power BI w \"Direct Lake\" może przeczytać obie, bez eksportów i konwersji. OneLake obsługuje też **Apache Iceberg** dzięki wirtualizacji metadanych: tabele Iceberg są widoczne jako Delta i odwrotnie."
+    },
+    {
+     "type": "heading",
+     "text": "Ścieżki i adresy"
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Ta sama tabela, trzy sposoby adresowania",
+     "code": "# Ścieżka względna w notebooku (domyślny Lakehouse)\nTables/fakt_sprzedaz\n\n# Adres HTTPS zgodny z ADLS Gen2\nhttps://onelake.dfs.fabric.microsoft.com/Sprzedaz/Sprzedaz_LH.Lakehouse/Tables/fakt_sprzedaz\n\n# Adres ABFS (sterownik Hadoop, np. Spark poza Fabric)\nabfss://Sprzedaz@onelake.dfs.fabric.microsoft.com/Sprzedaz_LH.Lakehouse/Tables/fakt_sprzedaz",
+     "caption": "Hierarchia OneLake jest widoczna w każdym adresie: \"workspace\", element z typem, folder i tabela. Ponieważ OneLake mówi językiem API ADLS Gen2, z tymi adresami poradzą sobie narzędzia Azure, np. Azure Storage Explorer czy Databricks."
+    },
+    {
+     "type": "heading",
+     "text": "Kto płaci za OneLake"
+    },
+    {
+     "type": "text",
+     "text": "Rozliczenie OneLake ma dwie części. **Magazyn** jest płatny za GB miesięcznie (pay-as-you-go) i **nie zużywa CU** z \"capacity\". Dane są rozliczane nawet wtedy, gdy \"capacity\" jest wstrzymana. **Operacje**, czyli odczyty, zapisy i listowanie plików, zużywają CU z \"capacity\" \"workspace\", z którego pochodzi żądanie.\n\nOd 2026 r. OneLake oferuje też **warstwy magazynu hot, cool i cold** (znane z Azure Storage) z politykami cyklu życia, dzięki którym rzadko używane dane można przenieść do tańszej warstwy. Domyślnie wszystko trafia do hot. Do tego dochodzą **soft delete** (usunięte pliki są domyślnie przechowywane 7 dni) oraz opcjonalna replikacja do regionu zapasowego (BCDR). Koszty szczegółowo omówimy w module 11."
+    },
+    {
+     "type": "barchart",
+     "title": "Ile kopii tej samej tabeli sprzedaży?",
+     "caption": "Przykład poglądowy z typowej organizacji przed Fabric i po wdrożeniu OneLake ze shortcuts.",
+     "bars": [
+      {
+       "label": "Przed: ERP + replika SQL",
+       "value": 2
+      },
+      {
+       "label": "Przed: eksporty CSV",
+       "value": 1
+      },
+      {
+       "label": "Przed: Dataflow Gen1",
+       "value": 1
+      },
+      {
+       "label": "Przed: modele Import",
+       "value": 3
+      },
+      {
+       "label": "Po: tabela gold w OneLake",
+       "value": 1
+      }
+     ],
+     "unit": "kopie"
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj pojęcie OneLake",
+     "pairs": [
+      {
+       "left": "Tenant",
+       "right": "Korzeń OneLake; dokładnie jeden"
+      },
+      {
+       "left": "Workspace",
+       "right": "Folder najwyższego poziomu w OneLake"
+      },
+      {
+       "left": "Tables",
+       "right": "Zarządzany obszar tabel Delta w Lakehouse"
+      },
+      {
+       "left": "Files",
+       "right": "Obszar na dowolne pliki i surowe dane"
+      },
+      {
+       "left": "ADLS Gen2",
+       "right": "Technologia magazynu pod OneLake"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f02-l1-c1",
+      "type": "single",
+      "question": "Wrzuciłeś plik `klienci.csv` do folderu Files w \"Lakehouse\". Kolega nie widzi go w \"SQL analytics endpoint\". Dlaczego?",
+      "options": [
+       "Bo CSV jest niedozwolony w OneLake",
+       "Bo kolega nie ma licencji Pro",
+       "Bo endpoint SQL odświeża się raz w miesiącu",
+       "Bo endpoint SQL widzi tylko tabele Delta w folderze Tables; plik w Files trzeba najpierw załadować jako tabelę"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Folder Files to obszar niezarządzany: pliki nie są automatycznie tabelami. \"SQL analytics endpoint\" pokazuje tabele Delta z folderu Tables. Plik należy załadować do tabeli, np. opcją \"Load to Tables\", \"notebookiem\" lub \"Dataflow Gen2\". CSV jest w OneLake w pełni dozwolony."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Gdzie dziś leżą Twoje \"pliki pomocnicze\" do raportów: mapowania, budżety, cenniki w Excelu? Jak wyglądałoby ich miejsce w OneLake (Files, Tables, a może \"shortcut\" do SharePointa)?",
+     "answer": "Częsty stan to Excele w prywatnych OneDrive’ach i na SharePoincie, podpięte do wielu modeli. W OneLake można je umieścić w Files (surowe) i przetworzyć do tabel w Tables, żeby wszystkie modele korzystały z tej samej wersji. Jeśli biznes musi nadal edytować plik w Excelu, dobrym rozwiązaniem jest \"shortcut\" do OneDrive/SharePoint (lekcja 3) plus transformacja do tabeli Delta."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Wrzuć to do Files, potem zrobimy z tego tabelę\" – typowy przepływ landing zone → Tables.\n\n\"To jest w OneLake, więc każdy silnik to przeczyta\" – skrót myślowy dla formatu Delta.\n\n\"Podaj mi ABFS path\" – prośba o adres `abfss://…` do użycia w Spark lub poza Fabric.\n\n\"OneLake to OneDrive for data\" – slogan Microsoftu; usłyszysz go na każdym szkoleniu."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "OneLake to jedno logiczne jezioro na tenant, zbudowane na ADLS Gen2; nie da się go utworzyć ani usunąć.",
+      "Hierarchia: tenant → workspace → item → foldery (w Lakehouse: Tables i Files).",
+      "Tables to zarządzane tabele Delta widoczne dla SQL i Direct Lake; Files to dowolne pliki, np. dane surowe.",
+      "Prawie wszystkie elementy zapisują dane jako Delta Parquet, więc wiele silników czyta tę samą kopię.",
+      "Magazyn płacisz za GB (bez CU); operacje zużywają CU; są warstwy hot/cool/cold i soft delete."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "OneLake",
+     "definition": "Jedno, logiczne jezioro danych na tenant Fabric, zbudowane na ADLS Gen2, wspólne dla wszystkich workloadów."
+    },
+    {
+     "term": "ADLS Gen2",
+     "definition": "Azure Data Lake Storage Gen2: hierarchiczny magazyn obiektów Azure, na którym zbudowano OneLake i którego API OneLake obsługuje."
+    },
+    {
+     "term": "Tables (Lakehouse)",
+     "definition": "Zarządzany obszar Lakehouse, w którym każdy podfolder to tabela Delta widoczna dla Spark, SQL i Power BI."
+    },
+    {
+     "term": "Files (Lakehouse)",
+     "definition": "Niezarządzany obszar Lakehouse na dowolne pliki i foldery, np. dane surowe."
+    },
+    {
+     "term": "Namespace",
+     "definition": "Wspólna przestrzeń nazw i ścieżek; OneLake ma jedną przestrzeń nazw dla całego tenanta."
+    },
+    {
+     "term": "ABFS path",
+     "definition": "Adres w formacie abfss://workspace@onelake.dfs.fabric.microsoft.com/... używany przez Spark i narzędzia Hadoop."
+    },
+    {
+     "term": "Storage tiers",
+     "definition": "Warstwy magazynu OneLake (hot, cool, cold) o różnych cenach przechowywania i dostępu."
+    },
+    {
+     "term": "Soft delete",
+     "definition": "Mechanizm przechowywania usuniętych plików przez określony czas (domyślnie 7 dni) z możliwością odzyskania."
+    },
+    {
+     "term": "OneLake availability",
+     "definition": "Opcja w elementach takich jak Eventhouse czy semantic model, która udostępnia ich dane w OneLake jako tabele Delta."
+    }
+   ],
+   "resources": [
+    {
+     "title": "OneLake, the OneDrive for data",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/onelake-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Oficjalny przegląd OneLake: hierarchia, shortcuts, mirroring, formaty i dostęp."
+    },
+    {
+     "title": "OneLake capacity consumption",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/onelake-consumption",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak rozliczany jest magazyn i operacje OneLake, w tym przez shortcuts i przy pauzie capacity."
+    },
+    {
+     "title": "OneLake storage tiers",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/onelake-storage-tiers",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Warstwy hot, cool i cold oraz kiedy się opłacają."
+    },
+    {
+     "title": "Lakehouse tutorial: introduction",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/tutorial-lakehouse-introduction",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 45,
+     "note": "Praktyczny tutorial, w którym sam utworzysz Lakehouse i zobaczysz Tables oraz Files."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f02-l1-q1",
+     "type": "single",
+     "question": "Architekt proponuje \"osobny OneLake dla działu finansów, żeby oddzielić dane\". Co jest nie tak z tą propozycją?",
+     "options": [
+      "Separacja jest możliwa tylko przez osobne pliki .pbix",
+      "Nic, można tworzyć dowolnie wiele OneLake’ów",
+      "OneLake może mieć tylko dział IT",
+      "Każdy tenant ma dokładnie jeden OneLake; separację zapewniają workspace’y, uprawnienia i domeny"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "OneLake jest jeden na tenant. Dane działów oddziela się na poziomie \"workspace’ów\" (osobne role i \"capacity\"), uprawnień do elementów, ról OneLake security i domen."
+    },
+    {
+     "id": "f02-l1-q2",
+     "type": "single",
+     "question": "Dlaczego \"notebook\" Spark może przeczytać tabelę zapisaną przez \"Warehouse\" bez eksportu?",
+     "options": [
+      "Nie może, potrzebny jest pipeline",
+      "Bo Spark i Warehouse to ten sam silnik",
+      "Bo Warehouse kopiuje każdą tabelę do Spark w nocy",
+      "Bo Warehouse zapisuje tabele w otwartym formacie Delta Parquet w OneLake, który rozumie także Spark"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Wspólny format Delta Parquet w OneLake sprawia, że różne silniki czytają tę samą kopię danych. Spark i silnik T-SQL to różne silniki, a żadne nocne kopiowanie nie jest potrzebne."
+    },
+    {
+     "id": "f02-l1-q3",
+     "type": "multi",
+     "question": "Które stwierdzenia o rozliczaniu OneLake są prawdziwe? (zaznacz wszystkie)",
+     "options": [
+      "Odczyty i zapisy zużywają CU z capacity",
+      "Magazyn jest rozliczany za GB i nie zużywa CU",
+      "Dane w OneLake są zawsze darmowe",
+      "Gdy capacity jest wstrzymana, za przechowywane dane nadal się płaci"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Magazyn płacisz za GB niezależnie od stanu \"capacity\", a operacje zużywają CU. Darmowy jest tylko określony magazyn, np. dla replik \"Mirroring\" do limitu zależnego od SKU."
+    },
+    {
+     "id": "f02-l1-q4",
+     "type": "single",
+     "question": "Gdzie w \"Lakehouse\" najlepiej umieścić surowe pliki JSON pobrane z API, zanim je przetworzysz?",
+     "options": [
+      "W semantic model",
+      "W ustawieniach workspace",
+      "W folderze Files",
+      "W folderze Tables, bezpośrednio jako pliki JSON"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Files to miejsce na dowolne pliki, np. dane surowe w landing zone. Tables jest przeznaczony na tabele Delta. Pliki JSON wrzucone do Tables nie staną się tabelami. \"Semantic model\" nie jest magazynem plików."
+    },
+    {
+     "id": "f02-l1-q5",
+     "type": "truefalse",
+     "question": "Prawda czy fałsz: dane wszystkich workspace’ów są fizycznie przechowywane w jednym centrum danych, bo OneLake jest jeden.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. OneLake to jedna logiczna przestrzeń nazw, ale dane każdego \"workspace\" są przechowywane w regionie \"capacity\", do której \"workspace\" jest przypisany."
+    }
+   ]
+  },
+  {
+   "id": "f02-l2",
+   "title": "Delta Lake i Parquet: dlaczego otwarty format ma znaczenie",
+   "subtitle": "Kolumny jak w VertiPaq, dziennik transakcji jak w bazie i podróże w czasie: co naprawdę siedzi w folderze tabeli Delta.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, dlaczego Parquet jest formatem kolumnowym i co to daje analityce",
+    "Opiszesz budowę tabeli Delta: pliki Parquet plus dziennik _delta_log",
+    "Użyjesz pojęć ACID, time travel i schema enforcement we właściwym kontekście",
+    "Wyjaśnisz, czym jest V-Order i kiedy ma znaczenie dla Power BI"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Zrób eksperyment myślowy. Masz plik CSV z 50 mln wierszy sprzedaży i 40 kolumnami, a raport potrzebuje tylko sumy kolumny `Kwota` dla 2026 r. Żeby ją policzyć, silnik musi przeczytać **cały plik**, wiersz po wierszu, wszystkie 40 kolumn. A gdy w połowie zapisu nowego pliku coś się wysypie, część czytelników zobaczy pół pliku.\n\nTe dwa problemy, czyli marnotrawny odczyt i brak transakcji, rozwiązują dwie warstwy, na których stoi cały OneLake: **Parquet** i **Delta Lake**. Dobra wiadomość: jedną z nich znasz lepiej, niż myślisz."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Parquet to VertiPaq na dysku",
+     "text": "Silnik VertiPaq w Power BI przechowuje dane **kolumnami**, koduje je słownikowo i kompresuje ciągi powtarzających się wartości. Dlatego model 10 GB w CSV mieści się w 1 GB pamięci, a suma kolumny jest błyskawiczna.\n\n**Parquet** robi to samo, tylko w pliku na dysku: dane są podzielone na grupy wierszy (row groups), a w każdej z nich zapisane kolumnami, z kodowaniem słownikowym, RLE i kompresją. Silnik, który potrzebuje dwóch kolumn, czyta tylko te dwie."
+    },
+    {
+     "type": "heading",
+     "text": "Parquet: format kolumnowy"
+    },
+    {
+     "type": "text",
+     "text": "**Apache Parquet** to otwarty, kolumnowy format plików. Każdy plik ma **row groups** (np. po milion wierszy), w nich **column chunks**, a w stopce metadane: schemat oraz statystyki min/max dla każdej kolumny w każdej grupie. Dzięki statystykom silnik może pominąć całe grupy wierszy, np. wszystkie, w których maksymalna data jest mniejsza niż 2026-01-01. To tzw. **data skipping** albo \"predicate pushdown\".\n\nParquet ma jednak ograniczenie: to tylko **pliki**. Nie ma transakcji, nie wie, które pliki tworzą \"aktualną\" tabelę, i nie umie zaktualizować jednego wiersza bez przepisania pliku."
+    },
+    {
+     "type": "barchart",
+     "title": "Ten sam zbiór, różne formaty (poglądowo)",
+     "caption": "Przykład poglądowy: 50 mln wierszy sprzedaży. Realne proporcje zależą od danych, ale 5–10× mniej miejsca w Parquet to typowy wynik.",
+     "bars": [
+      {
+       "label": "CSV",
+       "value": 10.0
+      },
+      {
+       "label": "CSV skompresowany (gzip)",
+       "value": 2.6
+      },
+      {
+       "label": "Parquet (snappy)",
+       "value": 1.6
+      },
+      {
+       "label": "Parquet z V-Order",
+       "value": 1.3
+      }
+     ],
+     "unit": "GB"
+    },
+    {
+     "type": "heading",
+     "text": "Delta Lake: Parquet + dziennik transakcji"
+    },
+    {
+     "type": "text",
+     "text": "**Delta Lake** dodaje do plików Parquet **dziennik transakcji** w folderze `_delta_log`. Każda operacja na tabeli (INSERT, UPDATE, DELETE, MERGE, zmiana schematu) to nowy **commit**: plik JSON z numerem wersji, który zapisuje, jakie pliki Parquet dodano, a jakie usunięto. Co kilka commitów powstaje **checkpoint** w Parquet, żeby czytelnik nie musiał przeglądać tysięcy plików JSON.\n\nCzytelnik zawsze najpierw czyta dziennik, a dopiero potem wskazane w nim pliki. Dlatego nigdy nie zobaczy \"pół zapisu\". Albo commit się udał i widzi nową wersję, albo się nie udał i widzi poprzednią."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Co jest w folderze tabeli Delta",
+     "code": "Tables/fakt_sprzedaz/\n├── _delta_log/\n│   ├── 00000000000000000000.json   ← wersja 0: CREATE + pierwszy zapis\n│   ├── 00000000000000000001.json   ← wersja 1: INSERT z dnia 2026-12-01\n│   ├── 00000000000000000002.json   ← wersja 2: MERGE (korekty)\n│   └── 00000000000000000010.checkpoint.parquet\n├── part-00000-a1b2….snappy.parquet\n├── part-00001-c3d4….snappy.parquet\n└── part-00002-e5f6….snappy.parquet   ← plik dodany przez MERGE",
+     "caption": "Pliki Parquet to dane, a `_delta_log` to \"spis treści\". UPDATE nie zmienia istniejących plików: zapisuje nowe, a w dzienniku oznacza stare jako usunięte. Fizycznie stare pliki zostają, dopóki nie usunie ich VACUUM."
+    },
+    {
+     "type": "diagram",
+     "kind": "cycle",
+     "title": "Życie commita w Delta",
+     "caption": "Każdy zapis przechodzi tę samą pętlę. Dziennik jest jedynym źródłem prawdy o tym, które pliki tworzą tabelę.",
+     "items": [
+      {
+       "label": "Czytaj dziennik",
+       "sub": "ustal aktualną wersję N"
+      },
+      {
+       "label": "Zapisz nowe pliki",
+       "sub": "Parquet, jeszcze niewidoczne"
+      },
+      {
+       "label": "Commit N+1",
+       "sub": "atomowy zapis JSON do _delta_log"
+      },
+      {
+       "label": "Czytelnicy",
+       "sub": "od teraz widzą wersję N+1"
+      },
+      {
+       "label": "Konflikt?",
+       "sub": "ponów, jeśli ktoś był pierwszy"
+      }
+     ],
+     "center": "_delta_log"
+    },
+    {
+     "type": "heading",
+     "text": "Co daje dziennik transakcji"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Funkcja",
+      "Co to znaczy",
+      "Dlaczego obchodzi to BI"
+     ],
+     "rows": [
+      [
+       "ACID",
+       "Zapis jest atomowy, spójny, izolowany i trwały",
+       "Raport nie zobaczy połowy ładowania"
+      ],
+      [
+       "Time travel",
+       "Odczyt tabeli w dawnej wersji lub z danej chwili",
+       "Audyt, porównanie \"przed i po\", odtworzenie błędu"
+      ],
+      [
+       "Schema enforcement",
+       "Zapis z niezgodnym schematem jest odrzucany",
+       "Brak cichych zmian typów, które psują model"
+      ],
+      [
+       "Schema evolution",
+       "Kontrolowane dodawanie kolumn (opcja przy zapisie)",
+       "Nowa kolumna nie wymaga przebudowy tabeli"
+      ],
+      [
+       "MERGE / UPDATE / DELETE",
+       "Modyfikacja wierszy w jeziorze",
+       "Wzorce SCD i korekty bez pełnego przeładowania"
+      ]
+     ]
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Time travel w Spark SQL (notebook)",
+     "code": "-- Historia operacji na tabeli\nDESCRIBE HISTORY fakt_sprzedaz;\n\n-- Tabela taka, jaka była w wersji 1\nSELECT SUM(Kwota) FROM fakt_sprzedaz VERSION AS OF 1;\n\n-- Albo na konkretną chwilę\nSELECT SUM(Kwota) FROM fakt_sprzedaz TIMESTAMP AS OF '2026-12-01 08:00:00';",
+     "caption": "DESCRIBE HISTORY pokazuje commity: kto, kiedy i jaką operację wykonał. VERSION AS OF i TIMESTAMP AS OF czytają tabelę w dawnej wersji, o ile stare pliki nie zostały usunięte przez VACUUM (domyślna retencja to 7 dni). \"Warehouse\" ma własną składnię time travel w T-SQL (moduł 4)."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Mały plik, duży problem",
+     "text": "Każdy mały zapis, np. co minutę 100 wierszy, tworzy nowy mały plik Parquet. Po miesiącu tabela ma dziesiątki tysięcy plików, a każde zapytanie musi je wszystkie otworzyć. To **small file problem**. Rozwiązuje go **OPTIMIZE**, który łączy małe pliki w duże, a **VACUUM** sprząta pliki niepotrzebne już żadnej wersji. Obie operacje poznasz w module 3."
+    },
+    {
+     "type": "heading",
+     "text": "V-Order: sekretny składnik Microsoftu"
+    },
+    {
+     "type": "text",
+     "text": "**V-Order** to optymalizacja zapisu plików Parquet opracowana przez Microsoft. Stosuje sortowanie, rozkład row groups, kodowanie słownikowe i kompresję w stylu VertiPaq. Pliki pozostają **w 100% zgodne ze standardem Parquet**, więc każde narzędzie je przeczyta, ale silniki Fabric, zwłaszcza Power BI w \"Direct Lake\" i silnik SQL, czytają je wyraźnie szybciej.\n\nCena to wolniejszy zapis (Microsoft podaje średnio ok. 15%). Dlatego w nowszych \"workspace’ach\" Spark domyślnie **nie** stosuje V-Order: zakłada obciążenia nastawione na zapis. Włączasz go świadomie dla tabel czytanych przez raporty, np. w warstwie gold, właściwością tabeli lub profilem \"readHeavy\". \"Warehouse\" stosuje V-Order domyślnie. Praktykę omówimy w modułach 3 i 8."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Delta i Iceberg: koniec wojny formatów?",
+     "text": "Drugim popularnym otwartym formatem tabel jest **Apache Iceberg** (Snowflake, AWS, Google). OneLake obsługuje oba dzięki **wirtualizacji metadanych**: do tabeli Iceberg automatycznie generuje wirtualny dziennik Delta, a do tabeli Delta wirtualne metadane Iceberg. Snowflake może więc czytać Twoje tabele Delta jako Iceberg, a Fabric tabele Iceberg jako Delta, bez kopiowania."
+    },
+    {
+     "type": "flashcards",
+     "title": "Delta w pigułce",
+     "cards": [
+      {
+       "front": "Parquet",
+       "back": "Kolumnowy format plików z row groups i statystykami min/max."
+      },
+      {
+       "front": "_delta_log",
+       "back": "Dziennik transakcji: commity JSON + checkpointy Parquet."
+      },
+      {
+       "front": "Commit",
+       "back": "Atomowy zapis nowej wersji tabeli do dziennika."
+      },
+      {
+       "front": "Time travel",
+       "back": "Odczyt tabeli w dawnej wersji lub z danej chwili."
+      },
+      {
+       "front": "VACUUM",
+       "back": "Usuwa pliki niepotrzebne żadnej wersji w okresie retencji."
+      },
+      {
+       "front": "V-Order",
+       "back": "Optymalizacja zapisu Parquet w stylu VertiPaq; szybszy odczyt."
+      }
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Co się dzieje przy MERGE",
+     "prompt": "Ułóż kroki operacji MERGE na tabeli Delta.",
+     "items": [
+      "Silnik czyta _delta_log i ustala aktualną wersję",
+      "Wyszukuje pliki z wierszami do zmiany",
+      "Zapisuje nowe pliki Parquet z poprawionymi wierszami",
+      "Zapisuje commit: dodane nowe pliki, usunięte stare",
+      "Czytelnicy widzą nową wersję; stare pliki czekają na VACUUM"
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f02-l2-c1",
+      "type": "single",
+      "question": "Ktoś wczoraj błędnie wykonał DELETE na tabeli gold. Jak najszybciej sprawdzić, jakie były dane przed tą operacją?",
+      "options": [
+       "Przeładować całe źródło ERP",
+       "Nie da się, Delta nie przechowuje historii",
+       "Odczytać tabelę z wersji sprzed DELETE (time travel: VERSION AS OF lub TIMESTAMP AS OF), o ile VACUUM nie usunął starych plików",
+       "Odświeżyć semantic model"
+      ],
+      "answer": [
+       2
+      ],
+      "explanation": "Dziennik Delta przechowuje wersje, a stare pliki zostają do czasu VACUUM (domyślnie retencja 7 dni). Time travel pozwala odczytać, a następnie przywrócić dane (np. RESTORE w Spark). Odświeżenie modelu niczego nie przywróci, a pełne przeładowanie źródła to ostateczność."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Jakie problemy z Twojej praktyki w Power BI rozwiązałoby time travel? Pomyśl o sytuacji, gdy ktoś pytał: \"dlaczego wczoraj raport pokazywał inne liczby?\".",
+     "answer": "Klasyczny przypadek: liczby w raporcie zmieniły się po nocnym odświeżeniu i nikt nie wie, czy to korekta w źródle, czy błąd ładowania. Z Delta możesz porównać tabelę dziś i wczoraj (VERSION AS OF), zobaczyć w DESCRIBE HISTORY, jaka operacja i kiedy zmieniła dane, oraz w razie błędu przywrócić poprzednią wersję. W świecie modeli Import ta wiedza przepadała przy każdym odświeżeniu."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"To jest zwykła Delta, przeczyta to wszystko\" – argument za otwartym formatem.\n\n\"Tabela ma 40 tysięcy małych plików, trzeba ją zoptymalizować\" – small file problem i OPTIMIZE.\n\n\"Cofnij się time travelem do wersji sprzed loadu\" – odczyt starej wersji tabeli.\n\n\"Gold zapisujemy z V-Orderem pod Direct Lake\" – świadome włączenie V-Order dla tabel raportowych.\n\n\"Delta czy Iceberg?\" – w OneLake coraz częściej odpowiedź brzmi: oba."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Parquet to kolumnowy, skompresowany format plików, podobny ideowo do VertiPaq; czyta się tylko potrzebne kolumny.",
+      "Delta = pliki Parquet + dziennik _delta_log z commitami JSON i checkpointami.",
+      "Dziennik daje ACID, time travel, schema enforcement i operacje MERGE/UPDATE/DELETE w jeziorze.",
+      "Małe pliki szkodzą wydajności (OPTIMIZE), a stare wersje sprząta VACUUM (domyślnie 7 dni retencji).",
+      "V-Order przyspiesza odczyt w Fabric kosztem wolniejszego zapisu; OneLake obsługuje też Iceberg przez wirtualizację metadanych."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Apache Parquet",
+     "definition": "Otwarty, kolumnowy format plików z kompresją, kodowaniem i statystykami min/max dla grup wierszy."
+    },
+    {
+     "term": "Row group",
+     "definition": "Fragment pliku Parquet (grupa wierszy), w którym dane zapisane są kolumnami; jednostka pomijania danych."
+    },
+    {
+     "term": "Delta Lake",
+     "definition": "Otwarty format tabel: pliki Parquet plus dziennik transakcji _delta_log; domyślny w Fabric."
+    },
+    {
+     "term": "_delta_log",
+     "definition": "Folder z dziennikiem transakcji tabeli Delta: commity JSON i checkpointy Parquet."
+    },
+    {
+     "term": "ACID",
+     "definition": "Gwarancje transakcji: atomowość, spójność, izolacja i trwałość."
+    },
+    {
+     "term": "Time travel",
+     "definition": "Odczyt tabeli Delta w poprzedniej wersji (VERSION AS OF) lub z danej chwili (TIMESTAMP AS OF)."
+    },
+    {
+     "term": "Schema enforcement",
+     "definition": "Odrzucanie zapisów, których schemat nie pasuje do schematu tabeli."
+    },
+    {
+     "term": "V-Order",
+     "definition": "Opracowana przez Microsoft optymalizacja zapisu Parquet (sortowanie, kodowanie, kompresja), przyspieszająca odczyt w silnikach Fabric."
+    },
+    {
+     "term": "VACUUM",
+     "definition": "Operacja usuwająca pliki danych, których nie potrzebuje już żadna wersja tabeli w okresie retencji."
+    },
+    {
+     "term": "Apache Iceberg",
+     "definition": "Inny otwarty format tabel; OneLake udostępnia tabele Iceberg jako Delta i odwrotnie dzięki wirtualizacji metadanych."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Lakehouse and Delta tables",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-and-delta-tables",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak Fabric używa Delta jako formatu tabel w Lakehouse."
+    },
+    {
+     "title": "Delta Lake table optimization and V-Order",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/delta-optimization-and-v-order",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Czym jest V-Order, jak go włączać i dlaczego w nowych workspace’ach jest domyślnie wyłączony w Spark."
+    },
+    {
+     "title": "Delta Lake table format interoperability",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/delta-lake-interoperability",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Które funkcje Delta obsługują poszczególne silniki Fabric."
+    },
+    {
+     "title": "Use Iceberg tables with OneLake",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/onelake-iceberg-tables",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Wirtualizacja metadanych Delta ↔ Iceberg w praktyce."
+    },
+    {
+     "title": "Delta Lake documentation",
+     "url": "https://docs.delta.io/latest/delta-intro.html",
+     "kind": "docs",
+     "source": "Delta Lake (Linux Foundation)",
+     "minutes": 20,
+     "note": "Źródłowa dokumentacja formatu: dziennik, time travel, MERGE."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f02-l2-q1",
+     "type": "single",
+     "question": "Raport potrzebuje 3 z 60 kolumn tabeli. Dlaczego zapytanie na Parquet jest dużo szybsze niż na CSV?",
+     "options": [
+      "Bo Parquet nie jest skompresowany",
+      "Bo CSV nie obsługuje liczb",
+      "Bo Parquet przechowuje dane kolumnami, więc silnik czyta tylko potrzebne kolumny i może pomijać grupy wierszy dzięki statystykom",
+      "Bo Parquet zawsze trzyma dane w pamięci RAM"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Format kolumnowy i statystyki min/max pozwalają czytać tylko potrzebne kolumny i pomijać row groups. Parquet jest skompresowany (to dodatkowa zaleta), dane leżą na dysku, a CSV obsługuje liczby, tylko jako tekst."
+    },
+    {
+     "id": "f02-l2-q2",
+     "type": "single",
+     "question": "Co sprawia, że czytelnik tabeli Delta nigdy nie zobaczy \"połowy\" trwającego zapisu?",
+     "options": [
+      "Delta zapisuje dane wyłącznie w nocy",
+      "Power BI ukrywa niepełne dane",
+      "Pliki Parquet są blokowane na czas zapisu",
+      "Czytelnik ustala zawartość tabeli na podstawie _delta_log, a nowa wersja pojawia się dopiero po atomowym commicie"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Nowe pliki są niewidoczne, dopóki commit nie trafi do dziennika. Czytelnicy widzą więc albo starą, albo nową wersję. Nie ma tu blokowania plików ani okien czasowych, a Power BI nie ma z tym nic wspólnego."
+    },
+    {
+     "id": "f02-l2-q3",
+     "type": "multi",
+     "question": "Które funkcje zapewnia dziennik transakcji Delta? (zaznacz wszystkie)",
+     "options": [
+      "Odrzucanie zapisów z niezgodnym schematem",
+      "Automatyczne tworzenie miar DAX",
+      "Time travel do poprzednich wersji",
+      "Operacje MERGE, UPDATE i DELETE"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "Dziennik umożliwia time travel, schema enforcement i modyfikacje wierszy. Miary DAX powstają w \"semantic model\", a nie w formacie tabel."
+    },
+    {
+     "id": "f02-l2-q4",
+     "type": "single",
+     "question": "Twój \"notebook\" co 5 minut dopisuje kilkaset wierszy do tabeli. Po tygodniu zapytania wyraźnie zwolniły. Co jest najbardziej prawdopodobną przyczyną?",
+     "options": [
+      "Problem małych plików: tysiące małych plików Parquet; pomoże OPTIMIZE",
+      "Brak licencji Pro",
+      "Time travel jest wyłączony",
+      "Za dużo kolumn w tabeli"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Częste małe zapisy tworzą tysiące małych plików, które silnik musi otworzyć przy każdym zapytaniu. OPTIMIZE łączy je w większe pliki. Liczba kolumn, licencje i time travel nie tłumaczą tego objawu."
+    },
+    {
+     "id": "f02-l2-q5",
+     "type": "single",
+     "question": "Który opis V-Order jest poprawny?",
+     "options": [
+      "Inna nazwa dla time travel",
+      "Tryb przechowywania semantic model",
+      "Optymalizacja zapisu plików Parquet, zgodna ze standardem, która przyspiesza odczyt w silnikach Fabric kosztem wolniejszego zapisu",
+      "Własnościowy format Microsoftu, którego nie przeczytają inne narzędzia"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "V-Order zmienia sposób zapisu (sortowanie, kodowanie, kompresja), ale pliki pozostają standardowym Parquet. Przyspiesza odczyt, zwłaszcza w \"Direct Lake\" i SQL, kosztem zapisu. Nie jest to time travel ani tryb modelu."
+    }
+   ]
+  },
+  {
+   "id": "f02-l3",
+   "title": "Shortcuts: dane bez kopiowania",
+   "subtitle": "ADLS Gen2, S3, GCS, Dataverse, SharePoint i inne workspace’y widoczne w Twoim Lakehouse jak zwykłe foldery, bez jednego bajtu skopiowanych danych.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, czym jest \"shortcut\" i czym różni się od kopii danych",
+    "Rozróżnisz shortcuts wewnętrzne i zewnętrzne oraz wymienisz obsługiwane źródła",
+    "Opiszesz, jak shortcuts autoryzują dostęp, jak działa cache i kto płaci za odczyt",
+    "Zdecydujesz, kiedy użyć shortcut, a kiedy kopii lub \"Mirroring\""
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Zespół marketingu ma 2 TB danych kampanii w Amazon S3. Zespół finansów ma swoje tabele w innym \"workspace\". Ty potrzebujesz jednego i drugiego w swoim \"Lakehouse\", żeby zbudować model ROI. Stara szkoła mówi: zbuduj dwa \"pipeline’y\", skopiuj, ustaw harmonogramy, módl się, żeby kopie nie rozjechały się ze źródłem.\n\nW Fabric robisz dwa **\"shortcuts\"** w kilka minut. Dane zostają tam, gdzie są, a w Twoim \"Lakehouse\" pojawiają się jako zwykłe foldery i tabele. To prawdopodobnie najczęściej powtarzane zdanie w projektach Fabric: **\"zrób shortcut zamiast kopiować\"**."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Skrót na pulpicie i \"Dodaj skrót do Mojego dysku\"",
+     "text": "Skrót na pulpicie Windows nie kopiuje programu: wskazuje miejsce, gdzie program naprawdę leży. Usunięcie skrótu nie usuwa programu. W OneDrive możesz dodać do swojego dysku folder udostępniony przez kogoś innego. Widzisz go u siebie, ale zmiany autora widzisz natychmiast, bo to wciąż jego folder.\n\n\"Shortcut\" w OneLake to dokładnie to: **symboliczne łącze** do danych w innym miejscu OneLake lub w zewnętrznym magazynie."
+    },
+    {
+     "type": "heading",
+     "text": "Jak działa shortcut"
+    },
+    {
+     "type": "text",
+     "text": "**Shortcut** to obiekt w OneLake, który wskazuje inną lokalizację (target path). W miejscu, gdzie go tworzysz (shortcut path), wygląda jak zwykły folder. Każdy silnik czytający OneLake, czyli Spark, \"SQL analytics endpoint\", Power BI w \"Direct Lake\" czy KQL, widzi go przezroczyście. Zmiany w źródle są widoczne od razu, bo nic nie jest kopiowane.\n\nShortcuts tworzysz w **\"Lakehouse\"** (w folderze Tables tylko na najwyższym poziomie, w Files na dowolnym poziomie) oraz w **bazach KQL**, gdzie działają jak tabele zewnętrzne. Jeśli target w Tables zawiera tabelę Delta (lub Iceberg), \"Lakehouse\" automatycznie rozpozna ją jako tabelę, łącznie ze schematem."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Jeden Lakehouse, wiele źródeł",
+     "caption": "Linie przerywane to shortcuts: dane fizycznie zostają w źródle, a Lakehouse pokazuje je jako foldery i tabele.",
+     "nodes": [
+      {
+       "id": "lh",
+       "label": "Lakehouse Analityka",
+       "x": 50,
+       "y": 50,
+       "sub": "Twoje tabele + shortcuts"
+      },
+      {
+       "id": "s3",
+       "label": "Amazon S3",
+       "x": 12,
+       "y": 15,
+       "sub": "kampanie marketingu"
+      },
+      {
+       "id": "adls",
+       "label": "ADLS Gen2",
+       "x": 88,
+       "y": 15,
+       "sub": "dane partnera"
+      },
+      {
+       "id": "ws",
+       "label": "Workspace Finanse",
+       "x": 12,
+       "y": 85,
+       "sub": "Lakehouse lub Warehouse"
+      },
+      {
+       "id": "sp",
+       "label": "SharePoint / OneDrive",
+       "x": 88,
+       "y": 85,
+       "sub": "pliki Excel biznesu"
+      },
+      {
+       "id": "pbi",
+       "label": "Semantic model",
+       "x": 50,
+       "y": 92,
+       "sub": "Direct Lake"
+      }
+     ],
+     "edges": [
+      {
+       "from": "lh",
+       "to": "s3",
+       "label": "shortcut",
+       "dashed": true
+      },
+      {
+       "from": "lh",
+       "to": "adls",
+       "label": "shortcut",
+       "dashed": true
+      },
+      {
+       "from": "lh",
+       "to": "ws",
+       "label": "shortcut",
+       "dashed": true
+      },
+      {
+       "from": "lh",
+       "to": "sp",
+       "label": "shortcut",
+       "dashed": true
+      },
+      {
+       "from": "pbi",
+       "to": "lh",
+       "label": "czyta"
+      }
+     ],
+     "height": 70
+    },
+    {
+     "type": "heading",
+     "text": "Rodzaje shortcuts"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Rodzaj",
+      "Przykłady źródeł",
+      "Uwagi"
+     ],
+     "rows": [
+      [
+       "Wewnętrzne (OneLake)",
+       "Lakehouse, Warehouse, KQL database, SQL database, mirrored database, semantic model",
+       "Ten sam lub inny workspace; typy elementów nie muszą się zgadzać"
+      ],
+      [
+       "Azure",
+       "ADLS Gen2, Azure Blob Storage",
+       "Przez połączenie (connection) z poświadczeniami"
+      ],
+      [
+       "Inne chmury",
+       "Amazon S3, S3-compatible, Google Cloud Storage",
+       "Opcjonalny cache ogranicza koszty transferu"
+      ],
+      [
+       "Microsoft 365 i Dataverse",
+       "Dataverse (Dynamics 365, Power Apps), OneDrive i SharePoint",
+       "Dane aplikacji biznesowych bez ETL"
+      ],
+      [
+       "Tabele Iceberg",
+       "Tabele Iceberg w obsługiwanych magazynach",
+       "Widoczne w Fabric jako Delta"
+      ],
+      [
+       "Lokalne",
+       "Magazyny on-premises lub w sieci prywatnej",
+       "Przez on-premises data gateway (OPDG)"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Bezpieczeństwo: czyja tożsamość?"
+    },
+    {
+     "type": "text",
+     "text": "To najważniejszy niuans. Przy **shortcut wewnętrznym** OneLake sprawdza uprawnienia **użytkownika, który czyta dane**: musi on mieć dostęp do danych w miejscu docelowym. Shortcut nie jest więc \"tylnymi drzwiami\" do cudzego \"workspace\". Uwaga na wyjątek: przy dostępie przez silniki w trybie delegowanym (np. \"Direct Lake\" na SQL albo T-SQL w trybie \"Delegated identity\") do źródła trafia tożsamość właściciela elementu, a nie użytkownika (moduł 8 i lekcja 6).\n\nPrzy **shortcut zewnętrznym** (ADLS, S3, GCS…) dostęp odbywa się przez **połączenie** z zapisanymi poświadczeniami (np. klucz, SAS, service principal). Każdy, kto ma dostęp do shortcut w Fabric, czyta dane z uprawnieniami tego połączenia. Dlatego dostęp do takiego \"Lakehouse\" trzeba kontrolować w Fabric, np. rolami OneLake security."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Usuwanie przez shortcut kasuje dane w źródle",
+     "text": "Usunięcie samego shortcut usuwa tylko łącze: dane w źródle zostają nietknięte. Ale jeśli **wejdziesz do środka** shortcut i usuniesz plik lub folder, a masz uprawnienia zapisu w źródle, to **usuniesz go w źródle**. Traktuj zawartość shortcut jak cudzy folder, a nie jak swoją kopię."
+    },
+    {
+     "type": "heading",
+     "text": "Koszty, cache i limity"
+    },
+    {
+     "type": "text",
+     "text": "Kto płaci za odczyt przez shortcut? Operacje są rozliczane na **\"capacity\" konsumenta**, czyli \"workspace\", w którym utworzono shortcut. Za magazyn płaci właściciel danych. Przy źródłach zewnętrznych dostawca chmury może dodatkowo naliczyć opłaty za transfer (**egress**). Dlatego dla S3, S3-compatible, GCS i shortcuts przez gateway możesz włączyć **cache** w ustawieniach \"workspace\": pliki są przechowywane od 1 do 28 dni, a pliki większe niż 1 GB nie są cache’owane.\n\nWarto znać kilka limitów: do 100 000 shortcuts na element, maksymalnie 5 shortcuts w łańcuchu (shortcut do shortcut…) i nazwy bez znaków `%` i `+`."
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "Shortcut czyta się jak zwykłą tabelę",
+     "code": "# PySpark w notebooku: shortcut w Tables jest tabelą Delta\ndf = spark.read.format(\"delta\").load(\"Tables/kampanie_s3\")\n\n# albo Spark SQL przez nazwę tabeli\ndf2 = spark.sql(\"SELECT kanal, SUM(koszt) AS koszt FROM kampanie_s3 GROUP BY kanal\")\ndisplay(df2)",
+     "caption": "Kod nie wie, że dane fizycznie leżą w Amazon S3. Ten sam shortcut zobaczysz w \"SQL analytics endpoint\" jako tabelę `dbo.kampanie_s3`, a \"semantic model\" w \"Direct Lake\" może ją czytać bezpośrednio."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Shortcut transformations",
+     "text": "Masz w źródle pliki CSV, JSON lub Excel zamiast tabel Delta? **Shortcut transformations** potrafią automatycznie zamienić pliki za shortcut w tabelę Delta, która sama się synchronizuje ze źródłem. Wersja oparta na AI potrafi np. podsumować teksty, wykryć sentyment czy usunąć dane osobowe (PII) z plików tekstowych. Sprawdź aktualny status tych funkcji przed użyciem produkcyjnym."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Shortcut",
+      "points": [
+       "Zero kopii, dane zawsze aktualne",
+       "Konfiguracja w minuty",
+       "Wymaga otwartego formatu (Delta, Iceberg, pliki)",
+       "Wydajność zależy od źródła i sieci",
+       "Idealny do data mesh i współdzielenia"
+      ]
+     },
+     "right": {
+      "title": "Kopia (pipeline / Copy job)",
+      "points": [
+       "Dane zduplikowane, opóźnienie odświeżania",
+       "Trzeba zbudować i utrzymać ładowanie",
+       "Możesz zmienić format i strukturę",
+       "Dane lokalnie w OneLake, przewidywalna wydajność",
+       "Dobra przy ciężkich transformacjach lub słabym źródle"
+      ]
+     }
+    },
+    {
+     "type": "steps",
+     "title": "Tworzenie shortcut do innego workspace",
+     "steps": [
+      {
+       "title": "Otwórz Lakehouse",
+       "text": "W eksploratorze kliknij ... przy folderze Tables (lub Files)."
+      },
+      {
+       "title": "New shortcut",
+       "text": "Wybierz Microsoft OneLake jako źródło (dla zewnętrznych: ADLS, S3 itd.)."
+      },
+      {
+       "title": "Wskaż element",
+       "text": "Wybierz Lakehouse lub Warehouse z innego workspace, do którego masz dostęp."
+      },
+      {
+       "title": "Wybierz tabele",
+       "text": "Zaznacz tabele lub schemat; możesz utworzyć wiele shortcuts naraz."
+      },
+      {
+       "title": "Sprawdź",
+       "text": "Tabela pojawi się z ikoną łącza; zapytaj ją w SQL analytics endpoint."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f02-l3-c1",
+      "type": "single",
+      "question": "Kolega utworzył shortcut do \"Lakehouse\" zespołu HR i dziwi się, że analityk z jego \"workspace\" dostaje błąd odmowy dostępu. Dlaczego?",
+      "options": [
+       "Trzeba włączyć cache",
+       "Shortcut wewnętrzny sprawdza uprawnienia użytkownika czytającego w miejscu docelowym; analityk nie ma dostępu do danych HR",
+       "Shortcuts działają tylko dla administratorów tenanta",
+       "Shortcuts nie działają między workspace’ami"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "OneLake autoryzuje dostęp przez shortcut wewnętrzny tożsamością użytkownika, który czyta dane, więc analityk potrzebuje uprawnień w \"Lakehouse\" HR. To zabezpieczenie, a nie błąd. Shortcuts działają między \"workspace’ami\", a cache dotyczy tylko źródeł zewnętrznych."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Od problemu do rozwiązania",
+     "prompt": "Ułóż kroki decyzji: dane partnera w ADLS Gen2 mają trafić do modelu.",
+     "items": [
+      "Sprawdź format danych w źródle (Delta, Parquet, CSV?)",
+      "Utwórz połączenie z odpowiednimi poświadczeniami",
+      "Utwórz shortcut w Tables (dla Delta) lub Files (dla plików)",
+      "Dla plików: przekształć je do tabeli Delta",
+      "Zabezpiecz dostęp rolami w Fabric i podłącz model"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Wymień dwa zbiory danych w Twojej firmie, które dziś są kopiowane między zespołami lub systemami. Czy mogłyby zostać zastąpione shortcuts? Co mogłoby stanąć na przeszkodzie (format, wydajność, bezpieczeństwo)?",
+     "answer": "Typowi kandydaci: wspólne wymiary (produkty, klienci, kalendarz) kopiowane do wielu hurtowni oraz dane z jeziora zespołu data science w ADLS. Przeszkody to najczęściej format zamknięty (baza SQL bez eksportu: wtedy raczej \"Mirroring\"), słaba wydajność zdalnego źródła (wtedy cache lub kopia), koszty egress między chmurami oraz potrzeba silnych transformacji. Ważne też, kto ma uprawnienia do połączenia przy shortcuts zewnętrznych."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Zrób shortcut zamiast kopiować\" – mantra projektów Fabric.\n\n\"Mamy shortcut do Unity Catalogu\" – dostęp do tabel Databricks bez kopiowania (często przez \"Mirroring\" metadanych).\n\n\"Shortcut się wysypał, bo ktoś przeniósł folder\" – shortcut wskazuje ścieżkę i łamie się, gdy target zostanie przeniesiony lub usunięty.\n\n\"Włącz cache na S3, bo egress nas zje\" – ograniczanie kosztów transferu między chmurami."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Shortcut to symboliczne łącze w OneLake: dane zostają w źródle, a wszystkie silniki widzą je jak lokalny folder lub tabelę.",
+      "Źródła: inne elementy OneLake, ADLS Gen2, Blob, S3, S3-compatible, GCS, Dataverse, OneDrive/SharePoint, tabele Iceberg, magazyny lokalne przez gateway.",
+      "Shortcut wewnętrzny autoryzuje tożsamością czytającego; zewnętrzny korzysta z poświadczeń połączenia.",
+      "Operacje płaci capacity konsumenta; cache (1–28 dni) dla S3, GCS i gateway ogranicza koszty transferu.",
+      "Usunięcie shortcut nie rusza źródła, ale usunięcie plików wewnątrz shortcut tak (przy uprawnieniach zapisu)."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Shortcut",
+     "definition": "Obiekt w OneLake wskazujący dane w innej lokalizacji (OneLake lub zewnętrznej), widoczny jak zwykły folder lub tabela, bez kopiowania danych."
+    },
+    {
+     "term": "Internal shortcut",
+     "definition": "Shortcut do innego elementu OneLake, np. Lakehouse lub Warehouse w tym samym lub innym workspace."
+    },
+    {
+     "term": "External shortcut",
+     "definition": "Shortcut do magazynu poza OneLake, np. ADLS Gen2, Amazon S3, Google Cloud Storage lub Dataverse."
+    },
+    {
+     "term": "Target path / shortcut path",
+     "definition": "Miejsce, na które wskazuje shortcut, oraz miejsce, w którym shortcut jest widoczny."
+    },
+    {
+     "term": "Connection",
+     "definition": "Zapisane w Fabric dane połączenia z poświadczeniami, używane m.in. przez shortcuts zewnętrzne."
+    },
+    {
+     "term": "Shortcut caching",
+     "definition": "Przechowywanie odczytanych plików ze źródeł zewnętrznych (S3, GCS, gateway) przez 1–28 dni, by ograniczyć koszty transferu."
+    },
+    {
+     "term": "Egress",
+     "definition": "Opłata naliczana przez dostawcę chmury za transfer danych na zewnątrz jego sieci."
+    },
+    {
+     "term": "On-premises data gateway (OPDG)",
+     "definition": "Brama danych umożliwiająca dostęp do źródeł lokalnych lub w sieci prywatnej, także dla shortcuts."
+    },
+    {
+     "term": "Shortcut transformations",
+     "definition": "Funkcja automatycznie zamieniająca pliki za shortcut (np. CSV) w synchronizowaną tabelę Delta, także z transformacjami AI."
+    }
+   ],
+   "resources": [
+    {
+     "title": "OneLake shortcuts",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/onelake-shortcuts",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Pełny opis: rodzaje, źródła, autoryzacja, cache, usuwanie i limity."
+    },
+    {
+     "title": "Create a OneLake shortcut",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/create-onelake-shortcut",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Instrukcja krok po kroku dla shortcuts wewnętrznych."
+    },
+    {
+     "title": "OneLake Shortcuts – Everything you need to know!",
+     "url": "https://datamozart.substack.com/p/onelake-shortcuts-everything-you",
+     "kind": "article",
+     "source": "Data Mozart (Nikola Ilic)",
+     "minutes": 15,
+     "note": "Przystępne wyjaśnienie koncepcji z przykładami; część szczegółów (np. lista źródeł) sprawdź w aktualnej dokumentacji."
+    },
+    {
+     "title": "Virtualize your existing data into OneLake with shortcuts",
+     "url": "https://www.youtube.com/watch?v=rFy3LCY5hok",
+     "kind": "video",
+     "source": "Microsoft (Azure Synapse Analytics channel)",
+     "minutes": 15,
+     "note": "Prezentacja zespołu produktowego o idei shortcuts i wirtualizacji danych."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f02-l3-q1",
+     "type": "single",
+     "question": "Usunąłeś shortcut `kampanie_s3` z folderu Tables. Co stało się z danymi w Amazon S3?",
+     "options": [
+      "Zostały przeniesione do OneLake",
+      "Zostały zarchiwizowane w warstwie cold",
+      "Zostały usunięte razem z shortcut",
+      "Nic: usunięcie shortcut usuwa tylko łącze, dane w źródle zostają"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Shortcuts nie usuwają kaskadowo: usunięcie samego shortcut nie wpływa na źródło. Inaczej jest przy usuwaniu plików wewnątrz shortcut, gdy masz uprawnienia zapisu w źródle: wtedy kasujesz je w źródle."
+    },
+    {
+     "id": "f02-l3-q2",
+     "type": "single",
+     "question": "Raport czyta przez shortcut dane z Google Cloud Storage i rachunek za transfer w GCP rośnie. Co najprościej pomoże?",
+     "options": [
+      "Zmiana licencji użytkowników na PPU",
+      "Usunięcie semantic model",
+      "Przeniesienie raportu do My workspace",
+      "Włączenie cache dla shortcuts w ustawieniach workspace (OneLake)"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Cache dla shortcuts (S3, S3-compatible, GCS, gateway) przechowuje pliki w OneLake przez 1–28 dni, więc kolejne odczyty nie generują opłat za egress. Licencje i lokalizacja raportu nie mają wpływu na transfer."
+    },
+    {
+     "id": "f02-l3-q3",
+     "type": "multi",
+     "question": "Gdzie możesz utworzyć shortcut? (zaznacz wszystkie)",
+     "options": [
+      "W folderze Tables Lakehouse (na najwyższym poziomie)",
+      "W bazie KQL",
+      "W folderze Files Lakehouse (na dowolnym poziomie)",
+      "Wewnątrz miary DAX"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Shortcuts tworzy się w \"Lakehouse\" (Tables: tylko najwyższy poziom; Files: dowolny) oraz w bazach KQL, gdzie działają jak tabele zewnętrzne. Miary DAX nie są lokalizacją w OneLake."
+    },
+    {
+     "id": "f02-l3-q4",
+     "type": "single",
+     "question": "Shortcut do ADLS Gen2 korzysta z połączenia z kluczem konta magazynu. Kto może czytać te dane w Fabric?",
+     "options": [
+      "Nikt, shortcuts zewnętrzne są tylko do zapisu",
+      "Każdy, kto ma dostęp do shortcut w Fabric, bo odczyt idzie przez poświadczenia połączenia; dostęp trzeba więc kontrolować w Fabric",
+      "Tylko właściciel klucza",
+      "Wyłącznie użytkownicy z kontem AWS"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Shortcuts zewnętrzne delegują autoryzację przez połączenie. Użytkownik z dostępem do \"Lakehouse\" (lub do roli OneLake security obejmującej shortcut) czyta dane z uprawnieniami połączenia. Dlatego ważna jest kontrola dostępu po stronie Fabric."
+    },
+    {
+     "id": "f02-l3-q5",
+     "type": "single",
+     "question": "Kiedy kopia danych (np. \"Copy job\") jest lepsza niż shortcut?",
+     "options": [
+      "Gdy chcesz uniknąć duplikacji danych",
+      "Gdy dane są już w formacie Delta w innym workspace",
+      "Gdy źródło jest wolne lub zamknięte, potrzebujesz ciężkich transformacji albo przewidywalnej wydajności i niezależności od źródła",
+      "Zawsze, bo shortcuts są wolne"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Shortcut jest domyślnym wyborem dla danych w otwartym formacie, zwłaszcza wewnątrz OneLake. Kopia ma sens, gdy źródło jest słabe lub odległe, gdy dane wymagają transformacji lub gdy nie chcesz zależeć od dostępności źródła. Unikanie duplikacji to argument za shortcut, nie przeciw niemu."
+    }
+   ]
+  },
+  {
+   "id": "f02-l4",
+   "title": "Mirroring: repliki baz w czasie zbliżonym do rzeczywistego",
+   "subtitle": "Azure SQL, SQL Server, Snowflake, Cosmos DB, Oracle i inne źródła odbite w OneLake jako tabele Delta, bez pisania jednego pipeline’u.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, czym jest \"Mirroring\" i czym różni się od shortcuts i klasycznego ETL",
+    "Rozróżnisz database mirroring, metadata mirroring i open mirroring",
+    "Opiszesz, co powstaje w workspace po skonfigurowaniu mirroringu i jak jest rozliczany",
+    "Wybierzesz właściwą metodę (Mirroring, shortcut, pipeline) dla danego źródła"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Twoja firma ma bazę Azure SQL obsługującą sklep internetowy. Zarząd chce dashboard z zamówieniami \"na teraz\", a DBA stanowczo zabrania ciężkich zapytań DirectQuery w godzinach szczytu. Dotąd odpowiedzią był nocny ETL i raport z danymi z wczoraj.\n\n**Mirroring** w Fabric zmienia tę rozmowę. Wskazujesz bazę, wybierasz tabele, a Fabric sam utrzymuje ich kopię w OneLake, aktualizowaną w ciągu sekund lub minut od zmiany w źródle. Bez \"pipeline’ów\", bez harmonogramów i bez obciążania bazy zapytaniami analitycznymi."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Lustro w przedpokoju",
+     "text": "Lustro nie robi Ci zdjęcia raz dziennie. Pokazuje Cię na bieżąco, z niewielkim opóźnieniem, jakie potrzebuje światło. \"Mirroring\" działa podobnie: odbija zmiany ze źródła w OneLake na bieżąco. Lustro jest jednak **tylko do oglądania**. Nie poprawisz fryzury, malując po nim. Replika w OneLake też jest tylko do odczytu, a zmiany robi się w źródle."
+    },
+    {
+     "type": "heading",
+     "text": "Jak działa mirroring bazy"
+    },
+    {
+     "type": "text",
+     "text": "Przy **database mirroring** Fabric najpierw wykonuje pełną kopię początkową wybranych tabel, a potem odczytuje **tylko zmiany** ze źródła. Mechanizm zależy od bazy: np. SQL Server 2025 i Azure SQL czytają dziennik transakcji z dużą częstotliwością. Zmiany trafiają do strefy lądowania (landing zone) w OneLake, a stale działający replikator scala je z tabelami Delta. Według dokumentacji zmiany mogą być publikowane nawet co 15 sekund.\n\nW \"workspace\" powstaje element **mirrored database** oraz automatycznie **\"SQL analytics endpoint\"**. Dane od razu możesz czytać T-SQL-em, Sparkiem albo modelem w \"Direct Lake\", a także łączyć zapytaniami między bazami z \"Warehouse\" i \"Lakehouse\"."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Mirroring krok po kroku",
+     "caption": "Fabric zarządza całym procesem: od odczytu zmian po scalanie z tabelami Delta.",
+     "items": [
+      {
+       "label": "Baza źródłowa",
+       "sub": "Azure SQL, SQL Server, Oracle…"
+      },
+      {
+       "label": "Odczyt zmian",
+       "sub": "dziennik transakcji / CDC"
+      },
+      {
+       "label": "Landing zone",
+       "sub": "pliki zmian w OneLake"
+      },
+      {
+       "label": "Replikator",
+       "sub": "scala zmiany z Delta"
+      },
+      {
+       "label": "Mirrored database",
+       "sub": "Delta + SQL endpoint"
+      },
+      {
+       "label": "Power BI / Spark",
+       "sub": "Direct Lake, T-SQL"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Trzy rodzaje mirroringu"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Rodzaj",
+      "Co robi",
+      "Przykładowe źródła"
+     ],
+     "rows": [
+      [
+       "Database mirroring",
+       "Replikuje dane do OneLake jako tabele Delta",
+       "Azure SQL Database, Azure SQL MI, SQL Server, Azure Database for PostgreSQL, Cosmos DB, Oracle, Google BigQuery, SAP"
+      ],
+      [
+       "Metadata mirroring",
+       "Synchronizuje tylko katalog (schematy, tabele); dane czyta przez shortcuts",
+       "Azure Databricks (Unity Catalog), Snowflake, Dremio"
+      ],
+      [
+       "Open mirroring",
+       "Twoja aplikacja lub partner zapisuje zmiany do landing zone według otwartej specyfikacji",
+       "Rozwiązania partnerów (np. Striim, Oracle GoldenGate, CData) lub własny kod"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Lista źródeł szybko rośnie. Według dokumentacji z końca 2026 r. m.in. Google BigQuery jest już GA, a np. Azure Database for MySQL i listy SharePoint są w \"preview\". Zawsze sprawdzaj stronę \"What is Mirroring in Fabric?\". Ciekawostka: **\"SQL database in Fabric\"** jest replikowana do OneLake tym samym mechanizmem, automatycznie i bez konfiguracji.\n\n**Open mirroring** to furtka dla każdego źródła, którego Microsoft nie obsługuje natywnie. Piszesz zmiany (wstawienia, aktualizacje, usunięcia) jako pliki Parquet do landing zone, a Fabric zajmuje się scalaniem."
+    },
+    {
+     "type": "heading",
+     "text": "Ile to kosztuje"
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Replikacja za darmo, zapytania za CU",
+     "text": "Na płatnych \"capacities\" **moc obliczeniowa replikacji jest darmowa** i nie zużywa CU. **Magazyn replik też jest darmowy** do limitu: 1 TB na każdą CU \"capacity\", czyli F64 daje 64 TB na dane z mirroringu. Płacisz normalnie za **zapytania** do zreplikowanych danych (SQL, Spark, Power BI) i za magazyn ponad limit. Warunek: \"capacity\" musi działać. Gdy jest wstrzymana, replikacja stoi, a magazyn jest rozliczany normalnie."
+    },
+    {
+     "type": "linechart",
+     "title": "Jak stare są dane w raporcie w ciągu doby",
+     "caption": "Ilustracja: nocny ETL o 2:00, ładowanie co 4 godziny i Mirroring. Mirroring utrzymuje opóźnienie rzędu sekund–minut przez całą dobę.",
+     "xLabel": "Godzina",
+     "yLabel": "Wiek danych (godziny)",
+     "series": [
+      {
+       "name": "Nocny ETL",
+       "points": [
+        [
+         0,
+         22
+        ],
+        [
+         2,
+         24
+        ],
+        [
+         2.1,
+         0
+        ],
+        [
+         24,
+         22
+        ]
+       ]
+      },
+      {
+       "name": "Ładowanie co 4 h",
+       "points": [
+        [
+         0,
+         0
+        ],
+        [
+         4,
+         4
+        ],
+        [
+         4.1,
+         0
+        ],
+        [
+         8,
+         4
+        ],
+        [
+         8.1,
+         0
+        ],
+        [
+         12,
+         4
+        ],
+        [
+         12.1,
+         0
+        ],
+        [
+         16,
+         4
+        ],
+        [
+         16.1,
+         0
+        ],
+        [
+         20,
+         4
+        ],
+        [
+         20.1,
+         0
+        ],
+        [
+         24,
+         4
+        ]
+       ]
+      },
+      {
+       "name": "Mirroring",
+       "points": [
+        [
+         0,
+         0.05
+        ],
+        [
+         24,
+         0.05
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Mirroring, shortcut czy pipeline?"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Sytuacja",
+      "Najlepszy wybór",
+      "Dlaczego"
+     ],
+     "rows": [
+      [
+       "Baza operacyjna (Azure SQL, Oracle) i potrzeba świeżych danych",
+       "Mirroring (database)",
+       "Replikacja zmian bez ETL; format zamknięty wymaga kopii"
+      ],
+      [
+       "Tabele Delta/Iceberg w ADLS, S3 lub innym workspace",
+       "Shortcut",
+       "Format otwarty: czytasz na miejscu, zero kopii"
+      ],
+      [
+       "Cały katalog Databricks lub Snowflake",
+       "Metadata mirroring",
+       "Synchronizacja katalogu + shortcuts do danych"
+      ],
+      [
+       "Źródło spoza listy, które umie wysyłać zmiany",
+       "Open mirroring",
+       "Otwarta specyfikacja landing zone"
+      ],
+      [
+       "API, pliki, złożone transformacje przy ładowaniu",
+       "Pipeline, Copy job lub Dataflow Gen2",
+       "Pełna kontrola nad ładowaniem (moduł 5)"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Ograniczenia, o których warto pamiętać",
+     "text": "Replika jest **tylko do odczytu**. Nie każdy typ danych i nie każda konfiguracja źródła jest obsługiwana (każde źródło ma własną stronę \"limitations\"). Są limity liczby tabel, a zmiany schematu w źródle bywają obsługiwane z ograniczeniami. Mirroring nie jest też narzędziem transformacji: dostajesz wierną kopię tabel źródłowych, a modelowanie gwiazdy nadal robisz sam, w widokach, \"notebookach\" lub \"Warehouse\"."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj rodzaj mirroringu",
+     "pairs": [
+      {
+       "left": "Database mirroring",
+       "right": "Ciągła replikacja danych do tabel Delta"
+      },
+      {
+       "left": "Metadata mirroring",
+       "right": "Tylko katalog; dane przez shortcuts"
+      },
+      {
+       "left": "Open mirroring",
+       "right": "Własna aplikacja pisze zmiany do landing zone"
+      },
+      {
+       "left": "SQL database in Fabric",
+       "right": "Replikowana automatycznie, bez konfiguracji"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f02-l4-c1",
+      "type": "single",
+      "question": "Dyrektor IT pyta, czy mirroring Azure SQL \"zje nam pół capacity F64 na samą replikację\". Co odpowiesz?",
+      "options": [
+       "Mirroring działa tylko na trialu",
+       "Tak, replikacja zużywa większość CU",
+       "Mirroring wymaga osobnej licencji per użytkownik",
+       "Nie: moc replikacji na płatnej capacity jest darmowa, a magazyn replik jest bezpłatny do 1 TB na CU; CU zużywają dopiero zapytania do danych"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Według dokumentacji obliczenia replikacji nie zużywają CU, a F64 daje 64 TB darmowego magazynu dla replik. Koszt pojawia się przy zapytaniach (SQL, Spark, Power BI) i przy magazynie ponad limit. \"Capacity\" musi jednak działać."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Które bazy operacyjne w Twojej firmie są dziś źródłem nocnych ładowań do raportów? Dla których z nich Mirroring dałby największą wartość biznesową, a gdzie mogłyby pojawić się przeszkody (wersja bazy, sieć, typy danych, uprawnienia DBA)?",
+     "answer": "Najlepsi kandydaci to bazy, z których raporty potrzebują świeżych danych (zamówienia, magazyn, obsługa klienta), i bazy, na które DBA nie wpuszczają DirectQuery. Przeszkody: nieobsługiwana wersja lub konfiguracja (np. ograniczenia dla SQL Server na Linuksie lub z włączonym CDC), sieć prywatna wymagająca gateway, nieobsługiwane typy kolumn, a także proces zgody DBA na odczyt dziennika. Warto zacząć od jednej bazy i kilku tabel."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Zmirrorujmy to zamiast ETL-a\" – zamiana nocnych \"pipeline’ów\" na replikację.\n\n\"Mirroring jest za darmo\" – skrót myślowy: darmowa jest replikacja i magazyn do limitu, zapytania już nie.\n\n\"Replikacja stoi, bo ktoś spauzował capacity\" – mirroring wymaga działającej \"capacity\".\n\n\"Open mirroring przez partnera\" – użycie gotowego narzędzia, które pisze do landing zone.\n\n\"Lag mirroringu\" – opóźnienie między zmianą w źródle a widocznością w OneLake."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Mirroring utrzymuje w OneLake replikę tabel źródła jako Delta, z opóźnieniem rzędu sekund–minut, bez budowy pipeline’ów.",
+      "Rodzaje: database (replikacja danych), metadata (katalog + shortcuts), open (własne źródła przez landing zone).",
+      "Powstaje mirrored database + SQL analytics endpoint; dane są tylko do odczytu.",
+      "Replikacja nie zużywa CU, magazyn replik jest darmowy do 1 TB na CU; płacisz za zapytania; capacity musi działać.",
+      "Format zamknięty (baza) → Mirroring; format otwarty → shortcut; transformacje i API → pipeline lub Dataflow Gen2."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Mirroring",
+     "definition": "Funkcja Fabric replikująca bazy danych lub katalogi do OneLake w czasie zbliżonym do rzeczywistego, bez budowy pipeline’ów."
+    },
+    {
+     "term": "Database mirroring",
+     "definition": "Rodzaj mirroringu, który kopiuje dane ze źródła i na bieżąco scala zmiany z tabelami Delta w OneLake."
+    },
+    {
+     "term": "Metadata mirroring",
+     "definition": "Rodzaj mirroringu synchronizujący tylko katalog (schematy, tabele), z dostępem do danych przez shortcuts."
+    },
+    {
+     "term": "Open mirroring",
+     "definition": "Otwarta specyfikacja i API, dzięki którym dowolna aplikacja lub partner zapisuje zmiany do landing zone mirrored database."
+    },
+    {
+     "term": "Mirrored database",
+     "definition": "Element Fabric zawierający repliki tabel źródłowych w formacie Delta wraz z SQL analytics endpoint."
+    },
+    {
+     "term": "Landing zone",
+     "definition": "Obszar w OneLake, do którego trafiają pliki zmian przed scaleniem z tabelami Delta."
+    },
+    {
+     "term": "Change Data Capture (CDC)",
+     "definition": "Technika przechwytywania tylko zmienionych wierszy (wstawień, aktualizacji, usunięć) ze źródła."
+    },
+    {
+     "term": "Near real-time",
+     "definition": "Dostępność danych z opóźnieniem rzędu sekund lub minut, a nie godzin."
+    }
+   ],
+   "resources": [
+    {
+     "title": "What is Mirroring in Fabric?",
+     "url": "https://learn.microsoft.com/en-us/fabric/mirroring/overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Aktualna lista źródeł, rodzaje mirroringu, sposób działania i koszty."
+    },
+    {
+     "title": "Unify data with OneLake shortcuts and mirroring",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/unify-data",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Oficjalny przewodnik: kiedy shortcut, kiedy mirroring, jak je łączyć."
+    },
+    {
+     "title": "Open mirroring in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/mirroring/open-mirroring",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak działa landing zone i partnerzy open mirroring."
+    },
+    {
+     "title": "Mirroring Azure SQL Database",
+     "url": "https://learn.microsoft.com/en-us/fabric/mirroring/azure-sql-database",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Przykład konkretnego źródła: wymagania, konfiguracja i ograniczenia."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f02-l4-q1",
+     "type": "single",
+     "question": "Masz bazę Oracle z zamówieniami i potrzebujesz w Power BI danych sprzed kilku minut, bez obciążania bazy zapytaniami raportowymi. Co wybierasz?",
+     "options": [
+      "Ręczny eksport CSV co godzinę",
+      "Database mirroring Oracle do OneLake i model na replice",
+      "DirectQuery z raportu do Oracle",
+      "Shortcut do bazy Oracle"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Baza Oracle przechowuje dane w formacie zamkniętym, więc shortcut nie zadziała. Mirroring replikuje zmiany do Delta w OneLake. DirectQuery obciąża źródło, a eksport CSV jest ręczny i opóźniony."
+    },
+    {
+     "id": "f02-l4-q2",
+     "type": "single",
+     "question": "Czym metadata mirroring (np. dla Azure Databricks) różni się od database mirroring?",
+     "options": [
+      "Synchronizuje tylko katalog, a dane czyta na miejscu przez shortcuts, zamiast je kopiować",
+      "Niczym",
+      "Działa tylko dla plików CSV",
+      "Kopiuje dane dwa razy"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Metadata mirroring odwzorowuje katalog (schematy i tabele), a dostęp do danych w otwartym formacie zapewniają shortcuts, więc nie ma kopii. Database mirroring fizycznie replikuje dane, bo źródło ma format zamknięty."
+    },
+    {
+     "id": "f02-l4-q3",
+     "type": "multi",
+     "question": "Co powstaje w \"workspace\" po skonfigurowaniu mirroringu bazy? (zaznacz wszystkie)",
+     "options": [
+      "SQL analytics endpoint do zapytań T-SQL",
+      "Automatycznie zbudowany model gwiazdy z miarami",
+      "Element mirrored database z tabelami Delta",
+      "Pipeline, który trzeba ręcznie harmonogramować"
+     ],
+     "answer": [
+      0,
+      2
+     ],
+     "explanation": "Mirroring tworzy \"mirrored database\" i \"SQL analytics endpoint\". Nie modeluje danych w gwiazdę i nie wymaga \"pipeline’ów\": replikacją zarządza Fabric."
+    },
+    {
+     "id": "f02-l4-q4",
+     "type": "truefalse",
+     "question": "Prawda czy fałsz: replikacja mirroringu działa także wtedy, gdy capacity jest wstrzymana, bo nie zużywa CU.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Choć obliczenia replikacji nie zużywają CU, mirroring wymaga działającej \"capacity\". Gdy jest wstrzymana lub usunięta, dane nie są replikowane."
+    },
+    {
+     "id": "f02-l4-q5",
+     "type": "single",
+     "question": "Firma ma F32. Ile darmowego magazynu dla replik mirroringu jej przysługuje?",
+     "options": [
+      "32 TB (1 TB na każdą CU)",
+      "1 TB niezależnie od SKU",
+      "Nielimitowany",
+      "Nic, magazyn jest zawsze płatny"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Mirroring daje 1 TB darmowego magazynu na każdą CU \"capacity\", czyli F32 = 32 TB. Powyżej limitu i przy wstrzymanej \"capacity\" płaci się za magazyn OneLake normalnie."
+    }
+   ]
+  },
+  {
+   "id": "f02-l5",
+   "title": "Praca z OneLake: eksplorator, API i OneLake catalog",
+   "subtitle": "Jak dostać się do danych z Windows, z narzędzi Azure i z kodu, oraz jak znaleźć właściwe, zaufane dane w katalogu.",
+   "minutes": 30,
+   "objectives": [
+    "Użyjesz OneLake file explorer do pracy z plikami z poziomu Windows",
+    "Wyjaśnisz, jak narzędzia zgodne z ADLS Gen2 łączą się z OneLake",
+    "Opiszesz trzy karty OneLake catalog: Explore, Govern i Secure",
+    "Rozróżnisz poziomy endorsement: Promoted, Certified i Master data"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "OneLake to nie tylko miejsce, które \"widzą silniki Fabric\". To magazyn, do którego dostajesz się na wiele sposobów: z Eksploratora Windows, z Azure Storage Explorer, z Databricks, z Pythona na laptopie czy z Excela. A gdy danych są tysiące, potrzebujesz jeszcze **katalogu**, w którym znajdziesz właściwą, zaufaną tabelę, a nie jej piątą wersję roboczą.\n\nW tej lekcji poznasz \"drzwi\" do OneLake i \"OneLake catalog\", czyli następcę \"OneLake data hub\", który znasz z Power BI."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Biblioteka z wieloma wejściami",
+     "text": "Duża biblioteka ma główne wejście dla czytelników (portal Fabric), wejście służbowe dla dostawców (API ADLS), okienko zwrotów w ścianie (OneLake file explorer) i **katalog** przy wejściu (OneLake catalog). Katalog mówi, gdzie stoi książka, kto ją wydał i czy to wydanie zalecane przez bibliotekarzy (endorsement). Bez katalogu nawet najlepsza biblioteka jest stertą papieru."
+    },
+    {
+     "type": "heading",
+     "text": "Drzwi do OneLake"
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "Sposoby dostępu do OneLake",
+     "caption": "Wszystkie drogi prowadzą do tych samych danych i podlegają tym samym uprawnieniom Fabric (Microsoft Entra ID).",
+     "items": [
+      {
+       "label": "Portal Fabric",
+       "sub": "eksplorator Lakehouse, podgląd"
+      },
+      {
+       "label": "OneLake file explorer",
+       "sub": "dysk w Eksploratorze Windows"
+      },
+      {
+       "label": "API ADLS Gen2 / Blob",
+       "sub": "SDK, REST, abfss://"
+      },
+      {
+       "label": "Azure Storage Explorer",
+       "sub": "przeglądanie i upload"
+      },
+      {
+       "label": "Databricks, Synapse",
+       "sub": "silniki spoza Fabric"
+      },
+      {
+       "label": "OneLake catalog",
+       "sub": "odkrywanie i zarządzanie"
+      }
+     ],
+     "center": "OneLake"
+    },
+    {
+     "type": "heading",
+     "text": "OneLake file explorer"
+    },
+    {
+     "type": "text",
+     "text": "**OneLake file explorer** to aplikacja dla Windows (10 i 11), która dodaje OneLake jako węzeł w Eksploratorze Windows, podobnie jak OneDrive. Widzisz w nim swoje \"workspace’y\" i elementy, możesz przeciągać pliki CSV czy Excel do folderu Files i otwierać pliki lokalnie.\n\nSynchronizacja tworzy **placeholdery**: dane są pobierane dopiero po otwarciu pliku. Zmiany wykonane lokalnie trafiają do OneLake automatycznie, ale zmiany zrobione w OneLake przez innych trzeba czasem pobrać ręcznie (prawy przycisk → OneLake → \"Sync from OneLake\"). Pamiętaj też, że Windows nie rozróżnia wielkości liter w nazwach plików, a OneLake rozróżnia."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Kiedy file explorer jest najlepszy",
+     "text": "To idealne narzędzie dla analityków biznesowych, którzy co miesiąc dostarczają plik z budżetem lub mapowaniem. Zamiast wysyłać Excela mailem, wrzucają go do folderu Files w \"Lakehouse\", a \"pipeline\" lub \"notebook\" przetwarza go do tabeli. Do masowego ładowania danych lepsze są jednak \"pipelines\", \"Copy job\" lub API."
+    },
+    {
+     "type": "heading",
+     "text": "API zgodne z ADLS Gen2"
+    },
+    {
+     "type": "text",
+     "text": "OneLake obsługuje **API i SDK Azure Data Lake Storage Gen2 oraz Blob Storage**. W tym świecie \"workspace\" to kontener (file system), a element to folder z rozszerzeniem typu, np. `Sprzedaz_LH.Lakehouse`. Dzięki temu istniejące narzędzia, takie jak Azure Storage Explorer, Databricks, AzCopy czy własne skrypty, działają z OneLake po podmianie adresu konta na `onelake.dfs.fabric.microsoft.com`.\n\nUwierzytelnianie odbywa się przez **Microsoft Entra ID** (użytkownik lub service principal, jeśli administrator dopuścił je w ustawieniach tenanta), a OneLake egzekwuje te same uprawnienia co w portalu. Jeśli zależy Ci na rezydencji danych, używaj **regionalnego endpointu**, np. `westeurope-onelake.dfs.fabric.microsoft.com`."
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "Lista plików w OneLake z laptopa (Azure SDK)",
+     "code": "from azure.identity import DefaultAzureCredential\nfrom azure.storage.filedatalake import DataLakeServiceClient\n\nsvc = DataLakeServiceClient(\n    \"https://onelake.dfs.fabric.microsoft.com\",\n    credential=DefaultAzureCredential())\n\nws = svc.get_file_system_client(\"Sprzedaz\")   # workspace = file system\nfor p in ws.get_paths(\"Sprzedaz_LH.Lakehouse/Files/raw\"):\n    print(p.name)",
+     "caption": "To ten sam kod, który działałby z kontem ADLS Gen2; zmienia się tylko adres. \"Workspace\" pełni rolę kontenera, a ścieżka zaczyna się od elementu z typem. DefaultAzureCredential użyje Twojego logowania Entra ID (np. z Azure CLI)."
+    },
+    {
+     "type": "heading",
+     "text": "OneLake catalog: znajdź właściwe dane"
+    },
+    {
+     "type": "text",
+     "text": "**OneLake catalog** (dawniej \"OneLake data hub\") to centralne miejsce do odkrywania i zarządzania elementami w całym tenancie. Otwierasz go z lewego paska portalu. Jest też osadzony w Teams, Excelu i Copilot Studio, więc dane możesz znaleźć tam, gdzie pracujesz. Ma trzy karty.\n\n**Explore** pozwala wyszukiwać i filtrować elementy (po domenie, \"workspace\", typie, endorsement, tagach) oraz oglądać szczegóły: opis, właściciela, schemat, lineage i użycie. **Govern** pokazuje stan zarządzania danymi, którymi się opiekujesz: pokrycie etykietami, endorsement i rekomendowane działania. Coraz więcej funkcji z \"Admin portal\" trafia właśnie tu. **Secure** zbiera w jednym widoku role \"workspace’ów\" i role OneLake security."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Karta",
+      "Dla kogo",
+      "Typowe pytanie"
+     ],
+     "rows": [
+      [
+       "Explore",
+       "Każdy użytkownik",
+       "Gdzie jest certyfikowana tabela klientów i kto jest jej właścicielem?"
+      ],
+      [
+       "Govern",
+       "Właściciele danych, administratorzy",
+       "Które moje elementy nie mają etykiety poufności ani opisu?"
+      ],
+      [
+       "Secure",
+       "Administratorzy workspace’ów i danych",
+       "Kto ma dostęp do tego Lakehouse i przez jaką rolę?"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Endorsement: którym danym ufać"
+    },
+    {
+     "type": "text",
+     "text": "Fabric ma trzy poziomy **endorsement**, które znasz częściowo z Power BI. **Promoted** może nadać każdy, kto ma uprawnienia zapisu do elementu: \"uważam, że to warto polecić\". **Certified** nadają tylko upoważnieni recenzenci wskazani przez administratora: element spełnia standardy jakości organizacji. **Master data** (również tylko upoważnieni) oznacza dane, które organizacja uznaje za **jedyne źródło prawdy**, np. listę klientów czy kody produktów. Tę odznakę można nadać tylko elementom zawierającym dane, np. \"Lakehouse\" lub \"semantic model\".\n\nEndorsement wpływa na wyszukiwanie: elementy z odznaką są wyżej w katalogu i łatwiej je odróżnić od roboczych kopii."
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Poziomy zaufania",
+     "caption": "Im wyżej, tym bardziej organizacja ręczy za dane. Elementy bez odznaki też mogą być dobre, ale nikt formalnie tego nie potwierdził.",
+     "items": [
+      {
+       "label": "Master data",
+       "sub": "jedyne źródło prawdy; upoważnieni"
+      },
+      {
+       "label": "Certified",
+       "sub": "spełnia standardy; upoważnieni"
+      },
+      {
+       "label": "Promoted",
+       "sub": "polecane przez autora"
+      },
+      {
+       "label": "Bez endorsement",
+       "sub": "robocze, osobiste, testowe"
+      }
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj narzędzie do zadania",
+     "pairs": [
+      {
+       "left": "OneLake file explorer",
+       "right": "Analityk przeciąga plik budżetu do Files"
+      },
+      {
+       "left": "API ADLS Gen2",
+       "right": "Skrypt w Pythonie ładuje pliki z serwera"
+      },
+      {
+       "left": "OneLake catalog: Explore",
+       "right": "Szukasz certyfikowanego modelu sprzedaży"
+      },
+      {
+       "left": "OneLake catalog: Govern",
+       "right": "Sprawdzasz, którym elementom brakuje etykiet"
+      },
+      {
+       "left": "OneLake catalog: Secure",
+       "right": "Przeglądasz role dostępu do Lakehouse"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f02-l5-c1",
+      "type": "single",
+      "question": "Twój zespół chce oznaczyć \"Lakehouse\" z tabelą klientów jako oficjalne, jedyne źródło prawdy dla całej firmy. Która odznaka pasuje i kto może ją nadać?",
+      "options": [
+       "Sensitivity label, właściciel workspace",
+       "Master data, tylko upoważnieni recenzenci wskazani przez administratora Fabric",
+       "Certified, każdy użytkownik",
+       "Promoted, każdy z uprawnieniami zapisu"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "\"Master data\" oznacza dane uznane za jedyne źródło prawdy i może ją nadać tylko upoważniony recenzent. \"Promoted\" to rekomendacja autora, \"Certified\" też wymaga upoważnienia, ale oznacza spełnienie standardów jakości, a nie status źródła prawdy. Etykieta poufności służy ochronie informacji, a nie endorsement."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Jak dziś w Twojej organizacji ktoś nowy znajduje \"właściwy\" model lub tabelę? Co zmieniłoby wprowadzenie zasad endorsement i opisów w OneLake catalog?",
+     "answer": "Często odpowiedź brzmi: \"pytam na Teamsie, kto ma aktualny model\". Z OneLake catalog i jasnymi zasadami (kto certyfikuje, jakie kryteria, obowiązkowy opis i właściciel) nowa osoba filtruje po \"Certified\" lub \"Master data\" w swojej domenie i od razu widzi właściciela, lineage i schemat. Mniej duplikatów, mniej rozjazdów liczb, mniej pytań na czacie. Zasady zarządzania rozwiniemy w module 10."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Sprawdź w katalogu, czy jest certyfikowana wersja\" – zachęta do korzystania z endorsement.\n\n\"Wrzuć to przez file explorera\" – szybki upload pliku do Files.\n\n\"Podepnij się Storage Explorerem do OneLake\" – użycie narzędzia Azure z adresem OneLake.\n\n\"Data hub\" – stara nazwa, wciąż używana zamiast \"OneLake catalog\".\n\n\"To jest master data, nie róbcie własnych list klientów\" – egzekwowanie jednego źródła prawdy."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Do OneLake dostaniesz się z portalu, z OneLake file explorer (Windows), przez API ADLS Gen2/Blob i z narzędzi Azure.",
+      "W API workspace to kontener, a element to folder z typem; uwierzytelnianie przez Entra ID z tymi samymi uprawnieniami.",
+      "OneLake catalog (dawniej OneLake data hub) ma karty Explore, Govern i Secure i jest dostępny także w Teams, Excelu i Copilot Studio.",
+      "Endorsement: Promoted (autor), Certified (upoważnieni, standardy jakości), Master data (upoważnieni, jedyne źródło prawdy).",
+      "Opisy, właściciele i endorsement sprawiają, że katalog prowadzi do właściwych danych zamiast do kopii roboczych."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "OneLake file explorer",
+     "definition": "Aplikacja dla Windows integrująca OneLake z Eksploratorem Windows, z synchronizacją plików na żądanie."
+    },
+    {
+     "term": "OneLake catalog",
+     "definition": "Centralny katalog Fabric do odkrywania, zarządzania i zabezpieczania elementów; dawniej OneLake data hub."
+    },
+    {
+     "term": "Explore / Govern / Secure",
+     "definition": "Trzy karty OneLake catalog: wyszukiwanie elementów, stan zarządzania danymi oraz przegląd ról i uprawnień."
+    },
+    {
+     "term": "Endorsement",
+     "definition": "Oznaczanie zaufanych elementów odznakami Promoted, Certified lub Master data."
+    },
+    {
+     "term": "Promoted",
+     "definition": "Odznaka endorsement, którą może nadać każdy z uprawnieniami zapisu, by polecić element innym."
+    },
+    {
+     "term": "Certified",
+     "definition": "Odznaka nadawana przez upoważnionych recenzentów elementom spełniającym standardy jakości organizacji."
+    },
+    {
+     "term": "Master data",
+     "definition": "Odznaka dla elementów z danymi uznanymi za jedyne źródło prawdy, nadawana przez upoważnionych recenzentów."
+    },
+    {
+     "term": "Lineage",
+     "definition": "Widok zależności pokazujący, skąd pochodzą dane elementu i które elementy z niego korzystają."
+    },
+    {
+     "term": "Regional endpoint",
+     "definition": "Adres OneLake z prefiksem regionu, np. westeurope-onelake.dfs.fabric.microsoft.com, zapewniający, że ruch nie opuszcza regionu."
+    }
+   ],
+   "resources": [
+    {
+     "title": "OneLake file explorer",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/onelake-file-explorer",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Instalacja, synchronizacja i ograniczenia aplikacji dla Windows."
+    },
+    {
+     "title": "Connect to OneLake with APIs",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/onelake-access-api",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Format adresów, GUID-y, ABFS i regionalne endpointy."
+    },
+    {
+     "title": "OneLake catalog overview",
+     "url": "https://learn.microsoft.com/en-us/fabric/governance/onelake-catalog-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Karty Explore, Govern i Secure oraz integracje katalogu."
+    },
+    {
+     "title": "Endorsement overview",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/endorsement-promote-certify",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Promoted, Certified i Master data: kto może nadawać i jak."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f02-l5-q1",
+     "type": "single",
+     "question": "Analityczka ma co miesiąc dostarczać plik Excel z planem sprzedaży do \"Lakehouse\". Nie zna Fabric i nie chce uczyć się portalu. Co zaproponujesz?",
+     "options": [
+      "Mirroring jej laptopa",
+      "OneLake file explorer: przeciąga plik do folderu Files w Eksploratorze Windows",
+      "Pipeline z konektorem e-mail",
+      "Certyfikację pliku w katalogu"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "OneLake file explorer daje znajome doświadczenie dysku w Windows. Plik trafia do Files, a dalej przetwarza go \"pipeline\" lub \"notebook\". Mirroring nie dotyczy laptopów, a certyfikacja nie przenosi plików."
+    },
+    {
+     "id": "f02-l5-q2",
+     "type": "single",
+     "question": "Zespół Databricks chce czytać pliki z Twojego \"Lakehouse\" swoim istniejącym kodem dla ADLS Gen2. Co musi zmienić?",
+     "options": [
+      "Przepisać kod na KQL",
+      "Wyeksportować dane do CSV",
+      "Użyć adresu OneLake (onelake.dfs.fabric.microsoft.com, workspace jako kontener) i uwierzytelnić się przez Entra ID z odpowiednimi uprawnieniami w Fabric",
+      "Nic, OneLake jest publicznie dostępny"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "OneLake obsługuje API ADLS Gen2, więc wystarczy zmienić adres i zapewnić uprawnienia dla tożsamości Entra ID. OneLake nie jest publiczny, a KQL i eksport CSV są niepotrzebne."
+    },
+    {
+     "id": "f02-l5-q3",
+     "type": "multi",
+     "question": "Które stwierdzenia o OneLake catalog są prawdziwe? (zaznacz wszystkie)",
+     "options": [
+      "Służy do pisania miar DAX",
+      "Zastąpił OneLake data hub",
+      "Jest dostępny m.in. w Teams i Excelu",
+      "Ma karty Explore, Govern i Secure"
+     ],
+     "answer": [
+      1,
+      2,
+      3
+     ],
+     "explanation": "OneLake catalog to następca \"OneLake data hub\", z trzema kartami, osadzony też w Teams, Excelu i Copilot Studio. Miary DAX pisze się w \"semantic model\"."
+    },
+    {
+     "id": "f02-l5-q4",
+     "type": "single",
+     "question": "Właściciel modelu chce szybko pokazać, że jego \"semantic model\" jest polecany, ale nie jest upoważnionym recenzentem. Co może zrobić sam?",
+     "options": [
+      "Nadać odznakę Promoted",
+      "Nadać odznakę Certified",
+      "Nic, endorsement nadaje tylko Microsoft",
+      "Nadać odznakę Master data"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "\"Promoted\" może nadać każdy, kto ma uprawnienia zapisu do elementu. \"Certified\" i \"Master data\" wymagają upoważnienia przez administratora Fabric. Microsoft nie nadaje odznak."
+    },
+    {
+     "id": "f02-l5-q5",
+     "type": "truefalse",
+     "question": "Prawda czy fałsz: OneLake file explorer od razu pobiera na dysk lokalny wszystkie dane ze wszystkich Twoich workspace’ów.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Synchronizacja tworzy placeholdery (metadane plików), a dane są pobierane dopiero po otwarciu pliku, podobnie jak \"pliki na żądanie\" w OneDrive."
+    }
+   ]
+  },
+  {
+   "id": "f02-l6",
+   "title": "Bezpieczeństwo OneLake i wzorce dostępu",
+   "subtitle": "Control plane, data plane, role w workspace, uprawnienia elementów i role OneLake security: kto widzi jakie dane i przez które drzwi.",
+   "minutes": 30,
+   "objectives": [
+    "Rozróżnisz control plane (role, uprawnienia elementów) i data plane (OneLake security)",
+    "Wyjaśnisz, kogo dotyczą role OneLake security i jak działają z rolami workspace",
+    "Opiszesz, jak bezpieczeństwo działa przez shortcuts i SQL analytics endpoint",
+    "Dobierzesz wzorzec dostępu do typowego scenariusza"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Twój \"Lakehouse\" sprzedaży zawiera kolumnę `Marza` i dane wszystkich regionów. Handlowcy z regionu Północ mają widzieć tylko swoje wiersze i bez marży, i to niezależnie od tego, czy otworzą raport Power BI, zapytają przez SQL, czy uruchomią \"notebook\". W klasycznym Power BI RLS żył w modelu, więc każdy inny silnik był dziurą w płocie.\n\nOneLake wprowadza model bezpieczeństwa, który ma działać **na poziomie danych, we wszystkich silnikach**. Ta lekcja to fundamenty. Pełny obraz, czyli porównanie RLS w modelu, w \"Warehouse\" i w OneLake, poznasz w module 10."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Klucze do pokoju i sejf w pokoju",
+     "text": "Rola w \"workspace\" to **klucz do pokoju**: pozwala wejść, przestawiać meble i zapraszać gości. Uprawnienia elementu to **przepustka do jednej szafy** w pokoju, bez wstępu do reszty. Role OneLake security to **sejf z przegródkami**: decydują, które segregatory, a nawet które strony w segregatorze zobaczy gość, który ma tylko prawo oglądania.\n\nUwaga: kto ma klucz do pokoju z prawem przestawiania mebli (Admin, Member, Contributor), ten ma też dostęp do całego sejfu."
+    },
+    {
+     "type": "heading",
+     "text": "Dwie płaszczyzny: control plane i data plane"
+    },
+    {
+     "type": "text",
+     "text": "Microsoft opisuje bezpieczeństwo OneLake jako dwie płaszczyzny. **Control plane** decyduje, **co możesz robić z elementem**: tworzyć, konfigurować, udostępniać, usuwać. Ustawiasz ją rolami \"workspace\" i uprawnieniami elementów (udostępnianie, \"Manage permissions\").\n\n**Data plane** decyduje, **jakie dane widzisz lub zmieniasz**. W OneLake to **OneLake security**: role definiowane na elemencie (np. \"Lakehouse\") i zawężane do folderów, schematów, tabel, a nawet wierszy (RLS) i kolumn (CLS). OneLake security osiągnęło status GA w 2026 r. Niektóre rozszerzenia, np. egzekwowanie ról przez autoryzowane silniki zewnętrzne, są nadal w \"preview\"."
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Warstwy dostępu do danych w OneLake",
+     "caption": "Każda warstwa zawęża poprzednią. Role OneLake security działają dla Viewerów i osób z uprawnieniem do elementu.",
+     "items": [
+      {
+       "label": "Tenant settings",
+       "sub": "co w ogóle wolno w organizacji"
+      },
+      {
+       "label": "Role workspace",
+       "sub": "Admin, Member, Contributor, Viewer"
+      },
+      {
+       "label": "Uprawnienia elementu",
+       "sub": "Read, ReadData, ReadAll, Write"
+      },
+      {
+       "label": "Role OneLake security",
+       "sub": "foldery, schematy, tabele"
+      },
+      {
+       "label": "RLS i CLS",
+       "sub": "wiersze i kolumny w tabelach"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Kogo dotyczą role OneLake security"
+    },
+    {
+     "type": "text",
+     "text": "To kluczowa zasada: role OneLake security **ograniczają dostęp tylko użytkownikom z rolą Viewer lub z uprawnieniem Read do elementu**. Admin, Member i Contributor mają z definicji odczyt i zapis wszystkich danych w \"workspace\", więc role ich nie ograniczają. Jeśli ktoś ma widzieć tylko część danych, **nie może być Contributorem**.\n\nRole tworzą Admini i Memberzy. Każda rola ma uprawnienia (np. Read lub ReadWrite), zakres danych (tabele, foldery, schematy, opcjonalnie RLS i CLS) oraz członków (użytkownicy, grupy, tożsamości usług). OneLake security obsługuje tylko role typu **Grant**, czyli nadające dostęp; nie ma ról \"deny\". W każdym \"Lakehouse\" istnieje też rola **DefaultReader**, która daje dostęp do danych każdemu z uprawnieniem ReadAll. Jeśli chcesz zawęzić dostęp, musisz ją zmienić lub usunąć."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Rola workspace",
+      "Edytuje OneLake security?",
+      "Zapis danych?",
+      "Odczyt danych w OneLake?"
+     ],
+     "rows": [
+      [
+       "Admin",
+       "Tak",
+       "Tak",
+       "Tak, wszystkie"
+      ],
+      [
+       "Member",
+       "Tak",
+       "Tak",
+       "Tak, wszystkie"
+      ],
+      [
+       "Contributor",
+       "Nie",
+       "Tak",
+       "Tak, wszystkie"
+      ],
+      [
+       "Viewer",
+       "Nie",
+       "Nie",
+       "Tylko przez role OneLake security"
+      ]
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Uprawnienie elementu",
+      "Co daje"
+     ],
+     "rows": [
+      [
+       "Read",
+       "Widzi element i metadane; bez danych w OneLake"
+      ],
+      [
+       "ReadData",
+       "Odczyt danych przez SQL (w trybie delegowanym)"
+      ],
+      [
+       "ReadAll",
+       "Odczyt danych w OneLake (np. Spark) przez rolę DefaultReader"
+      ],
+      [
+       "Write",
+       "Pełna edycja elementu i danych"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Shortcuts, SQL i Power BI"
+    },
+    {
+     "type": "text",
+     "text": "**Shortcuts wewnętrzne** dziedziczą bezpieczeństwo ze źródła: role OneLake security zdefiniowane w \"Lakehouse\", w którym leżą dane, obowiązują także wtedy, gdy ktoś czyta je przez shortcut z innego \"workspace\". Właściciel danych zachowuje kontrolę. Przy **shortcuts zewnętrznych** dostęp do źródła idzie przez poświadczenia połączenia, więc zabezpieczasz go rolami w Fabric.\n\n**\"SQL analytics endpoint\"** ma dwa tryby: **User identity**, w którym egzekwuje role OneLake security dla użytkownika, oraz **Delegated identity**, w którym czyta dane tożsamością właściciela, a dostęp kontrolujesz uprawnieniami SQL (GRANT, RLS w T-SQL). Podobny podział dotyczy Power BI: \"Direct Lake on OneLake\" może przekazywać tożsamość użytkownika, a \"Direct Lake on SQL\" korzysta z endpointu SQL. Szczegóły w module 8."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Jedna reguła, wiele silników",
+     "caption": "Rola OneLake security definiowana raz na Lakehouse jest egzekwowana niezależnie od tego, którym silnikiem użytkownik czyta dane.",
+     "nodes": [
+      {
+       "id": "role",
+       "label": "Rola: Handlowcy Północ",
+       "x": 50,
+       "y": 10,
+       "sub": "Region = Północ, bez Marza"
+      },
+      {
+       "id": "lh",
+       "label": "Lakehouse Sprzedaż",
+       "x": 50,
+       "y": 42,
+       "sub": "tabele Delta w OneLake"
+      },
+      {
+       "id": "spark",
+       "label": "Notebook Spark",
+       "x": 12,
+       "y": 80
+      },
+      {
+       "id": "sql",
+       "label": "SQL endpoint",
+       "x": 50,
+       "y": 80,
+       "sub": "tryb User identity"
+      },
+      {
+       "id": "pbi",
+       "label": "Direct Lake on OneLake",
+       "x": 88,
+       "y": 80,
+       "sub": "raport Power BI"
+      }
+     ],
+     "edges": [
+      {
+       "from": "role",
+       "to": "lh",
+       "label": "definiuje dostęp"
+      },
+      {
+       "from": "spark",
+       "to": "lh",
+       "label": "czyta"
+      },
+      {
+       "from": "sql",
+       "to": "lh",
+       "label": "czyta"
+      },
+      {
+       "from": "pbi",
+       "to": "lh",
+       "label": "czyta"
+      }
+     ],
+     "height": 65
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Typowy błąd: Contributor zamiast Viewera",
+     "text": "Zespół tworzy piękne role OneLake security z RLS po regionach, a potem dodaje handlowców do \"workspace\" jako Contributor, \"żeby mogli robić własne raporty\". Efekt: **role ich nie dotyczą** i każdy widzi wszystkie regiony. Odbiorcy danych z ograniczeniami mają dostęp jako Viewer lub przez udostępnienie elementu. Własne raporty mogą budować w osobnym \"workspace\" na podstawie udostępnionego \"semantic model\" lub shortcut."
+    },
+    {
+     "type": "heading",
+     "text": "Typowe wzorce dostępu"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Scenariusz",
+      "Wzorzec"
+     ],
+     "rows": [
+      [
+       "Zespół budujący dane w workspace",
+       "Role Admin/Member/Contributor dla grup Entra ID"
+      ],
+      [
+       "Analityk z innego zespołu potrzebuje jednej tabeli",
+       "Udostępnij element (Read) + rola OneLake security na tabelę, albo shortcut w jego workspace"
+      ],
+      [
+       "Odbiorcy widzą tylko swój region",
+       "Viewer + rola OneLake security z RLS (lub RLS w semantic model)"
+      ],
+      [
+       "Data scientist czyta cały Lakehouse w Spark",
+       "Udostępnienie z ReadAll (rola DefaultReader)"
+      ],
+      [
+       "Partner z innej firmy",
+       "OneLake external data sharing (cross-tenant, bez kopiowania)"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Grupy, nie osoby",
+     "text": "Role w \"workspace\" i role OneLake security przypisuj **grupom zabezpieczeń Microsoft Entra ID**, a nie pojedynczym osobom. Gdy ktoś zmienia dział, zmieniasz jedną grupę, a nie dwadzieścia ról w dziesięciu elementach. To jedna z najprostszych i najczęściej łamanych dobrych praktyk."
+    },
+    {
+     "type": "order",
+     "title": "Od zera do bezpiecznego dostępu",
+     "prompt": "Ułóż kroki nadania handlowcom dostępu tylko do ich regionu w Lakehouse.",
+     "items": [
+      "Utwórz grupę Entra ID dla handlowców regionu",
+      "Dodaj grupę do workspace jako Viewer (lub udostępnij element)",
+      "Sprawdź rolę DefaultReader i zawęź ją, jeśli trzeba",
+      "Utwórz rolę OneLake security z tabelą, RLS (region) i CLS (bez marży)",
+      "Przetestuj dostęp w Spark, SQL i Power BI jako członek grupy"
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f02-l6-c1",
+      "type": "single",
+      "question": "Utworzyłeś rolę OneLake security ograniczającą dane do regionu Północ i dodałeś do niej Jana. Jan nadal widzi wszystkie regiony. Jan ma w \"workspace\" rolę Contributor. Dlaczego?",
+      "options": [
+       "Role OneLake security nie działają w Spark",
+       "Jan potrzebuje licencji PPU",
+       "Trzeba poczekać 24 godziny",
+       "Admin, Member i Contributor mają dostęp do wszystkich danych w workspace, więc role OneLake security ich nie ograniczają"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Role OneLake security ograniczają tylko użytkowników z rolą Viewer lub z uprawnieniami do pojedynczego elementu. Contributor ma pełny dostęp do danych w \"workspace\". Rozwiązanie: zmienić rolę Jana na Viewer lub udostępnić mu tylko element."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Pomyśl o modelu, w którym masz dziś RLS. Czy dane tego modelu są dostępne także innymi drogami (SQL, eksporty, inne modele)? Gdzie w Fabric umieściłbyś reguły, żeby były egzekwowane wszędzie?",
+     "answer": "Jeśli RLS istnieje tylko w modelu Import, każdy, kto ma dostęp do źródła lub innego modelu, może go obejść. W Fabric warto rozważyć egzekwowanie reguł bliżej danych: role OneLake security (działają w Spark, SQL w trybie User identity i w \"Direct Lake on OneLake\") lub bezpieczeństwo w \"Warehouse\". RLS w modelu nadal ma sens dla logiki specyficznej dla raportów. Wybór \"gdzie egzekwować co\" rozwiniemy w module 10."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Daj mu Viewera, a dane zawęzimy rolą w OneLake\" – podstawowy wzorzec dla odbiorców z ograniczeniami.\n\n\"Contributor widzi wszystko\" – ostrzeżenie, które warto powtarzać na każdym przeglądzie uprawnień.\n\n\"Wyłącz DefaultReadera\" – zawężenie domyślnego dostępu dla użytkowników z ReadAll.\n\n\"Endpoint jest w trybie delegated, więc OneLake security nie zadziała\" – pułapka konfiguracji SQL analytics endpoint.\n\n\"Control plane vs data plane\" – rozróżnienie \"co możesz zrobić\" od \"co możesz zobaczyć\"."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Control plane (role workspace, uprawnienia elementów) decyduje, co robisz z elementami; data plane (OneLake security) decyduje, jakie dane widzisz.",
+      "Role OneLake security: na elemencie, zawężane do folderów, tabel, wierszy (RLS) i kolumn (CLS); tylko role typu Grant; GA w 2026 r.",
+      "Role ograniczają tylko Viewerów i osoby z uprawnieniem do elementu; Admin, Member i Contributor widzą wszystkie dane.",
+      "Shortcuts wewnętrzne dziedziczą bezpieczeństwo źródła; SQL endpoint w trybie User identity egzekwuje role, w Delegated korzysta z uprawnień SQL.",
+      "Przypisuj role grupom Entra ID i testuj dostęp we wszystkich silnikach; pełne porównanie RLS w module 10."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Control plane",
+     "definition": "Płaszczyzna uprawnień określająca, co użytkownik może robić z elementami (tworzyć, konfigurować, udostępniać, usuwać)."
+    },
+    {
+     "term": "Data plane",
+     "definition": "Płaszczyzna uprawnień określająca, jakie dane użytkownik może czytać lub zmieniać; w OneLake realizuje ją OneLake security."
+    },
+    {
+     "term": "OneLake security",
+     "definition": "Model ról definiowanych na elementach danych, zawężający dostęp do folderów, tabel, wierszy i kolumn we wszystkich silnikach Fabric."
+    },
+    {
+     "term": "Row-level security (RLS)",
+     "definition": "Ograniczenie, które wiersze tabeli widzi użytkownik, np. tylko jego region."
+    },
+    {
+     "term": "Column-level security (CLS)",
+     "definition": "Ograniczenie, które kolumny tabeli widzi użytkownik, np. bez kolumny z marżą."
+    },
+    {
+     "term": "DefaultReader",
+     "definition": "Domyślna rola OneLake security w Lakehouse, dająca dostęp do danych użytkownikom z uprawnieniem ReadAll."
+    },
+    {
+     "term": "ReadAll / ReadData",
+     "definition": "Uprawnienia elementu: ReadAll pozwala czytać dane w OneLake (np. Spark), ReadData pozwala czytać dane przez SQL."
+    },
+    {
+     "term": "User identity / Delegated identity",
+     "definition": "Tryby SQL analytics endpoint: egzekwowanie ról OneLake security dla użytkownika vs odczyt tożsamością właściciela z uprawnieniami SQL."
+    },
+    {
+     "term": "OneLake external data sharing",
+     "definition": "Udostępnianie danych innej organizacji (innemu tenantowi) bez kopiowania, przez shortcut tylko do odczytu po stronie odbiorcy."
+    }
+   ],
+   "resources": [
+    {
+     "title": "OneLake security overview",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/security/get-started-security",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Control plane vs data plane, role workspace, uprawnienia elementów i role OneLake security."
+    },
+    {
+     "title": "OneLake security access control model",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/security/data-access-control-model",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Szczegółowy model ról, ich ewaluacja oraz zachowanie przy shortcuts."
+    },
+    {
+     "title": "Roles in workspaces in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/roles-workspaces",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Tabela uprawnień ról workspace, w tym dostęp do danych."
+    },
+    {
+     "title": "OneLake catalog overview (Secure tab)",
+     "url": "https://learn.microsoft.com/en-us/fabric/governance/onelake-catalog-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Gdzie w jednym widoku przejrzeć role workspace i role OneLake security."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f02-l6-q1",
+     "type": "single",
+     "question": "Na czym polega różnica między control plane a data plane w OneLake?",
+     "options": [
+      "Control plane dotyczy sieci, data plane dotyczy licencji",
+      "To dwa synonimy",
+      "Control plane decyduje, co możesz robić z elementami (tworzyć, udostępniać, usuwać); data plane decyduje, jakie dane możesz czytać lub zmieniać",
+      "Control plane dotyczy tylko Power BI"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Control plane obejmuje role \"workspace\" i uprawnienia elementów. Data plane to OneLake security z rolami zawężającymi dostęp do folderów, tabel, wierszy i kolumn. To nie synonimy i nie dotyczą sieci ani licencji."
+    },
+    {
+     "id": "f02-l6-q2",
+     "type": "single",
+     "question": "Chcesz, żeby partner biznesowy z innej organizacji czytał jedną tabelę z Twojego \"Lakehouse\" bez kopiowania danych. Co wybierasz?",
+     "options": [
+      "OneLake external data sharing (cross-tenant)",
+      "Dodanie partnera jako Admin workspace",
+      "Mirroring tabeli do jego laptopa",
+      "Eksport CSV wysyłany mailem"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "OneLake external data sharing udostępnia dane innemu tenantowi bez kopiowania: u odbiorcy powstaje shortcut tylko do odczytu. Rola Admin dałaby pełną kontrolę nad \"workspace\", a eksporty to kopie bez kontroli."
+    },
+    {
+     "id": "f02-l6-q3",
+     "type": "multi",
+     "question": "Które stwierdzenia o rolach OneLake security są prawdziwe? (zaznacz wszystkie)",
+     "options": [
+      "Ograniczają także użytkowników z rolą Contributor",
+      "Mogą zawężać dostęp do tabel, folderów, wierszy i kolumn",
+      "Tworzą je użytkownicy z rolą Admin lub Member",
+      "Są egzekwowane niezależnie od silnika (np. Spark, SQL w trybie User identity)"
+     ],
+     "answer": [
+      1,
+      2,
+      3
+     ],
+     "explanation": "Role zawężają dostęp do folderów, tabel, wierszy i kolumn, tworzą je Admini i Memberzy i działają we wszystkich silnikach. Nie ograniczają jednak Adminów, Memberów ani Contributorów, którzy mają pełny dostęp do danych w \"workspace\"."
+    },
+    {
+     "id": "f02-l6-q4",
+     "type": "single",
+     "question": "Analityk z innego \"workspace\" czyta przez shortcut tabelę z Twojego \"Lakehouse\", w którym masz rolę OneLake security ograniczającą wiersze. Co zobaczy?",
+     "options": [
+      "Losowe wiersze",
+      "Tylko wiersze dozwolone przez role zdefiniowane w Lakehouse źródłowym, bo shortcut wewnętrzny dziedziczy bezpieczeństwo źródła",
+      "Wszystkie wiersze, bo shortcut omija zabezpieczenia",
+      "Nic, shortcuts nie działają z RLS"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Przy shortcuts wewnętrznych OneLake autoryzuje dostęp tożsamością czytającego i stosuje role zdefiniowane tam, gdzie leżą dane. Właściciel danych zachowuje kontrolę, a shortcut nie jest tylnymi drzwiami."
+    },
+    {
+     "id": "f02-l6-q5",
+     "type": "single",
+     "question": "Po utworzeniu ról z RLS użytkownik z uprawnieniem ReadAll nadal widzi wszystkie wiersze w Spark. Co warto sprawdzić najpierw?",
+     "options": [
+      "Czy użytkownik nie należy nadal do roli DefaultReader, która daje dostęp do wszystkich danych użytkownikom z ReadAll",
+      "Czy włączono cache shortcuts",
+      "Czy capacity to F64",
+      "Czy semantic model ma odświeżenie"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Rola DefaultReader domyślnie daje użytkownikom z ReadAll dostęp do wszystkich danych \"Lakehouse\". Ponieważ role działają addytywnie (tylko Grant), członkostwo w DefaultReader \"przykrywa\" ograniczenia. Trzeba ją zawęzić lub usunąć. Odświeżenia, SKU i cache nie mają tu znaczenia."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: OneLake",
+  "description": "15 pytań obejmujących wszystkie lekcje modułu: OneLake, Delta i Parquet, shortcuts, Mirroring, narzędzia i katalog oraz bezpieczeństwo.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "f02-cp-q1",
+    "type": "single",
+    "question": "Który opis OneLake jest poprawny?",
+    "options": [
+     "Baza danych SQL Server w chmurze",
+     "Jedno logiczne jezioro danych na tenant, zbudowane na ADLS Gen2, wspólne dla wszystkich workloadów",
+     "Pamięć podręczna Power BI",
+     "Osobne konto magazynu tworzone dla każdego workspace przez administratora Azure"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "OneLake to jedno logiczne jezioro na tenant, oparte na ADLS Gen2, z którego korzystają wszystkie silniki Fabric. Nie tworzy się go ręcznie, nie jest bazą SQL ani cache Power BI."
+   },
+   {
+    "id": "f02-cp-q2",
+    "type": "single",
+    "question": "W \"Lakehouse\" wrzucono pliki Parquet do folderu Files. Czy \"SQL analytics endpoint\" automatycznie pokaże je jako tabelę?",
+    "options": [
+     "Nie, endpoint pokazuje tabele Delta z folderu Tables; pliki w Files trzeba załadować do tabeli",
+     "Tak, każdy plik Parquet staje się tabelą",
+     "Nie, Parquet jest w OneLake niedozwolony",
+     "Tak, ale tylko w trybie Direct Lake"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Files to obszar niezarządzany. Tabele widoczne dla SQL i \"Direct Lake\" to tabele Delta w Tables. Pliki trzeba przetworzyć do tabeli Delta."
+   },
+   {
+    "id": "f02-cp-q3",
+    "type": "truefalse",
+    "question": "Prawda czy fałsz: przechowywanie danych w OneLake jest rozliczane za GB i nie zużywa Capacity Units.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Prawda. Magazyn rozliczany jest za GB miesięcznie (także przy wstrzymanej \"capacity\"), a CU zużywają operacje odczytu i zapisu."
+   },
+   {
+    "id": "f02-cp-q4",
+    "type": "single",
+    "question": "Czym jest folder `_delta_log` w tabeli Delta?",
+    "options": [
+     "Logiem błędów Spark",
+     "Dziennikiem transakcji z commitami, który określa, które pliki tworzą każdą wersję tabeli",
+     "Kopią zapasową plików Parquet",
+     "Folderem na pliki CSV"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "`_delta_log` przechowuje commity (JSON) i checkpointy (Parquet). To on daje ACID, wersjonowanie i time travel. Nie jest kopią danych ani logiem błędów."
+   },
+   {
+    "id": "f02-cp-q5",
+    "type": "single",
+    "question": "Analityk chce porównać sumę sprzedaży sprzed i po wczorajszym MERGE. Której funkcji Delta użyje?",
+    "options": [
+     "Shortcut caching",
+     "V-Order",
+     "Time travel (VERSION AS OF / TIMESTAMP AS OF)",
+     "Schema evolution"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Time travel pozwala czytać tabelę w dawnej wersji lub z danej chwili, o ile VACUUM nie usunął plików. Pozostałe funkcje dotyczą schematu, wydajności zapisu i cache."
+   },
+   {
+    "id": "f02-cp-q6",
+    "type": "single",
+    "question": "Zespół zauważa, że tabele gold zapisywane przez Spark czytają się w \"Direct Lake\" wolniej niż tabele z \"Warehouse\". Co warto sprawdzić?",
+    "options": [
+     "Czy shortcuts mają włączony cache",
+     "Czy OneLake catalog ma opis tabel",
+     "Czy użytkownicy mają licencję Pro",
+     "Czy tabele gold są zapisywane z V-Order, który w nowych workspace’ach Spark bywa domyślnie wyłączony"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "V-Order przyspiesza odczyt w silnikach Fabric. W nowszych \"workspace’ach\" Spark domyślnie go nie stosuje (profil nastawiony na zapis), a \"Warehouse\" stosuje go domyślnie. Dla tabel raportowych warto go włączyć. Licencje, opisy i cache nie wpływają na ten objaw."
+   },
+   {
+    "id": "f02-cp-q7",
+    "type": "multi",
+    "question": "Do których źródeł można utworzyć shortcut w OneLake? (zaznacz wszystkie)",
+    "options": [
+     "Baza Oracle w formacie natywnym",
+     "ADLS Gen2",
+     "Amazon S3",
+     "Tabela w Lakehouse innego workspace"
+    ],
+    "answer": [
+     1,
+     2,
+     3
+    ],
+    "explanation": "Shortcuts wskazują magazyny z danymi w otwartym formacie: S3, ADLS Gen2, GCS, Dataverse, inne elementy OneLake i inne. Bazy w formacie zamkniętym, np. Oracle, wymagają \"Mirroring\" lub kopii."
+   },
+   {
+    "id": "f02-cp-q8",
+    "type": "single",
+    "question": "Kto płaci CU za odczyt danych przez shortcut wewnętrzny z innego \"workspace\"?",
+    "options": [
+     "Capacity workspace, w którym utworzono shortcut (konsument)",
+     "Microsoft",
+     "Capacity workspace, w którym leżą dane źródłowe",
+     "Nikt, odczyt przez shortcut jest darmowy"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Operacje przez shortcut obciążają \"capacity\" konsumenta. Za magazyn płaci właściciel danych. Dzięki temu \"capacity\" źródła można nawet wstrzymać bez wpływu na rozliczenie konsumentów."
+   },
+   {
+    "id": "f02-cp-q9",
+    "type": "single",
+    "question": "Co się stanie, gdy w \"Lakehouse\" usuniesz plik wewnątrz shortcut do ADLS Gen2, mając prawo zapisu w ADLS?",
+    "options": [
+     "Usunie się tylko lokalna kopia",
+     "Plik trafi do kosza OneLake na 30 dni",
+     "Plik zostanie usunięty w ADLS Gen2",
+     "Nic, shortcuts są tylko do odczytu"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Usunięcie samego shortcut nie rusza źródła, ale usunięcie plików wewnątrz shortcut przy uprawnieniach zapisu kasuje je w źródle. Shortcut to łącze, a nie kopia."
+   },
+   {
+    "id": "f02-cp-q10",
+    "type": "single",
+    "question": "Masz bazę Azure SQL, z której raport potrzebuje danych z opóźnieniem do kilku minut. DBA nie zgadza się na DirectQuery. Co wybierzesz?",
+    "options": [
+     "Database mirroring Azure SQL do OneLake",
+     "Shortcut do Azure SQL",
+     "Metadata mirroring",
+     "Nocny eksport CSV"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Database mirroring replikuje zmiany z bazy do Delta w OneLake w czasie zbliżonym do rzeczywistego, bez obciążania jej zapytaniami raportowymi. Shortcut nie obsługuje formatu zamkniętego, a metadata mirroring dotyczy katalogów z danymi w formacie otwartym."
+   },
+   {
+    "id": "f02-cp-q11",
+    "type": "multi",
+    "question": "Które stwierdzenia o kosztach mirroringu na płatnej capacity są prawdziwe? (zaznacz wszystkie)",
+    "options": [
+     "Magazyn replik jest darmowy do 1 TB na każdą CU",
+     "Zapytania do replik są zawsze darmowe",
+     "Capacity musi działać, żeby replikacja trwała",
+     "Obliczenia replikacji nie zużywają CU"
+    ],
+    "answer": [
+     0,
+     2,
+     3
+    ],
+    "explanation": "Replikacja nie zużywa CU, magazyn replik jest darmowy do limitu 1 TB/CU, a \"capacity\" musi działać. Zapytania SQL, Spark i Power BI do replik zużywają CU normalnie."
+   },
+   {
+    "id": "f02-cp-q12",
+    "type": "single",
+    "question": "Partner technologiczny chce dostarczać do Twojego Fabric zmiany z systemu, którego Microsoft nie obsługuje natywnie. Jaki mechanizm do tego służy?",
+    "options": [
+     "Open mirroring (zapis zmian do landing zone według otwartej specyfikacji)",
+     "Endorsement",
+     "OneLake file explorer",
+     "Domain"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Open mirroring pozwala dowolnej aplikacji lub partnerowi zapisywać zmiany do landing zone, a Fabric scala je z tabelami Delta. Pozostałe opcje nie służą do replikacji."
+   },
+   {
+    "id": "f02-cp-q13",
+    "type": "single",
+    "question": "Szukasz w organizacji oficjalnej, jedynej listy produktów. Jaki filtr w OneLake catalog najlepiej pomoże?",
+    "options": [
+     "Endorsement: Promoted",
+     "Endorsement: Master data",
+     "Typ elementu: Notebook",
+     "Ostatnio otwierane"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "\"Master data\" oznacza dane uznane za jedyne źródło prawdy, nadawane przez upoważnionych recenzentów. \"Promoted\" to tylko rekomendacja autora, a pozostałe filtry nie mówią nic o wiarygodności."
+   },
+   {
+    "id": "f02-cp-q14",
+    "type": "single",
+    "question": "Handlowcy mają widzieć tylko swój region w \"Lakehouse\" we wszystkich silnikach. Mają rolę Contributor w \"workspace\" i rolę OneLake security z RLS. Widzą wszystko. Co zmienić?",
+    "options": [
+     "Zmienić ich rolę w workspace na Viewer (lub udostępnić tylko element), bo role OneLake security nie ograniczają Contributorów",
+     "Wyłączyć V-Order",
+     "Dodać drugą rolę OneLake security",
+     "Kupić F128"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Admin, Member i Contributor mają pełny dostęp do danych w \"workspace\", więc role OneLake security ich nie dotyczą. Odbiorcy z ograniczeniami muszą mieć rolę Viewer lub uprawnienia do pojedynczego elementu."
+   },
+   {
+    "id": "f02-cp-q15",
+    "type": "single",
+    "question": "\"SQL analytics endpoint\" działa w trybie Delegated identity. Jak to wpływa na role OneLake security?",
+    "options": [
+     "Endpoint przestaje działać",
+     "Endpoint czyta dane tożsamością właściciela, więc dostęp kontrolujesz uprawnieniami SQL; role OneLake security dla użytkownika nie są w tym trybie egzekwowane",
+     "Są egzekwowane tak samo jak w trybie User identity",
+     "Role działają tylko w nocy"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "W trybie Delegated identity endpoint korzysta z tożsamości właściciela, a dostęp użytkowników ustalasz przez GRANT i zabezpieczenia T-SQL. Tryb User identity przekazuje tożsamość użytkownika i egzekwuje role OneLake security."
+   }
+  ]
+ }
+}

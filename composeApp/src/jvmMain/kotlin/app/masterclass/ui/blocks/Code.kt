@@ -78,7 +78,30 @@ private val KEYWORDS = setOf(
     "weak", "async", "await", "throws", "some", "static", "final",
     // XML-ish / C
     "void", "int", "uint8_t", "uint16_t", "static", "struct", "define", "include",
+    // Python
+    "def", "from", "with", "not", "and", "or", "None", "True", "False", "lambda", "elif", "pass", "yield",
 )
+
+/** Case-insensitive keywords for SQL-like and BI languages (T-SQL, Spark SQL, DAX, KQL, M). */
+private val CI_KEYWORDS = setOf(
+    "select", "from", "where", "join", "left", "right", "inner", "outer", "on", "group", "by", "order", "having", "as",
+    "insert", "into", "update", "delete", "merge", "using", "matched", "then", "values", "set", "create", "alter",
+    "drop", "table", "view", "procedure", "function", "returns", "begin", "end", "case", "when", "else", "and", "or",
+    "not", "null", "is", "in", "exists", "distinct", "top", "limit", "union", "all", "with", "over", "partition",
+    "declare", "exec", "grant", "deny", "to", "copy", "clone", "optimize", "vacuum", "zorder", "describe", "history",
+    // DAX
+    "evaluate", "define", "measure", "var", "return", "calculate", "filter", "summarizecolumns", "true", "false",
+    // KQL
+    "let", "where", "summarize", "project", "extend", "render", "take", "count", "bin", "ago", "sort", "top", "datatable",
+    // M
+    "let", "in", "each", "if", "then", "else", "type",
+)
+private fun commentStart(lang: String) = when (lang) {
+    "sql", "tsql", "sparksql" -> listOf("--")
+    "python", "bash", "shell", "yaml", "powershell" -> listOf("#")
+    "dax" -> listOf("//", "--")
+    else -> listOf("//")
+}
 
 private val KEYWORD = SpanStyle(color = Color(0xFFC792EA))
 private val STRING = SpanStyle(color = Color(0xFFC3E88D))
@@ -95,7 +118,7 @@ private fun highlight(code: String, lang: String): AnnotatedString {
         while (i < n) {
             val c = code[i]
             when {
-                c == '/' && i + 1 < n && code[i + 1] == '/' || c == '#' && lang in setOf("bash", "shell", "python") -> {
+                commentStart(lang).any { code.startsWith(it, i) } -> {
                     val end = code.indexOf('\n', i).let { if (it < 0) n else it }
                     withStyle(COMMENT) { append(code, i, end) }; i = end
                 }
@@ -107,7 +130,7 @@ private fun highlight(code: String, lang: String): AnnotatedString {
                     val end = code.indexOf("-->", i).let { if (it < 0) n else it + 3 }
                     withStyle(COMMENT) { append(code, i, end) }; i = end
                 }
-                c == '"' || c == '\'' && lang !in setOf("kotlin", "swift") -> {
+                c == '"' || c == '\'' && lang !in setOf("kotlin", "swift", "dax") -> {
                     var j = i + 1
                     while (j < n && code[j] != c && code[j] != '\n') { if (code[j] == '\\') j++; j++ }
                     val end = minOf(n, j + 1)
@@ -127,7 +150,8 @@ private fun highlight(code: String, lang: String): AnnotatedString {
                     var j = i
                     while (j < n && (code[j].isLetterOrDigit() || code[j] == '_')) j++
                     val word = code.substring(i, j)
-                    if (word in KEYWORDS) withStyle(KEYWORD) { append(word) } else append(word)
+                    val kw = if (lang in setOf("sql", "tsql", "sparksql", "dax", "kql", "m")) word.lowercase() in CI_KEYWORDS else word in KEYWORDS
+                    if (kw) withStyle(KEYWORD) { append(word) } else append(word)
                     i = j
                 }
                 else -> { append(c); i++ }

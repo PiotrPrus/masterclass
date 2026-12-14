@@ -1,0 +1,2990 @@
+{
+ "id": "f09",
+ "number": 9,
+ "title": "DevOps: Git, wdrażanie i CI/CD",
+ "subtitle": "Od pliku .pbix do elementów jako kod i automatycznych wdrożeń",
+ "description": "Po tym module zapiszesz raporty i modele jako kod (PBIP, TMDL, PBIR), podłączysz workspace do Git, zbudujesz deployment pipeline z regułami i zautomatyzujesz wdrożenia przez REST API, fabric-cicd i Fabric CLI. Zaprojektujesz też układ workspace'ów i pełny proces zespołu: od gałęzi feature po rollback.",
+ "icon": "🔁",
+ "color": "#14B8A6",
+ "lessons": [
+  {
+   "id": "f09-l1",
+   "title": "Dlaczego ALM ma znaczenie: od pliku .pbix do elementów jako kod",
+   "subtitle": "Raport_final_v7_NAPRAWDĘ_final.pbix to nie jest strategia. Zobacz, jak \"PBIP\", \"TMDL\" i \"PBIR\" zamieniają raporty i modele w tekst, który da się wersjonować.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, czym jest ALM (application lifecycle management) i dlaczego w Fabric dotyczy każdego elementu, nie tylko raportów",
+    "Opiszesz strukturę projektu \"PBIP\" i rolę folderów `.SemanticModel` oraz `.Report`",
+    "Odróżnisz \"TMDL\" od TMSL (`model.bim`) oraz \"PBIR\" od PBIR-Legacy (`report.json`)",
+    "Rozpoznasz, które pliki projektu trafiają do Git, a które należy ignorować"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Znasz ten folder. `Sprzedaż.pbix`, `Sprzedaż_v2.pbix`, `Sprzedaż_v2_Marek_poprawki.pbix`, `Sprzedaż_FINAL.pbix` i oczywiście `Sprzedaż_FINAL_ostateczny.pbix`. W poniedziałek ktoś pyta: \"kto zmienił miarę `Marża %` i dlaczego od piątku pokazuje inne liczby?\". Otwierasz trzy pliki, klikasz po kolei w miary i porównujesz formuły na oko.\n\nW świecie Power BI Desktop tak się po prostu pracowało. W Fabric masz w jednym \"workspace\" model semantyczny, raport, \"Lakehouse\", \"notebook\", \"pipeline\" i \"Dataflow Gen2\". Ręczne zarządzanie wersjami takiego zestawu szybko przestaje działać. Ten moduł pokazuje, jak robią to zespoły, które śpią spokojnie."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Konserwa kontra przepis",
+     "text": "Plik `.pbix` jest jak **zamknięta konserwa**: w środku jest wszystko (model, dane, raport), ale nie zobaczysz, co się zmieniło między dwiema puszkami, dopóki ich nie otworzysz i nie spróbujesz. Projekt \"PBIP\" to **przepis zapisany na kartkach**: każdy składnik i każdy krok osobno, zwykłym tekstem. Dwie wersje przepisu porównasz w minutę i od razu zobaczysz, że ktoś dosypał dwie łyżki soli. Git to segregator, który pamięta każdą wersję każdej kartki."
+    },
+    {
+     "type": "heading",
+     "text": "Czym jest ALM i po co to wszystko"
+    },
+    {
+     "type": "text",
+     "text": "**ALM** (application lifecycle management) to zestaw praktyk, które prowadzą zmianę od pomysłu do produkcji w powtarzalny sposób. W praktyce chodzi o cztery rzeczy: **kontrolę wersji** (kto, co, kiedy i dlaczego zmienił), **oddzielne środowiska** (dev, test, prod), **kontrolowane wdrażanie** (zmiana przechodzi przez etapy, a nie jest wrzucana prosto na produkcję) oraz **automatyzację** (to samo wdrożenie za każdym razem tak samo).\n\nW Microsoft Fabric te praktyki obsługują dwa wbudowane narzędzia: \"Git integration\" (lekcja 2) i \"deployment pipelines\" (lekcja 3). Do tego dochodzą publiczne API i narzędzia do automatyzacji (lekcja 4). Wszystkie mają jedno wspólne założenie: **element Fabric musi dać się zapisać jako tekst**."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Ewolucja: od pliku do kodu",
+     "caption": "Każdy krok w prawo daje więcej przejrzystości: najpierw widzisz pliki, potem historię zmian, w końcu automatyczne wdrożenia.",
+     "items": [
+      {
+       "label": "Plik .pbix",
+       "sub": "binarny ZIP, jedna wersja na raz"
+      },
+      {
+       "label": "Projekt PBIP",
+       "sub": "foldery i pliki tekstowe"
+      },
+      {
+       "label": "Repozytorium Git",
+       "sub": "historia, gałęzie, pull requesty"
+      },
+      {
+       "label": "Workspace Fabric",
+       "sub": "Git integration synchronizuje elementy"
+      },
+      {
+       "label": "Automatyczny deploy",
+       "sub": "dev → test → prod bez klikania"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Co jest w środku pliku .pbix"
+    },
+    {
+     "type": "text",
+     "text": "Plik `.pbix` to w rzeczywistości archiwum ZIP. W środku leży między innymi skompresowany model danych (VertiPaq, razem z danymi przy trybie Import) i definicja raportu. Git potraktuje go jak jeden binarny blok: wie, że plik się zmienił, ale nie powie ci, **co** się zmieniło. Dwóch autorów edytujących ten sam `.pbix` równolegle to gwarantowany konflikt, który rozwiązuje się tylko przez \"wygrywa ten, kto zapisał później\"."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": ".pbix",
+      "points": [
+       "Jeden binarny plik (ZIP) z modelem, danymi i raportem",
+       "Git widzi tylko, że plik się zmienił",
+       "Brak sensownego porównania wersji i scalania zmian",
+       "Dane trafiają do repozytorium razem z metadanymi",
+       "Wygodny do wysłania mailem, fatalny do pracy zespołowej"
+      ]
+     },
+     "right": {
+      "title": "Projekt PBIP",
+      "points": [
+       "Foldery i pliki tekstowe (JSON, TMDL)",
+       "Git pokazuje dokładnie, która linijka się zmieniła",
+       "Dwie osoby mogą zmieniać różne tabele i strony równolegle",
+       "Dane zostają lokalnie w `cache.abf`, który jest ignorowany",
+       "Gotowy pod code review, pull requesty i CI/CD"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Projekt \"PBIP\": anatomia folderu"
+    },
+    {
+     "type": "text",
+     "text": "W Power BI Desktop wybierasz \"File\" → \"Save as\" i typ \"Power BI project (*.pbip)\". Desktop zapisuje wtedy zamiast jednego pliku cały folder. Plik `.pbip` jest tylko wskaźnikiem, który otwiera raport. Prawdziwa treść leży w dwóch folderach: `<nazwa>.SemanticModel` i `<nazwa>.Report`. Desktop tworzy też plik `.gitignore`, który wyklucza `cache.abf` (lokalna kopia danych) i `localSettings.json` (ustawienia twojego komputera)."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Struktura projektu PBIP",
+     "caption": "Uproszczony widok. Każdy folder elementu zawiera też plik .platform z metadanymi potrzebnymi Fabric (typ, nazwa, logicalId).",
+     "root": {
+      "label": "Sprzedaz.pbip",
+      "sub": "wskaźnik otwierający raport",
+      "children": [
+       {
+        "label": "Sprzedaz.SemanticModel",
+        "sub": "definicja modelu",
+        "children": [
+         {
+          "label": "definition/",
+          "sub": "pliki TMDL: tabele, relacje"
+         },
+         {
+          "label": "definition.pbism",
+          "sub": "wersja formatu modelu"
+         },
+         {
+          "label": ".pbi/cache.abf",
+          "sub": "dane lokalne, w .gitignore"
+         }
+        ]
+       },
+       {
+        "label": "Sprzedaz.Report",
+        "sub": "definicja raportu",
+        "children": [
+         {
+          "label": "definition/",
+          "sub": "PBIR: strony i wizualizacje"
+         },
+         {
+          "label": "definition.pbir",
+          "sub": "wskazanie na model"
+         },
+         {
+          "label": "StaticResources/",
+          "sub": "motywy, obrazy"
+         }
+        ]
+       },
+       {
+        "label": ".gitignore",
+        "sub": "cache.abf, localSettings.json"
+       }
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "\"TMDL\": model semantyczny, który da się czytać"
+    },
+    {
+     "type": "text",
+     "text": "Starszy sposób zapisu modelu w projekcie to **TMSL**: jeden ogromny plik `model.bim` w formacie JSON. Technicznie to tekst, ale zmiana jednej miary potrafi przestawić setki linii i scalanie dwóch gałęzi jest bolesne.\n\n**TMDL** (Tabular Model Definition Language) rozbija model na wiele małych plików: osobny plik na każdą tabelę (z jej kolumnami, miarami i partycjami), osobne pliki na relacje, role, kultury i wyrażenia Power Query. Składnia przypomina YAML: wcięcia zamiast nawiasów, DAX zapisany wprost. TMDL jest ogólnie dostępny (GA), a w Power BI Desktop masz też widok \"TMDL view\", w którym możesz edytować model skryptem."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Fragment pliku definition/tables/Sales.tmdl",
+     "code": "table Sales\n\tlineageTag: 3f9c1a2e-7b1d-4c55-9a0e-12ab34cd56ef\n\n\tmeasure 'Total Sales' = SUM(Sales[Amount])\n\t\tformatString: #,0.00 zł\n\t\tdisplayFolder: KPI\n\n\tmeasure 'Margin %' = DIVIDE([Total Margin], [Total Sales])\n\t\tformatString: 0.0%\n\n\tcolumn Amount\n\t\tdataType: decimal\n\t\tsourceColumn: Amount\n\t\tsummarizeBy: none",
+     "caption": "Tak wygląda miara w TMDL: słowo kluczowe `measure`, nazwa, znak `=` i zwykły DAX. Właściwości (format, folder) są wcięte pod spodem. Jeśli ktoś zmieni formułę `Margin %`, w pull requeście zobaczysz dokładnie tę jedną linię."
+    },
+    {
+     "type": "heading",
+     "text": "\"PBIR\": raport rozbity na strony i wizualizacje"
+    },
+    {
+     "type": "text",
+     "text": "Po stronie raportu historia jest podobna. Format **PBIR-Legacy** trzymał cały raport w jednym pliku `report.json`, którego nie wolno było edytować ręcznie. Nowy format **PBIR** (Power BI enhanced report format) zapisuje każdą stronę, każdą wizualizację i każdą zakładkę w osobnym pliku JSON, z publicznym schematem. VS Code podpowiada wtedy składnię, a dwie osoby mogą zmieniać różne strony bez konfliktów.\n\nPBIR przeszedł długą drogę: od preview, przez włączenie jako domyślny w Power BI Service (styczeń 2026) i w Desktop (wydanie marcowe 2026), aż do ogólnej dostępności. Dziś PBIR jest GA i jest **domyślnym formatem raportu**. Gdy edytujesz i zapisujesz stary raport PBIR-Legacy, Power BI po cichu konwertuje go do PBIR (i wcześniej robi kopię zapasową)."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Warstwa",
+      "Stary format",
+      "Nowy format",
+      "Co zyskujesz"
+     ],
+     "rows": [
+      [
+       "Model semantyczny",
+       "TMSL: jeden plik model.bim",
+       "TMDL: folder definition/ z wieloma plikami",
+       "Czytelne diffy, łatwe scalanie, DAX bez escapowania"
+      ],
+      [
+       "Raport",
+       "PBIR-Legacy: jeden report.json",
+       "PBIR: plik na stronę, wizualizację, zakładkę",
+       "Równoległa praca nad stronami, publiczny schemat JSON"
+      ],
+      [
+       "Plik roboczy",
+       ".pbix (binarny ZIP)",
+       ".pbip (folder projektu)",
+       "Wersjonowanie w Git i CI/CD"
+      ],
+      [
+       "Elementy Fabric",
+       "brak (tylko w portalu)",
+       "folder elementu + .platform",
+       "Notebooki, pipeline'y, Lakehouse też jako kod"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Nie tylko Power BI",
+     "text": "Gdy połączysz \"workspace\" z Git (lekcja 2), **każdy obsługiwany element** dostaje w repozytorium własny folder: \"notebook\" jako plik `.py` z kodem komórek, \"pipeline\" jako JSON z aktywnościami, \"Lakehouse\" jako metadane (bez danych!), \"Variable library\" jako JSON z wartościami. Wszystkie mają plik `.platform` z typem i identyfikatorem logicznym. PBIP to po prostu ten sam pomysł zastosowany na twoim laptopie."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f09-l1-c1",
+      "type": "single",
+      "question": "Zespół trzyma w Git projekt PBIP. Nowa osoba pyta, czy commitować plik `.pbi/cache.abf`, bo \"bez niego raport otwiera się bez danych\". Co odpowiadasz?",
+      "options": [
+       "Nie, bo Git nie obsługuje plików większych niż 1 MB",
+       "Nie. To lokalna kopia danych: jest w .gitignore, bo dane nie należą do repozytorium, a model po publikacji i tak się odświeży",
+       "Tak, ale tylko na gałęzi main",
+       "Tak, bez cache.abf model w Fabric będzie pusty"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "`cache.abf` to lokalny zrzut danych modelu, potrzebny tylko na twoim komputerze. Desktop sam dopisuje go do `.gitignore`. W repozytorium trzymasz metadane (definicję), a dane ładują się z źródła po odświeżeniu. Wrzucanie danych do Git to ryzyko bezpieczeństwa i puchnące repozytorium. Git nie ma limitu 1 MB, a gałąź nie ma tu znaczenia."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Co daje ci to na co dzień"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Historia zmian z autorem**: \"git blame\" na pliku tabeli pokazuje, kto i kiedy zmienił miarę.",
+      "**Code review**: zmiana w modelu przechodzi przez pull request, ktoś drugi patrzy na DAX, zanim trafi na produkcję.",
+      "**Praca równoległa**: dwie osoby zmieniają różne tabele lub strony bez nadpisywania sobie pracy.",
+      "**Hurtowe zmiany**: możesz skryptem zmienić format wszystkich miar albo dodać tę samą stronę do 20 raportów.",
+      "**Powtarzalne wdrożenia**: to, co jest w gałęzi main, da się automatycznie wypchnąć do \"workspace\" testowego i produkcyjnego."
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj plik do jego roli",
+     "pairs": [
+      {
+       "left": "Sprzedaz.pbip",
+       "right": "Wskaźnik, który otwiera projekt w Desktop"
+      },
+      {
+       "left": "definition/tables/*.tmdl",
+       "right": "Tabele modelu z kolumnami i miarami"
+      },
+      {
+       "left": "model.bim",
+       "right": "Cały model w jednym pliku TMSL (stary zapis)"
+      },
+      {
+       "left": "report.json",
+       "right": "Cały raport w formacie PBIR-Legacy"
+      },
+      {
+       "left": ".platform",
+       "right": "Metadane elementu dla Fabric: typ i logicalId"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twój zespół (5 osób) wciąż pracuje na plikach .pbix na SharePoint. Szef pyta: \"po co nam ten Git, skoro SharePoint ma historię wersji?\". Co odpowiesz w dwóch, trzech zdaniach?",
+     "answer": "SharePoint zapamięta, że plik się zmienił, ale nie pokaże, **co** się zmieniło w modelu czy raporcie, bo .pbix jest binarny. Nie pozwoli też dwóm osobom pracować nad tym samym raportem równolegle i scalić zmian. Z PBIP i Git każda zmiana jest czytelna linijka po linijce, przechodzi przez review, a ta sama wersja może być automatycznie wdrożona na test i produkcję. To różnica między \"kopią zapasową\" a \"procesem wytwarzania\"."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Zapisz jako PBIP, nie pbix**\" to pierwsza zasada zespołów z CI/CD. \"**Pokaż diff w TMDL**\" znaczy: otwórz pull request i pokaż, które linijki modelu się zmieniły. \"**Model.bim to przeżytek**\" mówi ktoś, kto przeszedł na TMDL. \"**Raport jest jeszcze w legacy**\" oznacza stary format `report.json`. \"**Items as code**\" albo \"**everything as code**\" to idea, że każdy element Fabric ma tekstową definicję w repozytorium. A \"**nie commituj cache'a**\" to klasyczna uwaga do nowych osób w zespole."
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: formaty",
+     "cards": [
+      {
+       "front": "ALM",
+       "back": "Application lifecycle management: wersjonowanie, środowiska, kontrolowane wdrożenia i automatyzacja."
+      },
+      {
+       "front": "PBIP",
+       "back": "Power BI Project: zapis raportu i modelu jako folder plików tekstowych zamiast jednego .pbix."
+      },
+      {
+       "front": "TMDL",
+       "back": "Tabular Model Definition Language: model semantyczny jako wiele czytelnych plików, DAX zapisany wprost."
+      },
+      {
+       "front": "PBIR",
+       "back": "Power BI enhanced report format: raport jako osobne pliki JSON dla stron i wizualizacji. GA i domyślny."
+      },
+      {
+       "front": "cache.abf",
+       "back": "Lokalna kopia danych modelu w projekcie PBIP. Zawsze w .gitignore."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "ALM to wersjonowanie, środowiska, kontrolowane wdrożenia i automatyzacja. W Fabric dotyczy wszystkich elementów, nie tylko raportów.",
+      "Plik .pbix jest binarny, więc Git nie pokaże, co się zmieniło. Projekt PBIP zapisuje model i raport jako tekst.",
+      "TMDL dzieli model na pliki per tabela, z czytelnym DAX. Zastępuje jeden wielki `model.bim` (TMSL).",
+      "PBIR zapisuje każdą stronę i wizualizację osobno. Jest GA i domyślnym formatem raportu; stare raporty konwertują się przy zapisie.",
+      "Dane (`cache.abf`) i ustawienia lokalne nie trafiają do repozytorium. Commitujesz definicje, nie dane."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "ALM (application lifecycle management)",
+     "definition": "Praktyki prowadzenia zmiany od pomysłu do produkcji: kontrola wersji, środowiska dev/test/prod, kontrolowane wdrożenia i automatyzacja."
+    },
+    {
+     "term": "PBIP (Power BI Project)",
+     "definition": "Format zapisu w Power BI Desktop, w którym raport i model są folderami z plikami tekstowymi zamiast jednego pliku .pbix."
+    },
+    {
+     "term": "TMDL (Tabular Model Definition Language)",
+     "definition": "Tekstowy, czytelny format definicji modelu semantycznego. Każda tabela ma własny plik, a DAX jest zapisany wprost."
+    },
+    {
+     "term": "TMSL",
+     "definition": "Starszy format definicji modelu oparty na JSON. W projekcie PBIP to jeden plik `model.bim`."
+    },
+    {
+     "term": "PBIR (Power BI enhanced report format)",
+     "definition": "Format definicji raportu, w którym strony, wizualizacje i zakładki są osobnymi plikami JSON z publicznym schematem. Dziś domyślny."
+    },
+    {
+     "term": "PBIR-Legacy",
+     "definition": "Stary format raportu: cała definicja w jednym pliku `report.json`, bez wsparcia dla ręcznej edycji."
+    },
+    {
+     "term": ".platform",
+     "definition": "Plik metadanych w folderze każdego elementu Fabric w Git: typ elementu, nazwa wyświetlana i identyfikator logiczny."
+    },
+    {
+     "term": ".gitignore",
+     "definition": "Plik, który mówi Git, czego nie śledzić. W PBIP wyklucza między innymi `cache.abf` i `localSettings.json`."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Power BI Desktop projects (PBIP)",
+     "url": "https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Oficjalny opis projektu PBIP: zapis, struktura folderów, praca poza Desktop."
+    },
+    {
+     "title": "Power BI Desktop project semantic model folder",
+     "url": "https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-dataset",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Co jest w folderze .SemanticModel, TMSL kontra TMDL, które pliki ignorować."
+    },
+    {
+     "title": "Power BI Desktop project report folder",
+     "url": "https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-report",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Szczegóły formatu PBIR, konwersja z PBIR-Legacy i ograniczenia."
+    },
+    {
+     "title": "Tabular Model Definition Language (TMDL)",
+     "url": "https://learn.microsoft.com/en-us/analysis-services/tmdl/tmdl-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Składnia TMDL z przykładami: tabele, miary, relacje, role."
+    },
+    {
+     "title": "Introduction to CI/CD in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/cicd-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Mapa narzędzi ALM w Fabric: Git integration, deployment pipelines, API."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f09-l1-q1",
+     "type": "single",
+     "question": "Kolega pyta, dlaczego pull request z jego pliku .pbix pokazuje tylko \"Binary files differ\". Co jest przyczyną?",
+     "options": [
+      "Trzeba włączyć tryb DirectQuery, wtedy plik będzie tekstowy",
+      ".pbix to binarne archiwum ZIP, więc Git nie potrafi pokazać różnic w treści; potrzebny jest zapis jako PBIP",
+      "Plik jest za duży i Git przełączył się w tryb binarny",
+      "Git nie obsługuje plików Power BI w ogóle"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": ".pbix to ZIP z binarnym modelem, więc diff jest bezużyteczny. Rozwiązanie to zapis jako PBIP (TMDL + PBIR). Tryb przechowywania nic tu nie zmienia, a rozmiar pliku nie decyduje o tym, jak Git prezentuje różnice."
+    },
+    {
+     "id": "f09-l1-q2",
+     "type": "multi",
+     "question": "Które z poniższych zwykle **powinny** trafić do repozytorium Git w projekcie PBIP? (wybierz wszystkie)",
+     "options": [
+      "Plik .pbip",
+      "Folder definition/ raportu w formacie PBIR",
+      ".pbi/cache.abf",
+      "Pliki TMDL z folderu definition/ modelu"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Definicje modelu i raportu oraz plik .pbip to właściwa treść projektu. `cache.abf` to lokalne dane, domyślnie wykluczone przez `.gitignore`."
+    },
+    {
+     "id": "f09-l1-q3",
+     "type": "truefalse",
+     "question": "Format PBIR jest dziś domyślnym formatem raportu, a raport w PBIR-Legacy jest automatycznie konwertowany do PBIR przy edycji i zapisie.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. PBIR jest GA i domyślny. Przy zapisie raportu PBIR-Legacy Power BI konwertuje go do PBIR i wcześniej tworzy kopię zapasową."
+    },
+    {
+     "id": "f09-l1-q4",
+     "type": "single",
+     "question": "Dwie osoby zmieniają ten sam model: jedna dodaje miarę w tabeli Sales, druga zmienia kolumnę w tabeli Customer. W którym zapisie scalenie ich pracy w Git będzie najprostsze?",
+     "options": [
+      "TMSL (model.bim)",
+      "TMDL",
+      ".pbix",
+      "Wszystkie trzy są równie dobre"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "TMDL trzyma każdą tabelę w osobnym pliku, więc zmiany w Sales i Customer trafiają do różnych plików i scalają się bez konfliktu. W `model.bim` obie zmiany są w jednym wielkim JSON, a .pbix w ogóle nie da się scalić."
+    },
+    {
+     "id": "f09-l1-q5",
+     "type": "single",
+     "question": "Co w repozytorium Git reprezentuje element \"Lakehouse\" połączonego \"workspace\"?",
+     "options": [
+      "Nic, Lakehouse nie jest obsługiwany przez Git integration",
+      "Plik .pbix z modelem domyślnym",
+      "Pełna kopia tabel Delta z danymi",
+      "Metadane elementu (np. plik .platform i definicja), bez danych"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Git przechowuje definicje elementów, nie dane. Lakehouse jest obsługiwany przez Git integration, ale w repozytorium ląduje tylko jego metadana. Dane w OneLake zostają tam, gdzie są."
+    }
+   ]
+  },
+  {
+   "id": "f09-l2",
+   "title": "\"Git integration\": Azure DevOps, GitHub, gałęzie i synchronizacja",
+   "subtitle": "Workspace i gałąź Git rozmawiają ze sobą przez dwa przyciski: \"Commit\" i \"Update\". Zobacz, jak to działa i jak nie wpaść w konflikt.",
+   "minutes": 30,
+   "objectives": [
+    "Połączysz \"workspace\" z repozytorium w Azure DevOps lub GitHub i wyjaśnisz, co dokładnie jest synchronizowane",
+    "Rozróżnisz operacje \"Commit\" i \"Update\" oraz statusy elementów w panelu \"Source control\"",
+    "Wybierzesz strategię gałęzi: wspólny \"workspace\" dev, \"Branch out\" do osobnego workspace albo praca lokalna w PBIP",
+    "Rozwiążesz konflikt jednym z trzech sposobów"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Zmieniasz \"notebook\" w portalu Fabric. W rogu ekranu pojawia się licznik: \"Source control: 1\". Klikasz, widzisz listę zmienionych elementów, wpisujesz komentarz i naciskasz \"Commit\". Właśnie zrobiłeś coś, czego w Power BI Service nie dało się zrobić przez lata: zapisałeś zmianę w historii Git, prosto z przeglądarki.\n\nTa lekcja wyjaśnia, co dzieje się pod spodem, jak ułożyć gałęzie w zespole i co zrobić, gdy pojawi się złowieszczy status \"Conflict\"."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Biurko i archiwum",
+     "text": "Workspace to twoje **biurko**: leżą na nim aktualne wersje dokumentów, na których pracujesz. Gałąź Git to **archiwum** z kompletną historią. \"Commit\" to odniesienie dokumentów z biurka do archiwum z notatką \"co zmieniłem\". \"Update\" to przyniesienie z archiwum najnowszych wersji, które odłożyli tam inni. W odróżnieniu od OneDrive nic nie dzieje się automatycznie: ty decydujesz, kiedy i w którą stronę."
+    },
+    {
+     "type": "heading",
+     "text": "Połączenie: jeden workspace, jedna gałąź, jeden folder"
+    },
+    {
+     "type": "text",
+     "text": "Git integration działa **na poziomie workspace**. Administrator workspace w \"Workspace settings\" → \"Git integration\" wybiera dostawcę, repozytorium, **gałąź** i opcjonalnie **folder** w repozytorium. Od tej chwili workspace jest powiązany z dokładnie tą jedną gałęzią i tym folderem. Struktura folderów workspace jest odwzorowana w repozytorium.\n\nObsługiwani dostawcy (grudzień 2026): **Azure DevOps**, **GitHub** i **GitHub Enterprise**, wyłącznie w wersjach chmurowych. Serwer Azure DevOps Server czy GitLab nie są obsługiwane natywnie. Administrator tenanta musi też włączyć odpowiednie ustawienia Git integration w \"tenant settings\" (osobno dla GitHub)."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Dwukierunkowa synchronizacja",
+     "caption": "Commit wysyła zmiany z workspace do gałęzi. Update ściąga do workspace zmiany, które ktoś wypchnął do gałęzi (np. z Desktop lub VS Code).",
+     "nodes": [
+      {
+       "id": "ws",
+       "label": "Workspace Dev",
+       "x": 15,
+       "y": 50,
+       "sub": "elementy Fabric w portalu"
+      },
+      {
+       "id": "br",
+       "label": "Gałąź main",
+       "x": 60,
+       "y": 50,
+       "sub": "foldery elementów w repo"
+      },
+      {
+       "id": "pc",
+       "label": "Laptop: PBIP + VS Code",
+       "x": 60,
+       "y": 12,
+       "sub": "lokalny klon repozytorium"
+      },
+      {
+       "id": "pr",
+       "label": "Pull request",
+       "x": 92,
+       "y": 50,
+       "sub": "review i merge"
+      }
+     ],
+     "edges": [
+      {
+       "from": "ws",
+       "to": "br",
+       "label": "Commit"
+      },
+      {
+       "from": "br",
+       "to": "ws",
+       "label": "Update"
+      },
+      {
+       "from": "pc",
+       "to": "br",
+       "label": "git push",
+       "dashed": true
+      },
+      {
+       "from": "pr",
+       "to": "br",
+       "label": "merge",
+       "dashed": true
+      }
+     ],
+     "height": 55
+    },
+    {
+     "type": "heading",
+     "text": "Commit, Update i statusy elementów"
+    },
+    {
+     "type": "text",
+     "text": "Panel \"Source control\" ma dwie zakładki. **\"Changes\"** pokazuje elementy zmienione w workspace od ostatniej synchronizacji: zaznaczasz je, wpisujesz opis i robisz \"Commit\". **\"Updates\"** pokazuje to, co zmieniło się w gałęzi: \"Update all\" nadpisuje elementy w workspace wersją z Git.\n\nPrzy pierwszym połączeniu Fabric pyta, w którą stronę zsynchronizować, jeśli i workspace, i folder w repozytorium mają już treść. To ważna decyzja: kierunek wygrywa i nadpisuje drugą stronę."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Status elementu",
+      "Co znaczy",
+      "Co zrobić"
+     ],
+     "rows": [
+      [
+       "Synced",
+       "Workspace i gałąź są zgodne",
+       "Nic, pracuj dalej"
+      ],
+      [
+       "Uncommitted changes",
+       "Zmieniono w workspace, Git o tym nie wie",
+       "Commit"
+      ],
+      [
+       "Update required",
+       "Ktoś zmienił element w gałęzi",
+       "Update"
+      ],
+      [
+       "Conflict",
+       "Zmiana po obu stronach naraz",
+       "Rozwiąż konflikt (patrz niżej)"
+      ],
+      [
+       "Unsupported item",
+       "Typ elementu nie obsługuje Git",
+       "Element jest ignorowany, nie kasowany"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Nie wszystko jest równie dojrzałe",
+     "text": "Lista obsługiwanych elementów jest długa: raporty, \"notebook\", \"pipeline\", \"Dataflow Gen2\", \"Lakehouse\", \"Warehouse\", \"Eventhouse\", \"Copy job\", \"Variable library\" i wiele innych. Część jest jednak wciąż w **preview**. W dokumentacji z grudnia 2026 oznaczone tak są m.in. modele semantyczne, raporty paginowane i eksperymenty ML. Nie obsługuje się np. modeli push ani połączeń live do Analysis Services. Przed wdrożeniem sprawdź aktualną listę \"Supported items\" na Microsoft Learn."
+    },
+    {
+     "type": "heading",
+     "text": "Kto może co"
+    },
+    {
+     "type": "text",
+     "text": "Uprawnienia są podwójne: liczy się twoja rola w workspace **i** twoje uprawnienia w repozytorium. Połączyć lub odłączyć workspace od Git może tylko **Admin** workspace. \"Commit\" i \"Update\" wymagają co najmniej roli **Contributor** oraz prawa zapisu do gałęzi. Przełączanie gałęzi podłączonej do workspace jest domyślnie zarezerwowane dla Adminów, ale Admin może to delegować ustawieniem \"Allow users with at least Contributor role to change Git branch\"."
+    },
+    {
+     "type": "heading",
+     "text": "Strategie gałęzi w zespole"
+    },
+    {
+     "type": "text",
+     "text": "Klasyczny błąd to podłączenie jednego wspólnego workspace do main i pozwolenie pięciu osobom edytować w nim wszystko naraz. To jak pięć osób w jednym dokumencie Word bez śledzenia zmian. Zespoły używają zwykle jednego z trzech wzorców, często mieszając je ze sobą."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Wzorzec",
+      "Jak działa",
+      "Kiedy pasuje"
+     ],
+     "rows": [
+      [
+       "Wspólny workspace Dev",
+       "Workspace Dev połączony z main lub dev; wszyscy edytują w portalu",
+       "Mały zespół, proste elementy, start przygody z Git"
+      ],
+      [
+       "Branch out do workspace",
+       "\"Branch out to new workspace\" tworzy gałąź feature i osobny, izolowany workspace",
+       "Notebooki, pipeline'y, Lakehouse: rzeczy edytowane w portalu"
+      ],
+      [
+       "Praca lokalna (client tools)",
+       "Klon repo, PBIP w Desktop, VS Code; push do gałęzi feature",
+       "Modele i raporty Power BI, zmiany hurtowe skryptem"
+      ]
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "Przepływ z gałęzią feature",
+     "steps": [
+      {
+       "title": "Gałąź feature",
+       "text": "Z workspace Dev wybierasz \"Source control\" → \"Branch out to new workspace\". Fabric tworzy gałąź `feature/marza-netto` i nowy workspace z kopią elementów."
+      },
+      {
+       "title": "Praca w izolacji",
+       "text": "Zmieniasz \"notebook\" i model w swoim workspace. Nikt inny tego nie widzi, ty nie psujesz pracy innych."
+      },
+      {
+       "title": "Commit",
+       "text": "Commitujesz zmiany do swojej gałęzi feature, z sensownym opisem."
+      },
+      {
+       "title": "Pull request",
+       "text": "W Azure DevOps lub GitHub otwierasz PR do main. Ktoś przegląda diff (TMDL, JSON pipeline'u, kod notebooka)."
+      },
+      {
+       "title": "Merge i Update",
+       "text": "Po merge workspace Dev pokazuje \"Update required\". \"Update all\" wciąga twoją zmianę. Workspace feature możesz usunąć."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f09-l2-c1",
+      "type": "single",
+      "question": "Ola zmieniła \"pipeline\" w workspace Dev, ale nie zrobiła commita. W tym czasie Kuba zmergował do main inną wersję tego samego pipeline'u. Jaki status zobaczy Ola?",
+      "options": [
+       "Conflict",
+       "Synced",
+       "Unsupported item",
+       "Update required"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Ten sam element zmienił się i w workspace, i w gałęzi, więc status to \"Conflict\", a przycisk Commit jest zablokowany. \"Update required\" byłoby, gdyby Ola niczego lokalnie nie zmieniała."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Rozwiązywanie konfliktów"
+    },
+    {
+     "type": "text",
+     "text": "Masz trzy drogi. **W interfejsie**: \"Update\" → \"Resolve conflicts\" i dla każdego elementu wybierasz \"Accept incoming changes\" (wersja z Git nadpisuje workspace) albo \"Keep current content\" (zostaje wersja z workspace, potem robisz commit). **Cofnięcie**: \"Undo\" przywraca elementy workspace do ostatniego zsynchronizowanego stanu albo cofasz commit w Git. **W Git**: tworzysz nową gałąź, rozwiązujesz konflikt narzędziami Git (VS Code, merge w PR) i synchronizujesz. Ostateczność to odłączenie i ponowne podłączenie workspace z wybranym kierunkiem synchronizacji, ale to nadpisuje **wszystkie** elementy po jednej stronie."
+    },
+    {
+     "type": "code",
+     "language": "bash",
+     "title": "Praca lokalna na gałęzi feature (Git w terminalu)",
+     "code": "git checkout main\ngit pull\ngit checkout -b feature/marza-netto\n\n# edytujesz Sprzedaz.SemanticModel w Power BI Desktop (PBIP)\n\ngit add Sprzedaz.SemanticModel/definition/tables/Sales.tmdl\ngit commit -m \"Dodano miarę Marża netto\"\ngit push -u origin feature/marza-netto",
+     "caption": "Ścieżka \"client tools\": pobierasz najnowszy main, tworzysz gałąź, edytujesz projekt w Desktop, commitujesz tylko zmieniony plik tabeli i wypychasz gałąź. Dalej otwierasz pull request, a po merge workspace Dev dostaje status \"Update required\"."
+    },
+    {
+     "type": "order",
+     "title": "Ułóż kroki pierwszego podłączenia",
+     "prompt": "Uporządkuj kroki od początku do końca.",
+     "items": [
+      "Admin tenanta włącza ustawienia Git integration",
+      "Admin workspace otwiera Workspace settings → Git integration",
+      "Wybór dostawcy, repozytorium, gałęzi i folderu",
+      "Wybór kierunku pierwszej synchronizacji",
+      "Pierwszy commit lub update i status Synced"
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj sytuację do akcji",
+     "pairs": [
+      {
+       "left": "Zmieniłeś notebook w portalu",
+       "right": "Commit"
+      },
+      {
+       "left": "Kolega zmergował PR do gałęzi",
+       "right": "Update"
+      },
+      {
+       "left": "Chcesz pracować w izolacji nad funkcją",
+       "right": "Branch out to new workspace"
+      },
+      {
+       "left": "Ten sam element zmieniony po obu stronach",
+       "right": "Resolve conflicts"
+      },
+      {
+       "left": "Nieudana zmiana w workspace, wróć do Git",
+       "right": "Undo"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Dlaczego zespoły modelujące w Power BI często wolą pracę lokalną (PBIP + Desktop + VS Code), a zespoły inżynierii danych częściej używają \"Branch out to new workspace\"?",
+     "answer": "Model i raport w Power BI Desktop edytujesz lokalnie, więc naturalne jest trzymanie klonu repozytorium na laptopie, a VS Code daje dodatkowo hurtową edycję i podgląd diffów. Notebooki, pipeline'y czy Lakehouse najwygodniej edytuje się w portalu Fabric, bo tam działa sesja Spark i połączenia do danych. \"Branch out\" daje im izolowaną kopię workspace bez wychodzenia z przeglądarki. Oba wzorce kończą się tak samo: pull requestem do main."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Workspace jest podpięty pod main**\" znaczy, że Git integration wskazuje gałąź main. \"**Zrób branch out**\" to prośba o osobny workspace z gałęzią feature. \"**Mam update required**\" mówi ktoś, kto musi wciągnąć zmiany z gałęzi. \"**Wpadłem w konflikt na pipeline**\" to sygnał, że ktoś edytował ten sam element równolegle. \"**Nie edytuj w Dev, rób PR**\" to częsta zasada, gdy workspace Dev ma tylko odbijać to, co jest w main."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Git integration łączy jeden workspace z jedną gałęzią i folderem w Azure DevOps, GitHub lub GitHub Enterprise (wersje chmurowe).",
+      "\"Commit\" wysyła zmiany z workspace do Git, \"Update\" ściąga zmiany z Git do workspace. Nic nie dzieje się samo.",
+      "Połączenie konfiguruje Admin workspace; commit i update wymagają co najmniej roli Contributor i prawa zapisu w repozytorium.",
+      "Izoluj pracę: \"Branch out to new workspace\" dla elementów portalowych, PBIP lokalnie dla Power BI, zawsze pull request do main.",
+      "Konflikt rozwiązujesz w UI, cofnięciem albo w Git. Sprawdzaj listę obsługiwanych elementów, bo część jest w preview."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Git integration",
+     "definition": "Wbudowane w Fabric połączenie workspace z gałęzią repozytorium Git (Azure DevOps lub GitHub), z ręcznymi operacjami Commit i Update."
+    },
+    {
+     "term": "Commit",
+     "definition": "Zapisanie zmian z workspace do podłączonej gałęzi Git, z opisem zmiany."
+    },
+    {
+     "term": "Update",
+     "definition": "Pobranie do workspace zmian, które pojawiły się w gałęzi Git. Nadpisuje elementy w workspace."
+    },
+    {
+     "term": "Branch",
+     "definition": "Gałąź w Git: niezależna linia zmian. Workspace jest zawsze podłączony do dokładnie jednej gałęzi."
+    },
+    {
+     "term": "Branch out to new workspace",
+     "definition": "Funkcja Fabric tworząca nową gałąź i nowy workspace z kopią elementów do izolowanej pracy."
+    },
+    {
+     "term": "Pull request (PR)",
+     "definition": "Prośba o scalenie gałęzi feature z main, z miejscem na code review i automatyczne testy."
+    },
+    {
+     "term": "Conflict",
+     "definition": "Status elementu zmienionego jednocześnie w workspace i w gałęzi. Blokuje commit do czasu rozwiązania."
+    },
+    {
+     "term": "Client tools",
+     "definition": "Praca na lokalnym klonie repozytorium w narzędziach takich jak Power BI Desktop (PBIP) i VS Code."
+    }
+   ],
+   "resources": [
+    {
+     "title": "What is Microsoft Fabric Git integration?",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/git-integration/intro-to-git-integration",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Aktualna lista dostawców i obsługiwanych elementów (z oznaczeniem preview)."
+    },
+    {
+     "title": "Get started with Git integration",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/git-integration/git-get-started",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Krok po kroku: podłączenie, commit, update, odłączenie."
+    },
+    {
+     "title": "Manage branches in Microsoft Fabric workspaces",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/git-integration/manage-branches",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Scenariusze pracy z gałęziami, branch out i praca w client tools."
+    },
+    {
+     "title": "Conflict resolution",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/git-integration/conflict-resolution",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Trzy sposoby rozwiązywania konfliktów i ich konsekwencje."
+    },
+    {
+     "title": "Power BI Desktop projects Git integration",
+     "url": "https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-git",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Jak PBIP współpracuje z Git integration w Fabric."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f09-l2-q1",
+     "type": "single",
+     "question": "Firma używa GitLab self-hosted i chce podłączyć workspace Fabric natywną funkcją Git integration. Co jej powiesz?",
+     "options": [
+      "Natywnie obsługiwane są tylko chmurowe Azure DevOps, GitHub i GitHub Enterprise; GitLab wymaga innego podejścia, np. automatyzacji przez API",
+      "GitLab działa, ale tylko dla raportów Power BI",
+      "Wystarczy podać URL repozytorium GitLab",
+      "Trzeba zainstalować \"on-premises data gateway\""
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Git integration obsługuje Azure DevOps, GitHub i GitHub Enterprise, wyłącznie w chmurze. Przy innych systemach zespoły automatyzują wdrożenia przez REST API, fabric-cicd lub Fabric CLI (lekcja 4). Gateway służy do połączeń z danymi, nie z repozytorium."
+    },
+    {
+     "id": "f09-l2-q2",
+     "type": "single",
+     "question": "Po merge pull requesta do main workspace Dev (podłączony do main) pokazuje kilka elementów ze statusem \"Update required\". Co robisz?",
+     "options": [
+      "Odłączasz i podłączasz workspace",
+      "Update, żeby wciągnąć zmiany z gałęzi do workspace",
+      "Commit, żeby wysłać zmiany do main",
+      "Nic, Fabric zaktualizuje je automatycznie w nocy"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "\"Update required\" oznacza, że gałąź jest nowsza niż workspace. Update pobiera zmiany. Synchronizacja nie jest automatyczna (chyba że ją zautomatyzujesz przez API), a odłączanie to niepotrzebnie ciężka operacja."
+    },
+    {
+     "id": "f09-l2-q3",
+     "type": "truefalse",
+     "question": "Jeden workspace może być jednocześnie podłączony do dwóch gałęzi, np. main i dev.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Workspace jest podłączony do dokładnie jednej gałęzi (i folderu). Do pracy na innej gałęzi służy przełączenie gałęzi albo osobny workspace, np. przez \"Branch out to new workspace\"."
+    },
+    {
+     "id": "f09-l2-q4",
+     "type": "multi",
+     "question": "Które działania wymagają roli Admin w workspace (przy domyślnych ustawieniach)? (wybierz wszystkie)",
+     "options": [
+      "Podłączenie workspace do repozytorium Git",
+      "Commit zmian w notebooku",
+      "Odłączenie workspace od Git",
+      "Przełączenie gałęzi podłączonej do workspace"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "Połączenie, odłączenie i domyślnie przełączanie gałęzi to zadania Admina (przełączanie można delegować Contributorom ustawieniem workspace). Commit wystarczy zrobić z rolą Contributor i prawem zapisu w repo."
+    },
+    {
+     "id": "f09-l2-q5",
+     "type": "single",
+     "question": "W panelu \"Source control\" widzisz workspace z elementem typu, którego Git integration nie obsługuje. Co się z nim stanie przy połączeniu?",
+     "options": [
+      "Zostanie usunięty z workspace",
+      "Zablokuje całe połączenie z Git",
+      "Zostanie zignorowany: nie będzie zapisany ani synchronizowany, ale też nie zostanie skasowany",
+      "Zostanie zapisany w repozytorium jako plik binarny"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Nieobsługiwane elementy są pomijane: nie trafiają do Git i nie są synchronizowane, ale zostają w workspace. Nie blokują połączenia."
+    }
+   ]
+  },
+  {
+   "id": "f09-l3",
+   "title": "\"Deployment pipelines\": dev → test → prod",
+   "subtitle": "Koniec z kopiowaniem raportu do produkcji o 23:00 i ręczną zmianą connection stringa. Etapy, parowanie elementów i reguły wdrożenia.",
+   "minutes": 30,
+   "objectives": [
+    "Opiszesz budowę \"deployment pipeline\": etapy, przypisane workspace'y i parowanie elementów",
+    "Skonfigurujesz \"deployment rules\" dla źródeł danych, parametrów i domyślnego \"Lakehouse\"",
+    "Wyjaśnisz, co jest kopiowane podczas wdrożenia (metadane), a co nie (dane)",
+    "Porównasz deployment pipelines z Git integration i wskażesz, kiedy łączyć oba narzędzia"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Piątek, 22:47. Raport działa na Dev, testerzy go zaakceptowali. Pobierasz .pbix, zmieniasz parametr serwera z `sql-dev` na `sql-prod`, publikujesz do workspace produkcyjnego, nadpisujesz model, uruchamiasz odświeżenie, poprawiasz uprawnienia, które się rozjechały. Trzymasz kciuki, żeby nie zapomnieć o żadnym parametrze.\n\nTo był codzienny rytuał wielu zespołów Power BI. \"Deployment pipelines\" (znane już z Power BI Premium) w Fabric robią to za ciebie, dla prawie każdego typu elementu, nie tylko raportów."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Teatr: próba, generalna, premiera",
+     "text": "Pomyśl o etapach jak o scenach w teatrze. Na **próbach** (Dev) aktorzy zmieniają tekst co chwilę. **Próba generalna** (Test) odbywa się w pełnych kostiumach i na prawdziwej scenie, ale bez publiczności. **Premiera** (Prod) to występ dla widzów. Deployment pipeline to ekipa techniczna, która przenosi gotową scenografię z jednej sceny na drugą. Reguły wdrożenia to karteczka \"na premierze używamy prawdziwego szampana, nie soku\": coś, co celowo różni się między scenami."
+    },
+    {
+     "type": "heading",
+     "text": "Budowa: etapy, workspace'y, parowanie"
+    },
+    {
+     "type": "text",
+     "text": "Deployment pipeline ma od **2 do 10 etapów**, domyślnie trzy: Development, Test, Production. Do każdego etapu przypisujesz **dokładnie jeden workspace**. Wdrożenie kopiuje wybrane elementy z etapu źródłowego do następnego.\n\nKluczowe pojęcie to **parowanie** (pairing). Element w Dev jest sparowany z odpowiednikiem w Test. Przy wdrożeniu sparowany element jest **nadpisywany**, a niesparowany jest **tworzony jako nowa kopia**. Uwaga: dwa elementy o tej samej nazwie w sąsiednich workspace'ach nie muszą być sparowane, a sparowane elementy mogą mieć różne nazwy. Gdy coś \"dziwnie się zduplikowało\", prawie zawsze winne jest parowanie."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Typowy pipeline z trzema etapami",
+     "caption": "Każdy etap to osobny workspace. Reguły definiujesz w etapie docelowym, a zaczynają działać przy następnym wdrożeniu.",
+     "items": [
+      {
+       "label": "Development",
+       "sub": "WS Sprzedaż [DEV], sql-dev"
+      },
+      {
+       "label": "Deploy",
+       "sub": "porównanie i wybór elementów"
+      },
+      {
+       "label": "Test",
+       "sub": "WS Sprzedaż [TEST], reguły: sql-test"
+      },
+      {
+       "label": "Deploy",
+       "sub": "po akceptacji testerów"
+      },
+      {
+       "label": "Production",
+       "sub": "WS Sprzedaż [PROD], reguły: sql-prod"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Każdy etap pokazuje **porównanie** z poprzednim: które elementy są identyczne, które się różnią, które istnieją tylko po jednej stronie. Możesz wdrożyć wszystko albo tylko wybrane elementy (selective deploy). Fabric pilnuje zależności: jeśli wdrażasz raport, a jego model nie istnieje w etapie docelowym, zaproponuje dołączenie modelu. Po wdrożeniu elementy w etapie docelowym są **automatycznie wiązane** (autobinding) z elementami w tym samym etapie, np. raport w Test wskazuje model w Test, a nie w Dev."
+    },
+    {
+     "type": "heading",
+     "text": "Deployment rules: co ma się różnić między etapami"
+    },
+    {
+     "type": "text",
+     "text": "Reguły wdrożenia definiujesz **w etapie docelowym**, na konkretnym elemencie. Przy każdym kolejnym wdrożeniu wartość z reguły zastępuje wartość przyniesioną z poprzedniego etapu. Reguła nie działa wstecz: zaczyna obowiązywać przy najbliższym deploy. Reguły źródła danych działają tylko przy zamianie na źródło **tego samego typu** (SQL na SQL, nie SQL na plik CSV)."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Element",
+      "Data source rule",
+      "Parameter rule",
+      "Default lakehouse rule"
+     ],
+     "rows": [
+      [
+       "Semantic model",
+       "tak",
+       "tak",
+       "nie"
+      ],
+      [
+       "Dataflow Gen1",
+       "tak",
+       "tak",
+       "nie"
+      ],
+      [
+       "Paginated report",
+       "tak",
+       "nie",
+       "nie"
+      ],
+      [
+       "Mirrored database",
+       "tak",
+       "nie",
+       "nie"
+      ],
+      [
+       "Notebook",
+       "nie",
+       "nie",
+       "tak"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Parametry Power Query to twoi przyjaciele",
+     "text": "Najprostsza i najbardziej odporna konfiguracja modelu to parametry Power Query, np. `ServerName` i `DatabaseName`, użyte w źródle. Wtedy w etapie Test i Prod ustawiasz **parameter rule** z odpowiednią wartością. To ten sam trik, którego używasz od lat przy szablonach .pbit, tylko zautomatyzowany. Dla nowszych elementów (pipeline, Dataflow Gen2, notebook, shortcut) Microsoft kieruje cię do \"Variable library\", o której więcej w lekcji 5."
+    },
+    {
+     "type": "heading",
+     "text": "Co się kopiuje, a co nie"
+    },
+    {
+     "type": "text",
+     "text": "Deployment pipeline przenosi **metadane i definicje**, nie dane. Wdrożony \"Lakehouse\" pojawi się w Test jako pusty element (bez tabel z Dev). \"Warehouse\" dostaje schemat, ale nie wiersze. Model semantyczny w trybie Import trzeba **odświeżyć** w etapie docelowym, zanim pokaże dane. Uprawnienia workspace, harmonogramy odświeżania i poświadczenia źródeł danych są ustawieniami etapu i nie przechodzą razem z elementem.\n\nOd 12 lutego 2026 deployment pipelines nie obsługują już modeli semantycznych bez formatu Enhanced Metadata (bardzo stare modele trzeba najpierw zaktualizować). Opcjonalnie możesz dołączyć \"deployment plan\" (preview), który ustala kolejność wdrażania elementów i dodatkowe akcje przed lub po wdrożeniu."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f09-l3-c1",
+      "type": "single",
+      "question": "Wdrożyłeś \"Lakehouse\" i \"notebook\" z Dev do Test. Notebook w Test nadal czyta dane z Lakehouse w Dev. Co naprawi to na stałe?",
+      "options": [
+       "Usunięcie Lakehouse z Dev",
+       "Default lakehouse rule na notebooku w etapie Test (lub zmienna w Variable library)",
+       "Parameter rule na Lakehouse",
+       "Ręczna zmiana w notebooku w Test po każdym wdrożeniu"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Notebook ma regułę \"default lakehouse\", definiowaną w etapie docelowym, która przy każdym wdrożeniu przepina go na Lakehouse z Test. Alternatywą jest odwołanie przez Variable library. Ręczna zmiana zostanie nadpisana przy następnym deploy, a Lakehouse nie ma parameter rule."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Deployment pipelines a Git integration"
+    },
+    {
+     "type": "text",
+     "text": "To dwa różne narzędzia, które się uzupełniają. Git integration odpowiada na pytanie \"**jak zarządzać wersjami** i współpracować?\". Deployment pipelines odpowiadają na pytanie \"**jak przenieść gotową wersję** między środowiskami?\". Microsoft opisuje kilka wzorców CI/CD; najprostszy hybrydowy to: Git podłączony tylko do workspace Dev, a dalej deployment pipeline przenosi treść na Test i Prod."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Wzorzec hybrydowy: Git na Dev, pipeline dalej",
+     "caption": "Git jest źródłem prawdy dla Dev. Test i Prod są zasilane przez deployment pipeline, a nie przez Git.",
+     "nodes": [
+      {
+       "id": "repo",
+       "label": "Repozytorium Git",
+       "x": 12,
+       "y": 20,
+       "sub": "main + gałęzie feature"
+      },
+      {
+       "id": "dev",
+       "label": "Workspace DEV",
+       "x": 12,
+       "y": 75,
+       "sub": "podłączony do main"
+      },
+      {
+       "id": "test",
+       "label": "Workspace TEST",
+       "x": 50,
+       "y": 75,
+       "sub": "reguły: źródła testowe"
+      },
+      {
+       "id": "prod",
+       "label": "Workspace PROD",
+       "x": 88,
+       "y": 75,
+       "sub": "reguły: źródła produkcyjne"
+      },
+      {
+       "id": "dp",
+       "label": "Deployment pipeline",
+       "x": 50,
+       "y": 20,
+       "sub": "porównanie, deploy, historia"
+      }
+     ],
+     "edges": [
+      {
+       "from": "repo",
+       "to": "dev",
+       "label": "Update"
+      },
+      {
+       "from": "dev",
+       "to": "test",
+       "label": "deploy"
+      },
+      {
+       "from": "test",
+       "to": "prod",
+       "label": "deploy"
+      },
+      {
+       "from": "dp",
+       "to": "test",
+       "dashed": true
+      },
+      {
+       "from": "dp",
+       "to": "prod",
+       "dashed": true
+      }
+     ],
+     "height": 60
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Kryterium",
+      "Git integration",
+      "Deployment pipelines"
+     ],
+     "rows": [
+      [
+       "Cel",
+       "Wersjonowanie i współpraca",
+       "Promocja treści między środowiskami"
+      ],
+      [
+       "Historia",
+       "Pełna historia commitów",
+       "Historia wdrożeń (kto, kiedy, co)"
+      ],
+      [
+       "Różnice między środowiskami",
+       "Brak wbudowanych reguł",
+       "Deployment rules, Variable library"
+      ],
+      [
+       "Review zmian",
+       "Pull request z diffem",
+       "Porównanie etapów przed deploy"
+      ],
+      [
+       "Interfejs",
+       "Panel Source control",
+       "Widok etapów w portalu"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Uprawnienia i dobre praktyki",
+     "text": "Do wdrażania potrzebujesz roli **Admin** samego pipeline'u oraz odpowiednich ról w workspace'ach źródłowym i docelowym (co najmniej Contributor). Na produkcji nadawaj te role wąskiej grupie. Szkic dobrej praktyki: nikt nie edytuje niczego bezpośrednio w Prod, wszystko przychodzi przez deploy, a kolejne etapy często siedzą na różnych \"capacity\" (więcej o tym w module 11)."
+    },
+    {
+     "type": "order",
+     "title": "Pierwsze wdrożenie z regułami",
+     "prompt": "Ułóż kroki w kolejności.",
+     "items": [
+      "Utwórz deployment pipeline i nazwij etapy",
+      "Przypisz workspace'y do etapów Dev, Test, Prod",
+      "Wdróż treść z Dev do pustego Test",
+      "W etapie Test zdefiniuj reguły źródeł danych i parametrów",
+      "Wdróż ponownie, aby reguły zaczęły działać",
+      "Odśwież model w Test i oddaj raport testerom"
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj pojęcie do opisu",
+     "pairs": [
+      {
+       "left": "Pairing",
+       "right": "Powiązanie elementu w Dev z odpowiednikiem w Test"
+      },
+      {
+       "left": "Autobinding",
+       "right": "Raport w Test sam wskazuje model w Test"
+      },
+      {
+       "left": "Parameter rule",
+       "right": "Nadpisanie parametru Power Query w etapie docelowym"
+      },
+      {
+       "left": "Selective deploy",
+       "right": "Wdrożenie tylko zaznaczonych elementów"
+      },
+      {
+       "left": "Deployment plan",
+       "right": "Kolejność wdrożenia i akcje przed/po (preview)"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Po wdrożeniu do Prod użytkownicy widzą dwa raporty \"Sprzedaż\" zamiast jednego. Jak to wytłumaczysz i jak naprawisz?",
+     "answer": "Raport w Prod nie był sparowany z raportem w Test, np. ktoś opublikował go do Prod ręcznie z Desktop, zanim workspace przypisano do pipeline'u. Niesparowany element nie jest nadpisywany, więc wdrożenie utworzyło drugą kopię. Naprawa: usuń ręcznie opublikowaną kopię (sprawdź wcześniej, czy nie ma do niej linków i subskrypcji) i od teraz publikuj do Prod wyłącznie przez pipeline. Parowanie widać w widoku porównania: sparowane elementy stoją w tym samym wierszu."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Wypchnij to na testa**\" albo \"**zrób deploy na prod**\" to codzienne prośby o wdrożenie etapu. \"**Reguła nie zadziałała**\" zwykle znaczy, że ktoś zdefiniował regułę, ale nie zrobił ponownego deploy. \"**Rozparowało się**\" mówi ktoś, kto dostał duplikat elementu. \"**Nikt nie publikuje z Desktopa na proda**\" to złota zasada zespołów z pipeline'ami. A \"**pamiętaj odświeżyć model po deployu**\" to klasyczne przypomnienie, bo dane nie podróżują z metadanymi."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Deployment pipeline ma 2–10 etapów; każdy etap to jeden workspace, a wdrożenie kopiuje elementy do następnego etapu.",
+      "Parowanie decyduje, czy element zostanie nadpisany, czy zduplikowany. Ta sama nazwa nie oznacza parowania.",
+      "Reguły (źródło danych, parametr, domyślny Lakehouse) definiujesz w etapie docelowym; działają od następnego wdrożenia.",
+      "Wdrażasz metadane, nie dane: Lakehouse jest pusty, a model Import trzeba odświeżyć.",
+      "Git integration wersjonuje, deployment pipelines promują. Częsty wzorzec: Git na Dev, pipeline na Test i Prod."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Deployment pipeline",
+     "definition": "Narzędzie Fabric do przenoszenia elementów między etapami (np. Dev, Test, Prod), z porównaniem, historią i regułami."
+    },
+    {
+     "term": "Stage",
+     "definition": "Etap pipeline'u (od 2 do 10). Każdy etap ma przypisany dokładnie jeden workspace."
+    },
+    {
+     "term": "Pairing",
+     "definition": "Powiązanie elementu w jednym etapie z odpowiednikiem w sąsiednim. Sparowany element jest nadpisywany, niesparowany kopiowany jako nowy."
+    },
+    {
+     "term": "Deployment rules",
+     "definition": "Reguły w etapie docelowym, które podmieniają źródło danych, parametr lub domyślny Lakehouse przy wdrożeniu."
+    },
+    {
+     "term": "Autobinding",
+     "definition": "Automatyczne przepinanie zależności po wdrożeniu, np. raport w Test wskazuje model w Test."
+    },
+    {
+     "term": "Selective deploy",
+     "definition": "Wdrożenie tylko wybranych elementów zamiast całego etapu."
+    },
+    {
+     "term": "Deployment plan",
+     "definition": "Opcjonalny dodatek (preview), który ustala kolejność wdrażania elementów i akcje przed lub po wdrożeniu."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Introduction to deployment pipelines",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/intro-to-deployment-pipelines",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Etapy, parowanie i lista obsługiwanych elementów."
+    },
+    {
+     "title": "Get started with deployment pipelines",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/get-started-with-deployment-pipelines",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Tworzenie pipeline'u, przypisywanie workspace'ów, pierwsze wdrożenie."
+    },
+    {
+     "title": "Create deployment rules",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/create-rules",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Tabela reguł per typ elementu i ograniczenia."
+    },
+    {
+     "title": "Understand the deployment process",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/understand-the-deployment-process",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Co dokładnie jest kopiowane, a co nie, i jak działa autobinding."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f09-l3-q1",
+     "type": "single",
+     "question": "Zdefiniowałeś w etapie Prod regułę źródła danych dla modelu, ale model nadal wskazuje serwer testowy. Co najpewniej pominąłeś?",
+     "options": [
+      "Trzeba zrestartować capacity",
+      "Reguła zaczyna działać dopiero przy następnym wdrożeniu do Prod",
+      "Regułę trzeba zdefiniować w etapie Dev",
+      "Reguły działają tylko dla notebooków"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Reguły definiuje się w etapie docelowym i są stosowane przy kolejnym deploy. Dev nie jest miejscem na reguły dla Prod. Reguły działają dla modeli, dataflow Gen1, raportów paginowanych, mirrored DB i notebooków; restart capacity nic tu nie da."
+    },
+    {
+     "id": "f09-l3-q2",
+     "type": "truefalse",
+     "question": "Wdrożenie \"Lakehouse\" przez deployment pipeline kopiuje do etapu docelowego także tabele Delta z danymi.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Pipeline przenosi metadane elementu. Lakehouse w etapie docelowym jest pusty i trzeba go zasilić procesami ładowania (pipeline, notebook) uruchomionymi w tym etapie."
+    },
+    {
+     "id": "f09-l3-q3",
+     "type": "single",
+     "question": "W Test i Prod masz raporty o tej samej nazwie, ale wdrożenie tworzy kolejne kopie zamiast je nadpisać. Dlaczego?",
+     "options": [
+      "Elementy nie są sparowane, więc pipeline tworzy nowe kopie",
+      "Nazwy muszą się różnić wielkością liter",
+      "Brakuje reguły parametru",
+      "Raporty nie są obsługiwane przez deployment pipelines"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "O nadpisaniu decyduje parowanie, nie nazwa. Elementy dodane ręcznie po przypisaniu workspace nie są automatycznie parowane. Reguły parametru dotyczą wartości, nie tożsamości elementu, a raporty są obsługiwane."
+    },
+    {
+     "id": "f09-l3-q4",
+     "type": "multi",
+     "question": "Które elementy obsługują \"data source rule\" w deployment pipelines? (wybierz wszystkie)",
+     "options": [
+      "Paginated report",
+      "Notebook",
+      "Semantic model",
+      "Dataflow Gen1"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "Data source rule mają modele semantyczne, raporty paginowane, Dataflow Gen1 i mirrored databases. Notebook ma inną regułę: default lakehouse rule."
+    },
+    {
+     "id": "f09-l3-q5",
+     "type": "single",
+     "question": "Zespół chce mieć pełną historię zmian i review każdej zmiany, a także proste wdrożenia na Test i Prod bez pisania skryptów. Jaki układ polecisz na start?",
+     "options": [
+      "Tylko Git integration podłączona do Prod",
+      "Git integration na workspace Dev plus deployment pipeline Dev → Test → Prod",
+      "Publikacja z Desktop do każdego workspace osobno",
+      "Tylko deployment pipelines"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Wzorzec hybrydowy łączy historię i review z Git z prostą promocją przez deployment pipeline. Sam pipeline nie daje historii zmian w kodzie, Git tylko na Prod łamie zasadę \"zmiany przez etapy\", a publikacja z Desktop to powrót do ręcznej roboty."
+    }
+   ]
+  },
+  {
+   "id": "f09-l4",
+   "title": "Automatyzacja: Fabric REST API, fabric-cicd, Fabric CLI i service principal",
+   "subtitle": "Gdy workspace'ów jest trzydzieści, klikanie przestaje się skalować. Poznaj trzy poziomy automatyzacji i tożsamość, która klika za ciebie.",
+   "minutes": 30,
+   "objectives": [
+    "Opiszesz, co daje Fabric REST API i czym różni się od starszego Power BI REST API",
+    "Wyjaśnisz, jak działa biblioteka fabric-cicd i plik `parameter.yml`",
+    "Użyjesz podstawowych poleceń Fabric CLI (`fab`) do logowania, przeglądania i importu elementów",
+    "Dobierzesz tożsamość do automatyzacji: service principal, managed identity, workspace identity"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Twój zespół ma 10 domen biznesowych, każda z trzema środowiskami. To 30 workspace'ów. W każdym trzeba po wdrożeniu przepiąć Lakehouse, odświeżyć model i sprawdzić, czy notebook działa. Ręcznie to cały dzień pracy, z gwarancją, że o czymś zapomnisz.\n\nW Power BI znałeś może PowerShell `MicrosoftPowerBIMgmt` albo REST API do odświeżania modeli. W Fabric automatyzacja to pełnoprawny element ALM: publiczne API do niemal wszystkiego, oficjalna biblioteka do wdrożeń i wiersz poleceń, który traktuje Fabric jak system plików."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Przyciski, pilot i robot",
+     "text": "**REST API** to pojedyncze przyciski na panelu: każdy robi jedną rzecz (utwórz element, pobierz definicję, uruchom deploy). **Fabric CLI** to pilot: wygodnie naciskasz przyciski z terminala, także w skryptach. **fabric-cicd** to robot sprzątający: mówisz mu \"zrób porządek w tym workspace według repozytorium\", a on sam wie, które przyciski i w jakiej kolejności nacisnąć."
+    },
+    {
+     "type": "heading",
+     "text": "Fabric REST API: fundament"
+    },
+    {
+     "type": "text",
+     "text": "Wszystko, co robisz w portalu, da się zrobić przez **Fabric REST API** (`https://api.fabric.microsoft.com/v1/...`). Najważniejsze grupy dla CI/CD to: **Items** (tworzenie, aktualizacja i pobieranie **definicji** elementów, czyli tych samych plików, które leżą w Git), **Git** (podłączenie workspace, commit, update from Git, status), **Deployment pipelines** (wdrożenie etapu, historia operacji) oraz **Workspaces** (tworzenie, role, przypisanie capacity).\n\nCięższe operacje są **długotrwałe** (long running operations): API odpowiada `202 Accepted` i adresem, pod którym sprawdzasz status, aż operacja się zakończy. Starsze **Power BI REST API** nadal działa i przydaje się do rzeczy typowo \"powerbiowych\" (np. odświeżanie modelu), ale nowe elementy Fabric obsługuje już Fabric REST API."
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Warstwy automatyzacji",
+     "caption": "Każda warstwa wyżej ukrywa szczegóły warstwy niższej. Pod spodem zawsze jest to samo API i ta sama tożsamość Entra ID.",
+     "items": [
+      {
+       "label": "Pipeline CI/CD",
+       "sub": "Azure DevOps / GitHub Actions (YAML)"
+      },
+      {
+       "label": "fabric-cicd",
+       "sub": "Python: wdróż repo do workspace"
+      },
+      {
+       "label": "Fabric CLI (fab)",
+       "sub": "polecenia jak w systemie plików"
+      },
+      {
+       "label": "Fabric REST API",
+       "sub": "items, git, deployment pipelines"
+      },
+      {
+       "label": "Microsoft Entra ID",
+       "sub": "token dla SPN, MI lub użytkownika"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Tożsamość: kto klika, gdy nikt nie klika"
+    },
+    {
+     "type": "text",
+     "text": "Automatyzacja nie może działać na twoim koncie: zmieniasz hasło, masz MFA, odchodzisz z firmy. Zamiast tego używasz **service principal** (SPN), czyli tożsamości aplikacji zarejestrowanej w Microsoft Entra ID, z sekretem, certyfikatem albo (najlepiej) **federacją** z GitHub Actions lub Azure DevOps, bez przechowywania sekretów. Na maszynach w Azure możesz użyć **managed identity**.\n\nŻeby SPN zadziałał, admin Fabric musi włączyć w \"tenant settings\" opcję \"**Service principals can call Fabric public APIs**\" (najlepiej dla konkretnej grupy zabezpieczeń), a do tworzenia workspace'ów i pipeline'ów osobną opcję \"Service principals can create workspaces, connections, and deployment pipelines\". Potem SPN dostaje rolę w workspace jak zwykły użytkownik, np. Contributor lub Admin."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Tożsamość",
+      "Czym jest",
+      "Typowe użycie"
+     ],
+     "rows": [
+      [
+       "Użytkownik",
+       "Twoje konto Entra ID",
+       "Praca interaktywna, testy lokalne"
+      ],
+      [
+       "Service principal",
+       "Tożsamość aplikacji z sekretem, certyfikatem lub federacją",
+       "Pipeline'y CI/CD, skrypty administracyjne"
+      ],
+      [
+       "Managed identity",
+       "Tożsamość zasobu Azure zarządzana przez Azure",
+       "Automatyzacja uruchamiana w Azure (VM, Functions)"
+      ],
+      [
+       "Workspace identity",
+       "Tożsamość przypisana do workspace Fabric",
+       "Bezpieczny dostęp z workspace do źródeł, np. ADLS z firewallem"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Workspace identity to nie konto do CI/CD",
+     "text": "\"Workspace identity\" brzmi kusząco, ale służy czemu innemu: pozwala elementom workspace (np. shortcutom, pipeline'om) uwierzytelnić się do zabezpieczonych źródeł danych, np. konta ADLS Gen2 za firewallem (trusted workspace access). Do wdrażania treści z pipeline'u CI/CD używasz service principal lub managed identity."
+    },
+    {
+     "type": "heading",
+     "text": "fabric-cicd: wdrożenie repozytorium jednym poleceniem"
+    },
+    {
+     "type": "text",
+     "text": "**fabric-cicd** to biblioteka Python rozwijana przez Microsoft jako open source (`pip install fabric-cicd`). Bierze folder z repozytorium (ten sam format, który tworzy Git integration) i publikuje elementy do wskazanego workspace. Jej założenia są proste: **zawsze pełne wdrożenie** (bez liczenia różnic między commitami), wdrożenie do tenanta tożsamości, która uruchamia skrypt, i obsługa tylko tych elementów, które mają definicję w Git i publiczne API tworzenia i aktualizacji. Lista jest długa: notebooki, pipeline'y, Lakehouse, Warehouse, modele, raporty, Eventhouse, Variable library i inne.\n\nRóżnice między środowiskami opisujesz w pliku **`parameter.yml`**: co znaleźć i na co podmienić w danym środowisku."
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "deploy.py: wdrożenie do workspace testowego",
+     "code": "from azure.identity import AzureCliCredential\nfrom fabric_cicd import FabricWorkspace, publish_all_items, unpublish_all_orphan_items\n\ntarget = FabricWorkspace(\n    workspace_id=\"<id-workspace-TEST>\",\n    environment=\"TEST\",                  # klucz z parameter.yml\n    repository_directory=\"./workspace\",  # folder z elementami z Git\n    item_type_in_scope=[\"Notebook\", \"DataPipeline\", \"Lakehouse\",\n                        \"SemanticModel\", \"Report\"],\n    token_credential=AzureCliCredential(),\n)\n\npublish_all_items(target)          # utwórz lub nadpisz elementy z repo\nunpublish_all_orphan_items(target) # usuń elementy, których nie ma w repo",
+     "caption": "Skrypt łączy się z workspace testowym tożsamością zalogowaną w Azure CLI (w pipeline'ie to SPN), publikuje wszystkie elementy wybranych typów z folderu repozytorium, a potem usuwa \"sieroty\", czyli elementy, których w repo już nie ma. Parametr `environment` mówi, który zestaw podmian z `parameter.yml` zastosować."
+    },
+    {
+     "type": "code",
+     "language": "yaml",
+     "title": "parameter.yml: podmiana identyfikatora Lakehouse",
+     "code": "find_replace:\n  - find_value: \"1a2b3c4d-dev-lakehouse-guid\"\n    replace_value:\n      TEST: \"5e6f7a8b-test-lakehouse-guid\"\n      PROD: \"9c0d1e2f-prod-lakehouse-guid\"\n    item_type: \"Notebook\"   # opcjonalny filtr",
+     "caption": "`find_replace` szuka tekstu we wszystkich plikach (tu: tylko w notebookach) i zastępuje go wartością dla danego środowiska. Dzięki temu notebook z Dev, który ma w kodzie identyfikator Lakehouse z Dev, po wdrożeniu do TEST wskaże Lakehouse testowy. Są też inne sekcje, m.in. `key_value_replace` dla kluczy w JSON i `semantic_model_binding` dla połączeń modeli."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f09-l4-c1",
+      "type": "single",
+      "question": "Usunąłeś z repozytorium stary notebook. Po uruchomieniu skryptu fabric-cicd z `publish_all_items` notebook nadal jest w workspace TEST. Dlaczego?",
+      "options": [
+       "Trzeba najpierw zrobić Update w workspace TEST",
+       "Notebooki usuwa się tylko przez deployment pipelines",
+       "fabric-cicd nie obsługuje notebooków",
+       "publish_all_items tylko tworzy i nadpisuje; do usuwania służy unpublish_all_orphan_items"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Publikacja nie kasuje niczego. Elementy, których nie ma w repozytorium (\"sieroty\"), usuwa osobna funkcja `unpublish_all_orphan_items`. Notebooki są obsługiwane, a TEST nie musi być podłączony do Git."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Fabric CLI: Fabric jak system plików"
+    },
+    {
+     "type": "text",
+     "text": "**Fabric CLI** (`fab`) jest ogólnie dostępne (GA) od marca 2026. Instalujesz je przez `pip install ms-fabric-cli` i poruszasz się po Fabric jak po dyskach: workspace to folder z końcówką `.Workspace`, element to plik z końcówką typu, np. `.Notebook`, `.Lakehouse`, `.SemanticModel`. Masz `ls`, `cd`, `cp`, `mv`, `rm`, `mkdir`, a także `export`, `import`, `start`, `api` (bezpośrednie wywołanie REST) i `acl` (uprawnienia). Polecenie `deploy` opakowuje fabric-cicd w jedno wywołanie z plikiem konfiguracyjnym. CLI obsługuje logowanie interaktywne, przez service principal (sekret, certyfikat, token federacyjny) i managed identity."
+    },
+    {
+     "type": "code",
+     "language": "bash",
+     "title": "Fabric CLI: logowanie SPN, przegląd i kopia elementu",
+     "code": "pip install ms-fabric-cli\n\nfab auth login -u $CLIENT_ID -p $CLIENT_SECRET --tenant $TENANT_ID\n\nfab ls                                   # wszystkie dostępne workspace'y\nfab ls \"Sales-DEV.Workspace\"             # elementy w workspace\n\nfab export \"Sales-DEV.Workspace/Load.Notebook\" -o ./export\nfab import \"Sales-TEST.Workspace/Load.Notebook\" -i ./export/Load.Notebook",
+     "caption": "Logujesz się jako service principal (zmienne środowiskowe trzymasz w sekretach pipeline'u), listujesz workspace'y i elementy, a potem eksportujesz definicję notebooka z Dev i importujesz ją do Test. To dobra metoda na szybkie skrypty i diagnostykę; pełne wdrożenia z parametryzacją lepiej robić przez fabric-cicd lub `fab deploy`."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Narzędzie",
+      "Najlepsze do",
+      "Uwagi"
+     ],
+     "rows": [
+      [
+       "Git integration (UI)",
+       "Wersjonowanie i synchronizacja workspace z gałęzią",
+       "Ręczne Commit/Update; da się zautomatyzować przez Git API"
+      ],
+      [
+       "Deployment pipelines",
+       "Promocja Dev → Test → Prod bez kodu",
+       "Reguły i historia; API do automatyzacji"
+      ],
+      [
+       "Fabric REST API",
+       "Wszystko, pełna kontrola",
+       "Trzeba obsłużyć tokeny i operacje długotrwałe"
+      ],
+      [
+       "fabric-cicd",
+       "Wdrożenie repo do workspace z parametryzacją",
+       "Zawsze pełne wdrożenie, Python"
+      ],
+      [
+       "Fabric CLI",
+       "Skrypty, administracja, szybkie operacje",
+       "GA; `fab deploy` używa fabric-cicd"
+      ]
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Które narzędzie wybrać?",
+     "pairs": [
+      {
+       "left": "Pełne wdrożenie repo do PROD z podmianą ID",
+       "right": "fabric-cicd"
+      },
+      {
+       "left": "Szybko sprawdzić, co jest w workspace",
+       "right": "Fabric CLI (fab ls)"
+      },
+      {
+       "left": "Nietypowa operacja bez gotowego polecenia",
+       "right": "Fabric REST API"
+      },
+      {
+       "left": "Promocja bez kodu z historią wdrożeń",
+       "right": "Deployment pipelines"
+      },
+      {
+       "left": "Tożsamość dla pipeline'u w GitHub Actions",
+       "right": "Service principal z federacją"
+      }
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: automatyzacja",
+     "cards": [
+      {
+       "front": "Long running operation",
+       "back": "Odpowiedź 202 z adresem statusu: odpytujesz go, aż operacja się zakończy."
+      },
+      {
+       "front": "Item definition",
+       "back": "Tekstowe pliki elementu (te same co w Git), które API potrafi pobrać i zapisać."
+      },
+      {
+       "front": "parameter.yml",
+       "back": "Plik fabric-cicd z podmianami wartości dla środowisk (find_replace i inne)."
+      },
+      {
+       "front": "Orphan items",
+       "back": "Elementy w workspace, których nie ma w repozytorium; usuwa je unpublish_all_orphan_items."
+      },
+      {
+       "front": "Federated credential",
+       "back": "Logowanie SPN tokenem od GitHub/Azure DevOps, bez przechowywania sekretu."
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Kolega proponuje: \"Zróbmy konto techniczne fabric-deploy@firma.pl z hasłem w pliku i niech pipeline loguje się nim\". Co jest nie tak i co zaproponujesz?",
+     "answer": "Konto użytkownika z hasłem w pliku to ryzyko: hasło wycieknie z repozytorium lub logów, konto podlega MFA i politykom haseł, a często też wymaga licencji. Lepszy jest service principal z federacją (GitHub Actions / Azure DevOps wystawiają krótkotrwały token, bez sekretu) albo przynajmniej z certyfikatem lub sekretem w sejfie (Azure Key Vault, sekrety pipeline'u). SPN dodajesz do grupy dopuszczonej w tenant settings i nadajesz mu minimalną potrzebną rolę w docelowych workspace'ach."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Puść to przez SPN-a**\" znaczy: automatyzacja ma działać na service principal, nie na czyimś koncie. \"**fabric-cicd robi full deploy**\" przypomina, że biblioteka nie liczy różnic, tylko wdraża wszystko. \"**Dorzuć to do parameter.yml**\" to prośba o nową podmianę dla środowiska. \"**Sprawdź fab ls-em**\" to szybka diagnostyka z terminala. A \"**API zwróciło 202, poczekaj na LRO**\" mówi ktoś, kto pisze własny skrypt na REST API."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Fabric REST API pozwala zautomatyzować prawie wszystko: elementy i ich definicje, Git, deployment pipelines, workspace'y.",
+      "Automatyzacja działa na service principal (najlepiej z federacją) lub managed identity, po włączeniu odpowiednich tenant settings.",
+      "fabric-cicd wdraża cały folder z repozytorium do workspace; różnice środowisk opisujesz w `parameter.yml`.",
+      "Fabric CLI (`fab`, GA) traktuje Fabric jak system plików i nadaje się do skryptów oraz pipeline'ów CI/CD.",
+      "Workspace identity służy do dostępu workspace do zabezpieczonych źródeł, nie do wdrażania treści."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Fabric REST API",
+     "definition": "Publiczne API Fabric (`api.fabric.microsoft.com/v1`) do zarządzania workspace'ami, elementami, Git i deployment pipelines."
+    },
+    {
+     "term": "Service principal (SPN)",
+     "definition": "Tożsamość aplikacji w Microsoft Entra ID, używana przez automatyzację zamiast konta użytkownika."
+    },
+    {
+     "term": "Managed identity",
+     "definition": "Tożsamość zasobu Azure zarządzana przez platformę, bez sekretów do przechowywania."
+    },
+    {
+     "term": "Workspace identity",
+     "definition": "Tożsamość przypisana do workspace Fabric, używana przez jego elementy do dostępu do zabezpieczonych źródeł danych."
+    },
+    {
+     "term": "fabric-cicd",
+     "definition": "Biblioteka Python od Microsoft (open source) do wdrażania elementów z repozytorium do workspace, z parametryzacją środowisk."
+    },
+    {
+     "term": "Fabric CLI",
+     "definition": "Narzędzie wiersza poleceń `fab` do pracy z Fabric jak z systemem plików; GA od 2026 roku."
+    },
+    {
+     "term": "parameter.yml",
+     "definition": "Plik konfiguracyjny fabric-cicd opisujący podmiany wartości (np. identyfikatorów) dla poszczególnych środowisk."
+    },
+    {
+     "term": "Long running operation (LRO)",
+     "definition": "Wzorzec API: żądanie zwraca 202 i adres statusu, który odpytujesz do zakończenia operacji."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Microsoft Fabric REST API documentation",
+     "url": "https://learn.microsoft.com/en-us/rest/api/fabric/articles/",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Punkt startowy do API: uwierzytelnianie, operacje długotrwałe, limity."
+    },
+    {
+     "title": "Create a Microsoft Entra app for Fabric APIs",
+     "url": "https://learn.microsoft.com/en-us/rest/api/fabric/articles/get-started/create-entra-app",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Rejestracja aplikacji i przygotowanie service principal."
+    },
+    {
+     "title": "fabric-cicd documentation",
+     "url": "https://microsoft.github.io/fabric-cicd/",
+     "kind": "docs",
+     "source": "Microsoft (GitHub)",
+     "minutes": 25,
+     "note": "Instalacja, przykłady, parametryzacja i lista obsługiwanych elementów."
+    },
+    {
+     "title": "Fabric CLI documentation",
+     "url": "https://microsoft.github.io/fabric-cli/",
+     "kind": "docs",
+     "source": "Microsoft (GitHub)",
+     "minutes": 20,
+     "note": "Polecenia fab, logowanie, przykłady dla GitHub Actions i Azure Pipelines."
+    },
+    {
+     "title": "Deploy Power BI projects using fabric-cicd",
+     "url": "https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-deploy-fabric-cicd",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Wdrażanie PBIP przez fabric-cicd z perspektywy Power BI."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f09-l4-q1",
+     "type": "single",
+     "question": "Pipeline w GitHub Actions ma wdrażać do Fabric. Która tożsamość jest najlepszym wyborem?",
+     "options": [
+      "Service principal z federacją (federated credential) dopuszczony w tenant settings",
+      "Konto administratora z hasłem w zmiennej środowiskowej",
+      "Konto gościa B2B",
+      "Workspace identity docelowego workspace"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "SPN z federacją nie wymaga przechowywania sekretu i jest przeznaczony do automatyzacji. Konto użytkownika to ryzyko i problemy z MFA. Workspace identity służy elementom workspace do dostępu do źródeł danych, nie do wdrożeń."
+    },
+    {
+     "id": "f09-l4-q2",
+     "type": "single",
+     "question": "Skrypt na REST API wysłał żądanie aktualizacji definicji elementu i dostał odpowiedź 202 Accepted. Co to znaczy?",
+     "options": [
+      "Brakuje uprawnień, trzeba dodać rolę Admin",
+      "Operacja jest długotrwała; trzeba odpytywać zwrócony adres statusu, aż się zakończy",
+      "Operacja się nie powiodła",
+      "Element został zablokowany i trzeba odczekać 24 godziny"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "202 oznacza przyjęcie żądania do realizacji w tle (long running operation). Błąd uprawnień to 401/403, a nie 202."
+    },
+    {
+     "id": "f09-l4-q3",
+     "type": "truefalse",
+     "question": "fabric-cicd porównuje ostatnie commity i wdraża tylko elementy, które się zmieniły.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Jedno z podstawowych założeń fabric-cicd to pełne wdrożenie za każdym razem, bez analizy różnic między commitami."
+    },
+    {
+     "id": "f09-l4-q4",
+     "type": "single",
+     "question": "Notebook w repozytorium ma na sztywno identyfikator Lakehouse z Dev. Jak w fabric-cicd sprawić, by w PROD wskazywał Lakehouse produkcyjny?",
+     "options": [
+      "Ręczna edycja notebooka w PROD po każdym wdrożeniu",
+      "Zmiana nazwy Lakehouse w Dev na taką samą jak w PROD",
+      "Reguła w deployment pipeline",
+      "Wpis find_replace w parameter.yml z wartością dla PROD"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "`parameter.yml` z `find_replace` podmienia wartość w plikach dla wskazanego środowiska. Reguły deployment pipelines dotyczą innego narzędzia. Ręczne poprawki znikną przy kolejnym wdrożeniu, a nazwa nie zmienia identyfikatora."
+    },
+    {
+     "id": "f09-l4-q5",
+     "type": "multi",
+     "question": "Co jest prawdą o Fabric CLI? (wybierz wszystkie)",
+     "options": [
+      "Workspace'y i elementy adresuje jak ścieżki, np. Sales.Workspace/Load.Notebook",
+      "Obsługuje logowanie przez service principal i managed identity",
+      "Działa wyłącznie w Windows PowerShell",
+      "Instaluje się je przez pip jako ms-fabric-cli"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Fabric CLI to wieloplatformowe narzędzie w Pythonie (`pip install ms-fabric-cli`), z adresowaniem przez ścieżki i różnymi metodami logowania. Działa na Windows, macOS i Linux."
+    }
+   ]
+  },
+  {
+   "id": "f09-l5",
+   "title": "Strategia workspace'ów i \"variable libraries\"",
+   "subtitle": "Per domena, per środowisko, per warstwa: jak pociąć Fabric na workspace'y, żeby nie zginąć, i jak trzymać konfigurację w jednym miejscu.",
+   "minutes": 30,
+   "objectives": [
+    "Wymienisz kryteria podziału na workspace'y: granice bezpieczeństwa, Git, deployment pipelines, capacity, domena",
+    "Zaprojektujesz układ workspace'ów dla małego i dużego zespołu (per środowisko, warstwa, domena)",
+    "Wyjaśnisz, czym jest \"Variable library\", jak działają zestawy wartości (value sets) i które elementy z niej korzystają",
+    "Porównasz Variable library z deployment rules i `parameter.yml`"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Workspace \"BI Team\". 412 elementów. Raporty, trzy wersje modelu \"Sprzedaż\", Lakehouse'y o nazwach `lh_test2` i `lh_nowy`, notebook `Untitled 7`. Wszyscy mają rolę Member, bo \"tak było prościej\". Brzmi znajomo? W Power BI wystarczało to latami. W Fabric workspace jest jednocześnie **granicą bezpieczeństwa**, **jednostką Git**, **etapem pipeline'u** i **jednostką przypisania do capacity**. Zły podział boli na każdym z tych frontów naraz."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Kuchnia restauracji",
+     "text": "Dobra restauracja nie gotuje wszystkiego na jednym blacie. Jest **magazyn** (surowe dane: bronze), **stanowisko przygotowania** (silver), **wydawka** (gold i modele) i **sala** dla gości (raporty i aplikacja). Każde miejsce ma innych ludzi z dostępem i inne zasady higieny. Sieć restauracji (domeny) powtarza ten układ w każdym lokalu, a nowe dania testuje w **kuchni testowej** (Dev/Test), zanim trafią do karty (Prod)."
+    },
+    {
+     "type": "heading",
+     "text": "Co workspace wyznacza w Fabric"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Aspekt",
+      "Dlaczego workspace ma znaczenie"
+     ],
+     "rows": [
+      [
+       "Bezpieczeństwo",
+       "Role Admin/Member/Contributor/Viewer obejmują wszystkie elementy workspace"
+      ],
+      [
+       "Git integration",
+       "Jeden workspace = jedna gałąź i jeden folder w repozytorium"
+      ],
+      [
+       "Deployment pipelines",
+       "Każdy etap pipeline'u to dokładnie jeden workspace"
+      ],
+      [
+       "Capacity",
+       "Workspace przypisujesz do capacity: to tu płacisz i izolujesz obciążenie"
+      ],
+      [
+       "Domena",
+       "Workspace przypisujesz do domeny, a z nim wszystkie jego elementy"
+      ],
+      [
+       "Ustawienia",
+       "Środowiska Spark, pule, OneLake i inne ustawienia na poziomie workspace"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Trzy osie podziału"
+    },
+    {
+     "type": "text",
+     "text": "Praktycznie każda strategia to kombinacja trzech osi. **Środowisko**: Dev, Test, Prod (osobne workspace'y, często na osobnych capacity). **Warstwa**: oddzielenie inżynierii danych (bronze/silver/gold, pipeline'y, notebooki) od warstwy prezentacji (modele i raporty). **Domena**: sprzedaż, finanse, HR, każda ze swoimi właścicielami.\n\nDo tego dochodzą **workspace'y deweloperskie** (osobne na funkcję lub osobę, np. z \"Branch out\") oraz, dla odbiorców, **aplikacje** Power BI (org app) zamiast bezpośredniego dostępu do workspace."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Przykładowy układ dla domeny Sprzedaż",
+     "caption": "Dane i raporty są w osobnych workspace'ach, każdy w trzech środowiskach. Odbiorcy dostają aplikację, a nie rolę w workspace.",
+     "nodes": [
+      {
+       "id": "ded",
+       "label": "SALES-Data-DEV",
+       "x": 12,
+       "y": 15,
+       "sub": "Lakehouse'y, notebooki"
+      },
+      {
+       "id": "det",
+       "label": "SALES-Data-TEST",
+       "x": 50,
+       "y": 15
+      },
+      {
+       "id": "dep",
+       "label": "SALES-Data-PROD",
+       "x": 88,
+       "y": 15,
+       "sub": "bronze, silver, gold"
+      },
+      {
+       "id": "bid",
+       "label": "SALES-BI-DEV",
+       "x": 12,
+       "y": 55,
+       "sub": "modele, raporty"
+      },
+      {
+       "id": "bit",
+       "label": "SALES-BI-TEST",
+       "x": 50,
+       "y": 55
+      },
+      {
+       "id": "bip",
+       "label": "SALES-BI-PROD",
+       "x": 88,
+       "y": 55,
+       "sub": "Direct Lake na gold"
+      },
+      {
+       "id": "app",
+       "label": "Aplikacja Sprzedaż",
+       "x": 88,
+       "y": 90,
+       "sub": "odbiorcy biznesowi"
+      }
+     ],
+     "edges": [
+      {
+       "from": "ded",
+       "to": "det",
+       "label": "deploy"
+      },
+      {
+       "from": "det",
+       "to": "dep",
+       "label": "deploy"
+      },
+      {
+       "from": "bid",
+       "to": "bit",
+       "label": "deploy"
+      },
+      {
+       "from": "bit",
+       "to": "bip",
+       "label": "deploy"
+      },
+      {
+       "from": "dep",
+       "to": "bip",
+       "label": "gold"
+      },
+      {
+       "from": "bip",
+       "to": "app",
+       "label": "publikacja"
+      }
+     ],
+     "height": 75
+    },
+    {
+     "type": "text",
+     "text": "Uważaj na eksplozję kombinacji: 4 domeny × 2 warstwy × 3 środowiska to już 24 workspace'y, a z workspace'ami deweloperskimi łatwo przekroczysz 50. To nie jest problem samo w sobie (workspace nic nie kosztuje), ale wymaga **konwencji nazw**, automatycznego tworzenia (API, CLI) i przypisania do domen. Mały zespół spokojnie zacznie od jednego workspace na środowisko, a podział na warstwy doda, gdy role ludzi zaczną się rozjeżdżać."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Mały zespół (2–4 osoby)",
+      "points": [
+       "Jeden workspace na środowisko: PROJ-DEV, PROJ-TEST, PROJ-PROD",
+       "Wszystkie warstwy w jednym workspace, porządek przez foldery",
+       "Git na DEV, deployment pipeline na TEST i PROD",
+       "Odbiorcy przez aplikację lub rolę Viewer"
+      ]
+     },
+     "right": {
+      "title": "Duża organizacja",
+      "points": [
+       "Osobne workspace'y per domena, warstwa i środowisko",
+       "Workspace'y deweloperskie per funkcja (Branch out)",
+       "PROD na osobnej capacity, DEV/TEST na mniejszej",
+       "Tworzenie workspace'ów z automatu, z nazwą, domeną i rolami"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Najczęstsza dobra decyzja",
+     "text": "Jeśli masz zapamiętać jedną rzecz: **oddziel workspace z danymi od workspace z raportami**. Inżynierowie danych potrzebują roli Contributor do Lakehouse'ów, ale analitycy raportów nie powinni móc ich zmieniać. Twórcy raportów potrzebują swobody w workspace BI, a odbiorcy biznesowi tylko aplikacji. Jedna granica bezpieczeństwa robi tu ogromną różnicę."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f09-l5-c1",
+      "type": "single",
+      "question": "Zespół HR chce, by analitycy mogli budować raporty na tabelach gold, ale nie mogli zmieniać notebooków ani Lakehouse'ów. Wszystko jest dziś w jednym workspace, a analitycy mają rolę Contributor. Co polecisz?",
+      "options": [
+       "Dać analitykom rolę Admin, żeby mogli sami zarządzać",
+       "Zostawić jak jest i poprosić analityków o ostrożność",
+       "Przenieść wszystko do My workspace",
+       "Wydzielić osobny workspace BI dla raportów i modeli; analitykom dać tam Contributor, a do danych dostęp przez uprawnienia do elementów lub OneLake security"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Rola w workspace obejmuje wszystkie jego elementy, więc jedyną czystą granicą jest osobny workspace. Analitycy dostają dostęp do odczytu danych gold (np. przez udostępnienie elementu, SQL endpoint lub OneLake security, moduł 10), a pełne prawa tylko w workspace BI. Ostrożność to nie kontrola dostępu, a My workspace nie służy do pracy zespołowej."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "\"Variable library\": konfiguracja w jednym miejscu"
+    },
+    {
+     "type": "text",
+     "text": "Deployment rules działają tylko dla kilku typów elementów. Co z pipeline'ami, notebookami, Dataflow Gen2, shortcutami? Tu wchodzi **Variable library**: element w workspace, który przechowuje listę **zmiennych** (string, integer, boolean, ale też odwołanie do elementu, np. konkretnego Lakehouse) i ich wartości w **zestawach wartości** (value sets): domyślnym i alternatywnych, np. `DEV`, `TEST`, `PROD`.\n\nW każdym workspace (czyli w każdym etapie pipeline'u) **aktywny jest dokładnie jeden zestaw**. Element konsumujący, np. \"pipeline\", czyta zmienną w czasie działania i dostaje wartość z aktywnego zestawu w swoim workspace. Variable library jest elementem obsługiwanym przez Git i deployment pipelines, więc sama konfiguracja też jest kodem."
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "Kto czyta z Variable library",
+     "caption": "Lista konsumentów rośnie z każdym wydaniem. Sprawdzaj aktualną listę na Microsoft Learn: obsługa w różnych elementach osiągała GA w różnym czasie.",
+     "items": [
+      {
+       "label": "Pipeline",
+       "sub": "parametry aktywności, np. połączenie"
+      },
+      {
+       "label": "Notebook",
+       "sub": "notebookutils.variableLibrary"
+      },
+      {
+       "label": "Dataflow Gen2",
+       "sub": "wartości w zapytaniach (GA)"
+      },
+      {
+       "label": "Shortcut w Lakehouse",
+       "sub": "źródło zależne od środowiska"
+      },
+      {
+       "label": "Copy job",
+       "sub": "źródło i cel kopiowania"
+      },
+      {
+       "label": "User data functions",
+       "sub": "konfiguracja funkcji"
+      }
+     ],
+     "center": "Variable library"
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "Odczyt zmiennych w notebooku",
+     "code": "cfg = notebookutils.variableLibrary.getLibrary(\"SalesConfig\")\n\nsource_path = cfg.landing_path      # np. Files/landing/dev lub Files/landing/prod\nbatch_size  = cfg.batch_size        # integer z aktywnego zestawu wartości\n\nprint(f\"Ładuję z {source_path}, partia {batch_size}\")\ndf = spark.read.parquet(source_path)",
+     "caption": "Notebook pobiera bibliotekę `SalesConfig` z bieżącego workspace i czyta zmienne jak właściwości obiektu. W workspace DEV aktywny jest zestaw DEV, w PROD zestaw PROD, więc ten sam kod działa wszędzie bez zmian. Zmienne są w notebooku tylko do odczytu; zmieniasz je w UI lub przez API."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Mechanizm",
+      "Gdzie żyje",
+      "Dla kogo",
+      "Kiedy wybrać"
+     ],
+     "rows": [
+      [
+       "Deployment rules",
+       "Etap deployment pipeline'u",
+       "Model, Dataflow Gen1, paginated, notebook, mirrored DB",
+       "Klasyczne Power BI w deployment pipelines"
+      ],
+      [
+       "Variable library",
+       "Element w workspace (w Git)",
+       "Pipeline, notebook, Dataflow Gen2, shortcut, Copy job i inne",
+       "Nowe elementy Fabric, jedna konfiguracja dla wielu elementów"
+      ],
+      [
+       "parameter.yml",
+       "Repozytorium (fabric-cicd)",
+       "Dowolny tekst w definicjach elementów",
+       "Wdrożenia kodem przez fabric-cicd"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Limity i pułapki",
+     "text": "Variable library może mieć do 1000 zmiennych i 1000 zestawów wartości (z limitem łącznej liczby komórek i rozmiaru 1 MB). Nie usuniesz zestawu, który jest aktywny. Zmienne czyta się tylko z biblioteki **w tym samym workspace**. A największa pułapka jest organizacyjna: jeśli każdy element ma własną bibliotekę, wracasz do chaosu. Ustal jedną lub kilka bibliotek na workspace z jasnym podziałem (np. połączenia, ścieżki, flagi)."
+    },
+    {
+     "type": "order",
+     "title": "Od zera do konfiguracji per środowisko",
+     "prompt": "Ułóż kroki w kolejności.",
+     "items": [
+      "Utwórz Variable library w workspace DEV",
+      "Dodaj zmienne i wartości domyślne",
+      "Dodaj alternatywne zestawy wartości TEST i PROD",
+      "Odwołaj się do zmiennych w pipeline'ie i notebooku",
+      "Wdróż bibliotekę i elementy do TEST i PROD",
+      "W każdym etapie ustaw właściwy aktywny zestaw"
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: workspace i zmienne",
+     "cards": [
+      {
+       "front": "Variable library",
+       "back": "Element z listą zmiennych i ich wartościami dla różnych środowisk."
+      },
+      {
+       "front": "Value set",
+       "back": "Zestaw wartości zmiennych, np. DEV/TEST/PROD. W workspace aktywny jest jeden."
+      },
+      {
+       "front": "Item reference",
+       "back": "Typ zmiennej wskazujący konkretny element, np. Lakehouse."
+      },
+      {
+       "front": "Workspace per warstwa",
+       "back": "Oddzielenie danych (bronze/silver/gold) od modeli i raportów."
+      },
+      {
+       "front": "Org app",
+       "back": "Aplikacja dla odbiorców: dostęp do treści bez roli w workspace."
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Masz 3 domeny i chcesz wprowadzić podział na dane i BI oraz trzy środowiska. Kolega mówi: \"to 18 workspace'ów, oszalałeś\". Jak bronisz tego układu i co zrobisz, żeby nie było chaosu?",
+     "answer": "Workspace jest darmowy i jest naturalną granicą bezpieczeństwa, jednostką Git i etapem pipeline'u. 18 workspace'ów z jasną konwencją nazw (np. `FIN-Data-PROD`) jest prostsze w zarządzaniu niż 3 przeładowane workspace'y, w których wszyscy mają za dużo uprawnień. Żeby nie było chaosu: tworzę je automatycznie (CLI/API) z szablonu, od razu przypisuję do domen i capacity, nadaję role grupom Entra ID, a nie osobom, i dokumentuję właściciela każdego workspace."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Rozdziel dane od raportów**\" to najczęstsza rada przy projektowaniu workspace'ów. \"**Mamy workspace per domena per env**\" opisuje pełną macierz. \"**Daj im appkę, nie workspace**\" znaczy: odbiorcy dostają aplikację Power BI zamiast roli Viewer. \"**Wrzuć to do variable library**\" to prośba o przeniesienie stałej z kodu do konfiguracji. \"**W PROD jest zły active set**\" mówi ktoś, kto zapomniał przełączyć aktywny zestaw wartości."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Workspace w Fabric to granica bezpieczeństwa, jednostka Git, etap pipeline'u, jednostka capacity i domeny jednocześnie.",
+      "Dziel według środowiska, warstwy i domeny; najważniejszy krok to oddzielenie danych od raportów.",
+      "Duża liczba workspace'ów jest w porządku, jeśli masz konwencję nazw, automatyzację i role dla grup.",
+      "Variable library trzyma zmienne z zestawami wartości; w każdym workspace aktywny jest jeden zestaw.",
+      "Deployment rules dla klasycznego Power BI, Variable library dla nowych elementów, parameter.yml dla wdrożeń kodem."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Variable library",
+     "definition": "Element Fabric przechowujący zmienne i ich wartości dla różnych etapów; konsumowany przez pipeline'y, notebooki, Dataflow Gen2 i inne elementy."
+    },
+    {
+     "term": "Value set",
+     "definition": "Zestaw wartości zmiennych w Variable library (np. DEV, TEST, PROD). W danym workspace aktywny jest dokładnie jeden."
+    },
+    {
+     "term": "Active value set",
+     "definition": "Zestaw wartości używany w danym workspace podczas działania elementów."
+    },
+    {
+     "term": "Item reference variable",
+     "definition": "Typ zmiennej wskazujący konkretny element Fabric, np. Lakehouse, zamiast zwykłego tekstu."
+    },
+    {
+     "term": "Org app",
+     "definition": "Aplikacja Power BI/Fabric publikowana z workspace, przez którą odbiorcy oglądają treści bez roli w workspace."
+    },
+    {
+     "term": "DTAP",
+     "definition": "Development, Test, Acceptance, Production: klasyczny podział środowisk, często odwzorowany w workspace'ach i capacity."
+    }
+   ],
+   "resources": [
+    {
+     "title": "What is a variable library?",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/variable-library/variable-library-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Struktura, obsługiwane elementy i limity Variable library."
+    },
+    {
+     "title": "Get started with variable libraries",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/variable-library/get-started-variable-libraries",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Tworzenie biblioteki, zestawów wartości i użycie w elementach."
+    },
+    {
+     "title": "Power BI implementation planning: Workspaces",
+     "url": "https://learn.microsoft.com/en-us/power-bi/guidance/powerbi-implementation-planning-workspaces-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Przewodnik planowania workspace'ów na poziomie tenanta i zespołu."
+    },
+    {
+     "title": "Best practices for lifecycle management in Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/best-practices-cicd",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Zalecenia dla workspace'ów, Git i wdrożeń w Fabric."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f09-l5-q1",
+     "type": "single",
+     "question": "Pipeline w Fabric ma w DEV kopiować z kontenera `landing-dev`, a w PROD z `landing-prod`. Deployment rules nie obsługują pipeline'ów. Co wybierzesz?",
+     "options": [
+      "Dwa osobne pipeline'y w repozytorium",
+      "Parameter rule na modelu semantycznym",
+      "Ręczną edycję pipeline'u po wdrożeniu",
+      "Variable library ze zmienną dla kontenera i zestawami wartości DEV/PROD"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Variable library jest stworzona dokładnie do tego: jedna definicja pipeline'u, wartość zależna od aktywnego zestawu w workspace. Dwa pipeline'y dublują kod, ręczne zmiany są nadpisywane, a parameter rule modelu nie dotyczy pipeline'u."
+    },
+    {
+     "id": "f09-l5-q2",
+     "type": "truefalse",
+     "question": "W jednym workspace może być jednocześnie aktywnych kilka zestawów wartości tej samej Variable library.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. W danym workspace aktywny jest zawsze dokładnie jeden zestaw wartości. Różne etapy pipeline'u mogą mieć różne aktywne zestawy."
+    },
+    {
+     "id": "f09-l5-q3",
+     "type": "multi",
+     "question": "Które z poniższych są wyznaczane przez workspace? (wybierz wszystkie)",
+     "options": [
+      "Przypisanie do capacity",
+      "Model gwiazdy w Lakehouse",
+      "Połączenie z jedną gałęzią Git",
+      "Zakres ról Admin/Member/Contributor/Viewer"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "Workspace jest jednostką ról, Git i przypisania do capacity (a także etapem pipeline'u i elementem domeny). Model danych w Lakehouse to decyzja projektowa, a nie cecha workspace."
+    },
+    {
+     "id": "f09-l5-q4",
+     "type": "single",
+     "question": "Twój zespół: 3 osoby, jeden produkt danych, raporty dla 200 odbiorców. Jaki układ workspace'ów na start?",
+     "options": [
+      "Jeden workspace na wszystko, odbiorcy jako Viewer",
+      "Tylko My workspace każdego autora",
+      "Workspace per osoba per środowisko per warstwa",
+      "Trzy workspace'y (DEV, TEST, PROD), Git na DEV, pipeline dalej, odbiorcy przez aplikację"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Mały zespół potrzebuje rozdzielenia środowisk i prostego procesu, bez przesady. Jeden workspace bez środowisk nie daje bezpiecznych wdrożeń, pełna macierz to przerost formy, a My workspace nie służy do treści zespołowych."
+    },
+    {
+     "id": "f09-l5-q5",
+     "type": "single",
+     "question": "Notebook czyta zmienną przez `notebookutils.variableLibrary.getLibrary(\"Cfg\")`. Skąd pochodzi zwracana wartość?",
+     "options": [
+      "Zawsze z zestawu domyślnego",
+      "Z pliku parameter.yml",
+      "Z aktywnego zestawu wartości biblioteki Cfg w workspace, w którym działa notebook",
+      "Z workspace DEV, w którym bibliotekę utworzono"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Każdy konsument rozwiązuje wartość we własnym kontekście: biblioteka z tego samego workspace i jej aktywny zestaw. Dlatego ten sam notebook działa poprawnie w DEV, TEST i PROD."
+    }
+   ]
+  },
+  {
+   "id": "f09-l6",
+   "title": "Workflow zespołu od A do Z: feature branch, review, deploy, rollback",
+   "subtitle": "Jedna zmiana miary, przeprowadzona przez cały proces: od zgłoszenia, przez pull request i automatyczne wdrożenie, po wycofanie, gdy coś pójdzie nie tak.",
+   "minutes": 30,
+   "objectives": [
+    "Przeprowadzisz zmianę przez pełny cykl: gałąź feature, commit, pull request, review, merge, wdrożenie",
+    "Wskażesz automatyczne bramki jakości (np. Best Practice Analyzer, walidacja) i miejsca na akceptację człowieka",
+    "Zaprojektujesz prosty pipeline CI/CD w Azure DevOps lub GitHub Actions z fabric-cicd",
+    "Zaplanujesz rollback i wyjaśnisz, czego rollback kodu nie cofnie"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Wtorek, 9:12. Dyrektor finansowy pisze: \"Marża w raporcie zarządczym nie zgadza się z systemem księgowym\". Okazuje się, że miara `Marża %` nie uwzględnia rabatów posprzedażowych. Poprawka to jedna linijka DAX. Pytanie nie brzmi \"jak ją napisać\", tylko **jak bezpiecznie dowieźć ją na produkcję** w zespole pięciu osób, w którym równolegle trwają trzy inne zmiany.\n\nTa lekcja składa wszystko z modułu w jeden przepływ. Poprowadzimy tę zmianę od zgłoszenia do produkcji, a potem zobaczymy, co robić, gdy coś pójdzie nie tak."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Linia montażowa z kontrolą jakości",
+     "text": "Dobry proces to **linia montażowa**: każdy element przechodzi przez te same stanowiska w tej samej kolejności. Na niektórych stanowiskach stoją **automaty** (testy, walidacja, wdrożenie), na innych **ludzie** (review, akceptacja). Kluczowe: nic nie omija linii. Poprawka \"na szybko, prosto na produkcji\" to jak dokręcanie śrubki w samochodzie, który już wyjechał z fabryki."
+    },
+    {
+     "type": "heading",
+     "text": "Przepływ w pigułce"
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Od zgłoszenia do produkcji",
+     "caption": "Linie ciągłe to normalny przepływ. Linia przerywana to rollback: revert w Git i ponowne wdrożenie.",
+     "nodes": [
+      {
+       "id": "task",
+       "label": "Zgłoszenie",
+       "x": 8,
+       "y": 15,
+       "sub": "Azure Boards / GitHub Issues"
+      },
+      {
+       "id": "feat",
+       "label": "Gałąź feature",
+       "x": 36,
+       "y": 15,
+       "sub": "PBIP lub Branch out"
+      },
+      {
+       "id": "pr",
+       "label": "Pull request",
+       "x": 64,
+       "y": 15,
+       "sub": "review + bramki CI"
+      },
+      {
+       "id": "main",
+       "label": "Merge do main",
+       "x": 92,
+       "y": 15,
+       "sub": "Update w workspace DEV"
+      },
+      {
+       "id": "test",
+       "label": "Deploy na TEST",
+       "x": 92,
+       "y": 70,
+       "sub": "fabric-cicd, testy"
+      },
+      {
+       "id": "ok",
+       "label": "Akceptacja",
+       "x": 64,
+       "y": 70,
+       "sub": "właściciel biznesowy"
+      },
+      {
+       "id": "prod",
+       "label": "Deploy na PROD",
+       "x": 36,
+       "y": 70,
+       "sub": "ten sam commit"
+      },
+      {
+       "id": "rb",
+       "label": "Rollback",
+       "x": 8,
+       "y": 70,
+       "sub": "git revert + redeploy"
+      }
+     ],
+     "edges": [
+      {
+       "from": "task",
+       "to": "feat"
+      },
+      {
+       "from": "feat",
+       "to": "pr"
+      },
+      {
+       "from": "pr",
+       "to": "main"
+      },
+      {
+       "from": "main",
+       "to": "test"
+      },
+      {
+       "from": "test",
+       "to": "ok"
+      },
+      {
+       "from": "ok",
+       "to": "prod"
+      },
+      {
+       "from": "prod",
+       "to": "rb",
+       "label": "awaria",
+       "dashed": true
+      }
+     ],
+     "height": 70
+    },
+    {
+     "type": "heading",
+     "text": "Krok 1–3: gałąź, praca, pull request"
+    },
+    {
+     "type": "steps",
+     "title": "Zmiana miary Marża %",
+     "steps": [
+      {
+       "title": "Zgłoszenie",
+       "text": "Zadanie w Azure Boards lub GitHub Issues: co jest źle, jaki jest oczekiwany wynik, kto zaakceptuje. Numer zadania trafi do nazwy gałęzi, np. `feature/412-marza-rabaty`."
+      },
+      {
+       "title": "Gałąź i praca",
+       "text": "Model edytujesz lokalnie: `git pull` na main, nowa gałąź, projekt PBIP w Power BI Desktop. Poprawiasz miarę i sprawdzasz wynik na danych testowych."
+      },
+      {
+       "title": "Commit",
+       "text": "Commitujesz tylko plik tabeli, w której zmieniła się miara. Opis: \"Marża % uwzględnia rabaty posprzedażowe (#412)\"."
+      },
+      {
+       "title": "Pull request",
+       "text": "PR do main. Recenzent widzi w diffie jedną zmienioną linijkę TMDL. Automatyczne bramki uruchamiają się same."
+      },
+      {
+       "title": "Review i merge",
+       "text": "Recenzent zadaje pytanie o rabaty korygujące, ty odpowiadasz, PR jest zatwierdzony i zmergowany. Gałąź feature jest usuwana."
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Bramki jakości: co sprawdza automat"
+    },
+    {
+     "type": "text",
+     "text": "Pull request to idealne miejsce na **automatyczne bramki** (build validation w Azure DevOps, status checks w GitHub). W świecie Power BI najpopularniejsze są reguły **Best Practice Analyzer** z Tabular Editor uruchamiane w trybie wiersza poleceń na plikach TMDL: wykrywają m.in. miary bez formatu, nieużywane kolumny, relacje dwukierunkowe czy brak opisów. Dla raportów PBIR możesz walidować pliki JSON względem publicznych schematów i własnych reguł (np. \"żadna strona nie ma więcej niż 12 wizualizacji\").\n\nDla notebooków i kodu Python sprawdzają się zwykłe narzędzia programistów: linter, testy jednostkowe funkcji transformujących. Dla całego workspace po wdrożeniu na TEST: **testy dymne** (smoke tests), np. uruchomienie notebooka ładującego i zapytanie DAX porównujące sumy z systemem źródłowym."
+    },
+    {
+     "type": "barchart",
+     "title": "Gdzie zespół traci godziny bez automatyzacji (ilustracyjnie)",
+     "caption": "Przykładowy rozkład czasu poświęcanego miesięcznie na ręczne czynności w zespole 5 osób przed wprowadzeniem CI/CD. Liczby są ilustracyjne, ale proporcje często się powtarzają.",
+     "bars": [
+      {
+       "label": "Ręczne wdrożenia",
+       "value": 14
+      },
+      {
+       "label": "Poprawki po złym wdrożeniu",
+       "value": 10
+      },
+      {
+       "label": "Szukanie, kto co zmienił",
+       "value": 6
+      },
+      {
+       "label": "Scalanie konfliktów w .pbix",
+       "value": 8
+      },
+      {
+       "label": "Przepinanie źródeł danych",
+       "value": 5
+      }
+     ],
+     "unit": "h/mies."
+    },
+    {
+     "type": "heading",
+     "text": "Krok 4–6: wdrożenie przez pipeline CI/CD"
+    },
+    {
+     "type": "text",
+     "text": "Po merge do main uruchamia się pipeline. Najpierw wdraża **ten sam commit** na TEST (fabric-cicd z `--env TEST`), potem uruchamia testy dymne. Wdrożenie na PROD to drugi etap, chroniony **akceptacją** (approval w środowisku Azure DevOps lub \"environment protection rules\" w GitHub). Akceptuje właściciel biznesowy lub lider zespołu. Zasada złota: **na PROD trafia dokładnie ten sam commit, który przeszedł TEST**, nic nie jest budowane od nowa."
+    },
+    {
+     "type": "code",
+     "language": "yaml",
+     "title": "azure-pipelines.yml: wdrożenie z main na TEST, potem PROD",
+     "code": "trigger:\n  branches:\n    include: [main]\npool:\n  vmImage: ubuntu-latest\nstages:\n- stage: Test\n  jobs:\n  - job: deploy_test\n    steps:\n    - script: pip install fabric-cicd azure-identity\n    - task: AzureCLI@2\n      inputs:\n        azureSubscription: 'fabric-spn'\n        scriptType: bash\n        scriptLocation: inlineScript\n        inlineScript: python deploy.py --env TEST\n- stage: Prod\n  dependsOn: Test\n  # ten sam krok z --env PROD, w środowisku z wymaganą akceptacją",
+     "caption": "Pipeline startuje po każdym merge do main. Etap Test instaluje fabric-cicd i uruchamia skrypt `deploy.py` (z lekcji 4) jako service principal z połączenia usługi `fabric-spn`. Etap Prod zależy od Test i wykonuje ten sam krok z parametrem PROD, ale w środowisku, które wymaga ręcznej akceptacji."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "A co z deployment pipelines?",
+     "text": "Ten sam proces możesz zbudować bez YAML: Git na DEV, a promocja do TEST i PROD przyciskiem w deployment pipeline (lekcja 3), z regułami i historią. Microsoft opisuje oba podejścia w artykule o opcjach CI/CD. Zespoły Power BI często zaczynają od deployment pipelines, a do fabric-cicd przechodzą, gdy workspace'ów i środowisk robi się dużo albo gdy chcą wszystkiego \"jako kod\"."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f09-l6-c1",
+      "type": "single",
+      "question": "Podczas testów na TEST ktoś zauważa literówkę w tytule raportu i chce ją poprawić bezpośrednio w workspace PROD, \"żeby nie robić całego procesu\". Co odpowiadasz?",
+      "options": [
+       "Dobrze, ale trzeba potem zrobić Commit w PROD",
+       "Nie, bo literówki w raportach można poprawiać tylko w Desktop",
+       "Dobrze, literówki to nie zmiany",
+       "Nie: zmiana w PROD z pominięciem Git zostanie nadpisana przy następnym wdrożeniu i rozjedzie środowiska; poprawka idzie małym PR jak każda inna"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Każda zmiana poza procesem tworzy rozjazd między repozytorium a produkcją i zniknie przy kolejnym pełnym wdrożeniu. Mały PR z literówką przejdzie proces w kilka minut. PROD zwykle nie jest podłączony do Git, więc \"commit w PROD\" nie wchodzi w grę."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Rollback: plan B, zanim będzie potrzebny"
+    },
+    {
+     "type": "text",
+     "text": "Wdrożenie się udało, ale rano raport pokazuje bzdury. Najprostszy rollback to **`git revert`** commita z błędem (nie kasowanie historii!) i ponowne uruchomienie pipeline'u: fabric-cicd wdroży poprzednią, działającą wersję definicji. W deployment pipelines nie ma przycisku \"cofnij\", ale możesz ponownie wdrożyć poprzednią wersję z wcześniejszego etapu lub z Git.\n\nPamiętaj, czego **rollback kodu nie cofnie**: danych. Jeśli notebook zmienił schemat tabeli w Lakehouse albo nadpisał wiersze, revert notebooka nie przywróci danych. Tu pomagają funkcje z wcześniejszych modułów: **time travel** w Delta (moduł 2) i w Warehouse (moduł 4), klony tabel oraz zasada, że zmiany schematu wdrażasz jako osobne, odwracalne kroki."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Co się zepsuło",
+      "Jak wycofać",
+      "Na co uważać"
+     ],
+     "rows": [
+      [
+       "Miara DAX lub raport",
+       "git revert + redeploy",
+       "Odśwież model, jeśli zmiana dotyczyła struktury"
+      ],
+      [
+       "Notebook lub pipeline",
+       "git revert + redeploy",
+       "Dane już przetworzone złą logiką trzeba przeliczyć"
+      ],
+      [
+       "Schemat tabeli Delta",
+       "Time travel / RESTORE, potem revert kodu",
+       "Kolejność: najpierw dane, potem kod"
+      ],
+      [
+       "Konfiguracja środowiska",
+       "Przywróć wartości w Variable library",
+       "Sprawdź aktywny zestaw wartości"
+      ]
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Ułóż pełny przepływ zmiany",
+     "prompt": "Od zgłoszenia do produkcji.",
+     "items": [
+      "Zgłoszenie z opisem i osobą akceptującą",
+      "Gałąź feature i zmiana w PBIP",
+      "Commit i pull request do main",
+      "Bramki CI i review kolegi",
+      "Merge i automatyczne wdrożenie na TEST",
+      "Testy i akceptacja biznesowa",
+      "Wdrożenie tego samego commita na PROD"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twój notebook w nowej wersji zmienił typ kolumny `Amount` z decimal na string i nadpisał tabelę `gold.fact_sales`. Po godzinie odkrywasz błąd. Opisz kolejność kroków naprawczych.",
+     "answer": "Najpierw zatrzymuję dalsze uruchomienia (wyłączam harmonogram), żeby nie pogarszać sytuacji. Potem przywracam dane: `RESTORE TABLE` do wersji sprzed wdrożenia (time travel w Delta) albo odtwarzam tabelę z warstwy silver. Dopiero wtedy robię `git revert` commita z notebookiem i ponowne wdrożenie, a na koniec uruchamiam ładowanie i odświeżam modele zależne (Direct Lake może wymagać ponownego \"framingu\"). Na przyszłość: test w TEST na kopii danych i zmiany schematu jako osobny, przeglądany krok."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Zrób PR-a, nie hotfixuj na prodzie**\" to mantra zespołów z CI/CD. \"**Bramka BPA nie przeszła**\" znaczy, że Best Practice Analyzer znalazł naruszenie reguł w modelu. \"**Ten sam artefakt na prod**\" przypomina, że PROD dostaje dokładnie to, co przeszło TEST. \"**Revertnij i puść pipeline**\" to standardowy rollback. \"**Najpierw dane, potem kod**\" to zasada przy wycofywaniu zmian schematu. A \"**kto approve'uje proda?**\" to pytanie o właściciela akceptacji."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Każda zmiana, nawet literówka, idzie tą samą ścieżką: gałąź, commit, pull request, review, merge, wdrożenie.",
+      "Automatyczne bramki (BPA, walidacja PBIR, testy) działają na PR; człowiek robi review i akceptuje PROD.",
+      "Pipeline CI/CD (YAML + fabric-cicd + SPN) wdraża ten sam commit najpierw na TEST, potem, po akceptacji, na PROD.",
+      "Rollback kodu to `git revert` i ponowne wdrożenie; dane wycofujesz osobno (time travel, RESTORE, przeliczenie).",
+      "Deployment pipelines i fabric-cicd to dwie drogi do tego samego celu; wybór zależy od skali i kultury zespołu."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Feature branch",
+     "definition": "Krótko żyjąca gałąź na jedną zmianę, scalana do main przez pull request."
+    },
+    {
+     "term": "Code review",
+     "definition": "Przegląd zmiany przez drugą osobę przed scaleniem; w Fabric zwykle na diffach TMDL, PBIR i kodu notebooków."
+    },
+    {
+     "term": "Build validation",
+     "definition": "Automatyczne sprawdzenia uruchamiane przy pull requeście (np. BPA, linter, testy), blokujące merge przy błędach."
+    },
+    {
+     "term": "Best Practice Analyzer (BPA)",
+     "definition": "Zestaw reguł w Tabular Editor sprawdzający model semantyczny pod kątem dobrych praktyk; można go uruchamiać w CI."
+    },
+    {
+     "term": "Approval gate",
+     "definition": "Ręczna akceptacja wymagana przed wdrożeniem na kolejny etap, np. PROD."
+    },
+    {
+     "term": "Smoke test",
+     "definition": "Szybki test po wdrożeniu sprawdzający, czy podstawowe rzeczy działają (np. notebook się uruchamia, suma się zgadza)."
+    },
+    {
+     "term": "Rollback",
+     "definition": "Wycofanie wadliwej zmiany; w Fabric zwykle `git revert` i ponowne wdrożenie, a dla danych time travel lub przeliczenie."
+    },
+    {
+     "term": "git revert",
+     "definition": "Polecenie Git tworzące nowy commit odwracający zmiany wskazanego commita, bez kasowania historii."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Choose the best Fabric CI/CD workflow option for you",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/manage-deployment",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Cztery opcje procesu CI/CD w Fabric z diagramami: od gałęzi per etap po deployment pipelines."
+    },
+    {
+     "title": "Lifecycle management tutorial (Git + deployment pipelines)",
+     "url": "https://learn.microsoft.com/en-us/fabric/cicd/cicd-tutorial",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 45,
+     "note": "Praktyczny tutorial pełnego cyklu w Fabric."
+    },
+    {
+     "title": "Power BI implementation planning: Content lifecycle management",
+     "url": "https://learn.microsoft.com/en-us/power-bi/guidance/powerbi-implementation-planning-content-lifecycle-management-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Planowanie cyklu życia treści: od planowania, przez wdrożenie, po wycofanie."
+    },
+    {
+     "title": "Implement CI/CD in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/training/modules/implement-cicd-in-fabric/",
+     "kind": "course",
+     "source": "Microsoft Learn",
+     "minutes": 45,
+     "note": "Moduł szkoleniowy (ścieżka DP-700) o Git integration i deployment pipelines."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f09-l6-q1",
+     "type": "single",
+     "question": "Po wdrożeniu na PROD okazało się, że nowa wersja miary jest błędna. Jaki rollback jest najbardziej zgodny z procesem?",
+     "options": [
+      "Ręczna poprawka miary w workspace PROD",
+      "Usunięcie historii Git (force push) do poprzedniej wersji",
+      "Przywrócenie kopii .pbix z SharePoint",
+      "git revert wadliwego commita i ponowne uruchomienie pipeline'u wdrożeniowego"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Revert zachowuje historię i przechodzi tę samą ścieżkę co każda zmiana. Ręczna poprawka rozjeżdża środowiska, force push niszczy historię zespołu, a stary .pbix pomija cały proces."
+    },
+    {
+     "id": "f09-l6-q2",
+     "type": "multi",
+     "question": "Które sprawdzenia dobrze nadają się na automatyczne bramki przy pull requeście? (wybierz wszystkie)",
+     "options": [
+      "Akceptacja wyników przez dyrektora finansowego",
+      "Linter i testy jednostkowe kodu Python",
+      "Walidacja plików PBIR względem schematów JSON",
+      "Reguły Best Practice Analyzer na plikach TMDL"
+     ],
+     "answer": [
+      1,
+      2,
+      3
+     ],
+     "explanation": "BPA, walidacja schematów i testy kodu działają automatycznie. Akceptacja biznesowa to bramka ludzka, zwykle przed PROD, a nie automatyczne sprawdzenie PR."
+    },
+    {
+     "id": "f09-l6-q3",
+     "type": "truefalse",
+     "question": "git revert notebooka, który nadpisał tabelę w Lakehouse złymi danymi, automatycznie przywraca poprzednie dane w tabeli.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Revert cofa kod, nie dane. Dane przywracasz osobno: time travel / RESTORE w Delta, odtworzenie z warstwy silver albo ponowne przeliczenie."
+    },
+    {
+     "id": "f09-l6-q4",
+     "type": "single",
+     "question": "Dlaczego na PROD powinien trafiać dokładnie ten sam commit, który przeszedł TEST?",
+     "options": [
+      "Bo Git nie pozwala wdrażać innych commitów",
+      "Bo deployment pipelines tego wymagają licencyjnie",
+      "Bo inaczej capacity zostanie zablokowana",
+      "Bo tylko wtedy wyniki testów i akceptacja dotyczą tego, co faktycznie trafia na produkcję"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Testy mają sens tylko wtedy, gdy testujesz to, co wdrażasz. Nowe zmiany dorzucone między TEST a PROD nie przeszły żadnej weryfikacji. Pozostałe odpowiedzi nie mają związku z rzeczywistością."
+    },
+    {
+     "id": "f09-l6-q5",
+     "type": "single",
+     "question": "Gdzie w pipeline'ie CI/CD najlepiej umieścić ręczną akceptację?",
+     "options": [
+      "Przed każdym commitem",
+      "Nigdzie, CI/CD musi być w pełni automatyczne",
+      "Przed instalacją fabric-cicd",
+      "Przed wdrożeniem na PROD (approval w środowisku Azure DevOps lub GitHub)"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Bramka ludzka ma największy sens przed produkcją, gdy testy na TEST się zakończyły. Akceptacja przy każdym commicie zabija tempo pracy, a pełna automatyzacja bez akceptacji bywa niewystarczająca w środowiskach regulowanych."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: DevOps w Fabric",
+  "description": "15 pytań o formaty jako kod, Git integration, deployment pipelines, automatyzację, workspace'y i proces zespołu.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "f09-cp-q1",
+    "type": "single",
+    "question": "Dlaczego zapis jako PBIP jest warunkiem sensownej pracy zespołowej w Git?",
+    "options": [
+     "Bo PBIP nie zawiera DAX",
+     "Bo model i raport są zapisane jako pliki tekstowe, więc Git pokazuje różnice i pozwala scalać zmiany",
+     "Bo PBIP jest mniejszy niż .pbix",
+     "Bo tylko PBIP można opublikować do Fabric"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Kluczowa jest tekstowa postać (TMDL, PBIR): diff, review i merge. Rozmiar nie jest celem, DAX jest w środku, a .pbix też można publikować."
+   },
+   {
+    "id": "f09-cp-q2",
+    "type": "single",
+    "question": "Który format zapisuje każdą stronę i wizualizację raportu w osobnym pliku JSON?",
+    "options": [
+     "PBIR",
+     "PBIR-Legacy",
+     "TMSL",
+     "TMDL"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "PBIR rozbija raport na pliki stron i wizualizacji. PBIR-Legacy to jeden `report.json`, a TMDL i TMSL opisują model semantyczny."
+   },
+   {
+    "id": "f09-cp-q3",
+    "type": "truefalse",
+    "question": "Plik `.pbi/cache.abf` powinien być commitowany, aby inni widzieli dane w projekcie.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Fałsz. To lokalne dane, domyślnie wykluczone przez .gitignore. Repozytorium przechowuje definicje, nie dane."
+   },
+   {
+    "id": "f09-cp-q4",
+    "type": "single",
+    "question": "Którzy dostawcy Git są natywnie obsługiwani przez Fabric Git integration?",
+    "options": [
+     "Tylko Azure DevOps",
+     "GitHub i GitLab",
+     "Azure DevOps, GitHub i GitHub Enterprise (wersje chmurowe)",
+     "Dowolny serwer Git przez HTTPS"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Obsługiwane są chmurowe Azure DevOps, GitHub i GitHub Enterprise. Inne systemy wymagają automatyzacji przez API lub narzędzia."
+   },
+   {
+    "id": "f09-cp-q5",
+    "type": "single",
+    "question": "Element ma status \"Conflict\" w panelu Source control. Co to oznacza?",
+    "options": [
+     "Element zmieniono jednocześnie w workspace i w gałęzi Git",
+     "Element czeka na odświeżenie danych",
+     "Element ma błąd w DAX",
+     "Element nie jest obsługiwany"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Konflikt to równoległa zmiana tego samego elementu po obu stronach. Blokuje commit do czasu rozwiązania w UI, przez cofnięcie albo w Git."
+   },
+   {
+    "id": "f09-cp-q6",
+    "type": "multi",
+    "question": "Które stwierdzenia o \"Branch out to new workspace\" są prawdziwe? (wybierz wszystkie)",
+    "options": [
+     "Pozwala pracować w izolacji, bez wpływu na wspólny workspace Dev",
+     "Tworzy nową gałąź Git",
+     "Tworzy nowy workspace podłączony do tej gałęzi",
+     "Kopiuje dane z Lakehouse do nowego workspace"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Branch out tworzy gałąź i workspace z elementami do izolowanej pracy. Git i synchronizacja dotyczą definicji, nie danych, więc tabele nie są kopiowane."
+   },
+   {
+    "id": "f09-cp-q7",
+    "type": "single",
+    "question": "Gdzie definiujesz deployment rule, która w PROD przepina model na produkcyjną bazę?",
+    "options": [
+     "W etapie Production, na tym modelu",
+     "W tenant settings",
+     "W etapie Development",
+     "W pliku .platform modelu"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Reguły tworzy się w etapie docelowym, na konkretnym elemencie. Zaczynają działać przy następnym wdrożeniu do tego etapu."
+   },
+   {
+    "id": "f09-cp-q8",
+    "type": "truefalse",
+    "question": "Deployment pipeline kopiuje do etapu docelowego metadane elementów, ale nie dane z Lakehouse czy Warehouse.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Prawda. Wdrażane są definicje. Dane trzeba załadować procesami w danym etapie, a modele Import odświeżyć."
+   },
+   {
+    "id": "f09-cp-q9",
+    "type": "single",
+    "question": "Po wdrożeniu w PROD pojawił się duplikat raportu. Najbardziej prawdopodobna przyczyna?",
+    "options": [
+     "Raport był w formacie PBIR",
+     "Zbyt mała capacity",
+     "Brak reguły parametru",
+     "Raport w PROD nie był sparowany z raportem w TEST"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Niesparowany element nie jest nadpisywany, więc pipeline tworzy nową kopię. Format i capacity nie mają tu znaczenia."
+   },
+   {
+    "id": "f09-cp-q10",
+    "type": "single",
+    "question": "Która tożsamość jest właściwa dla pipeline'u CI/CD wdrażającego do Fabric?",
+    "options": [
+     "Workspace identity",
+     "Konto gościa",
+     "Service principal (najlepiej z federacją) dopuszczony w tenant settings",
+     "Osobiste konto lidera zespołu"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "SPN lub managed identity to tożsamości do automatyzacji. Workspace identity służy do dostępu workspace do źródeł danych."
+   },
+   {
+    "id": "f09-cp-q11",
+    "type": "single",
+    "question": "Co robi `unpublish_all_orphan_items` w fabric-cicd?",
+    "options": [
+     "Usuwa z workspace elementy, których nie ma w repozytorium",
+     "Usuwa nieużywane kolumny z modeli",
+     "Odpina workspace od Git",
+     "Usuwa gałęzie bez commitów"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "\"Sieroty\" to elementy obecne w workspace, ale nieobecne w repo. Funkcja je usuwa, uzupełniając `publish_all_items`, które tylko tworzy i nadpisuje."
+   },
+   {
+    "id": "f09-cp-q12",
+    "type": "multi",
+    "question": "Które elementy mogą odczytywać wartości z Variable library? (wybierz wszystkie)",
+    "options": [
+     "Dashboard Power BI",
+     "Notebook",
+     "Dataflow Gen2",
+     "Pipeline"
+    ],
+    "answer": [
+     1,
+     2,
+     3
+    ],
+    "explanation": "Pipeline, notebook (przez notebookutils) i Dataflow Gen2 to konsumenci Variable library. Dashboard Power BI nie jest na liście."
+   },
+   {
+    "id": "f09-cp-q13",
+    "type": "single",
+    "question": "Dlaczego warto oddzielić workspace z danymi (Lakehouse, notebooki) od workspace z raportami?",
+    "options": [
+     "Bo raporty i Lakehouse nie mogą być w jednym workspace",
+     "Bo rola w workspace obejmuje wszystkie elementy, a różne grupy potrzebują różnych uprawnień",
+     "Bo Direct Lake działa tylko między workspace'ami",
+     "Bo Git obsługuje tylko jeden typ elementu na workspace"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Workspace to granica bezpieczeństwa. Oddzielenie danych od BI pozwala dać analitykom swobodę w raportach bez prawa do zmiany Lakehouse'ów. Technicznie mogą być razem."
+   },
+   {
+    "id": "f09-cp-q14",
+    "type": "single",
+    "question": "Twój pipeline CI/CD ma etapy TEST i PROD. Co powinno trafić na PROD?",
+    "options": [
+     "Wersja z workspace DEV",
+     "Najnowszy commit z main w chwili akceptacji",
+     "Pliki .pbix z SharePoint",
+     "Dokładnie ten commit, który przeszedł testy na TEST"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Promujesz ten sam, przetestowany commit. Nowsze zmiany z main nie przeszły testów, a DEV i SharePoint omijają proces."
+   },
+   {
+    "id": "f09-cp-q15",
+    "type": "single",
+    "question": "Wdrożony notebook zepsuł schemat tabeli w Lakehouse. Jaka jest właściwa kolejność naprawy?",
+    "options": [
+     "Revert kodu, a dane same się naprawią",
+     "Usunąć Lakehouse i utworzyć nowy",
+     "Zmienić capacity na większą",
+     "Zatrzymać harmonogram, przywrócić dane (np. RESTORE / time travel), potem revert kodu i ponowne wdrożenie"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Rollback kodu nie cofa danych. Najpierw zatrzymujesz szkody i przywracasz dane, potem wycofujesz kod przez proces. Usuwanie Lakehouse i zmiana capacity nie rozwiązują problemu."
+   }
+  ]
+ }
+}

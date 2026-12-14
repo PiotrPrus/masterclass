@@ -1,0 +1,3249 @@
+{
+ "id": "f07",
+ "number": 7,
+ "title": "Real-Time Intelligence",
+ "subtitle": "Dane w ruchu: Eventstream, Eventhouse, KQL, dashboardy i Activator",
+ "description": "Zrozumiesz, kiedy dane strumieniowe mają sens i jak Fabric je obsługuje od początku do końca. Zbudujesz w głowie przepływ \"Eventstream\" → \"Eventhouse\" → \"Real-Time Dashboard\" / \"Activator\", napiszesz pierwsze zapytania KQL i połączysz świat zdarzeń z Power BI przez \"OneLake availability\".",
+ "icon": "⏱️",
+ "color": "#A855F7",
+ "lessons": [
+  {
+   "id": "f07-l1",
+   "title": "Real-Time Intelligence: dane w ruchu",
+   "subtitle": "Kiedy raport odświeżany o 6:00 to za późno – i co Fabric daje w zamian.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz różnicę między przetwarzaniem wsadowym (batch) a strumieniowym (streaming) na przykładach z życia",
+    "Nazwiesz główne elementy Real-Time Intelligence i powiążesz je z tym, co znasz z Power BI",
+    "Opiszesz, czym jest \"Real-Time hub\" i co w nim znajdziesz",
+    "Ocenisz, kiedy projekt naprawdę potrzebuje Real-Time Intelligence, a kiedy wystarczy klasyczny raport"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Twój model sprzedażowy odświeża się codziennie o 6:00. O 9:17 w magazynie w Poznaniu staje taśma pakująca, a zamówienia zaczynają się piętrzyć. Raport dowie się o tym jutro rano – kierownik zmiany chciałby wiedzieć **teraz**.\n\nTo jest świat, do którego zaprasza Cię ten moduł. W Power BI przez lata myślałeś o danych jak o *zdjęciach* robionych o ustalonych porach. \"Real-Time Intelligence\" w Fabric pozwala patrzeć na dane jak na *transmisję na żywo*: zdarzenia płyną nieprzerwanie, a Ty możesz je przetwarzać, analizować i reagować na nie w sekundach."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Poczta kontra rozmowa telefoniczna",
+     "text": "Przetwarzanie wsadowe (batch) to tradycyjna poczta: listonosz przychodzi raz dziennie, przynosi wszystko naraz, a Ty czytasz listy przy kawie. Odświeżenie modelu Import działa dokładnie tak.\n\nPrzetwarzanie strumieniowe (streaming) to rozmowa telefoniczna: informacja dociera w chwili, gdy ktoś ją wypowiada. Nie czekasz na listonosza, ale też musisz być gotów słuchać non stop – i od razu decydować, co jest ważne."
+    },
+    {
+     "type": "heading",
+     "text": "Batch kontra streaming"
+    },
+    {
+     "type": "text",
+     "text": "W świecie batch dane są **w spoczynku** (*data at rest*): leżą w bazie lub w plikach, a Ty co jakiś czas je zbierasz, przekształcasz i ładujesz. W świecie streaming dane są **w ruchu** (*data in motion*): każde **zdarzenie** (*event*) – odczyt czujnika, kliknięcie w sklepie internetowym, wpis w logu, zmiana wiersza w bazie – jest wysyłane w momencie, gdy się wydarzy.\n\nKluczowe pojęcie to **opóźnienie** (*latency*): czas od wydarzenia się czegoś w świecie do chwili, gdy możesz to zobaczyć lub na to zareagować. W batch liczysz je w godzinach, w streamingu – w sekundach lub milisekundach."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Batch (wsadowo)",
+      "points": [
+       "Dane przetwarzane paczkami według harmonogramu",
+       "Opóźnienie: minuty do godzin (np. refresh 8× dziennie)",
+       "Pełny obraz: łatwo liczyć sumy za miesiąc, porównania r/r",
+       "Znane narzędzia: Power Query, \"pipeline\", \"notebook\", Import",
+       "Pytanie: *co się wydarzyło?*"
+      ]
+     },
+     "right": {
+      "title": "Streaming (strumieniowo)",
+      "points": [
+       "Każde zdarzenie przetwarzane, gdy tylko nadejdzie",
+       "Opóźnienie: sekundy, czasem poniżej sekundy",
+       "Obraz przyrostowy: okna czasowe, ostatnie N minut",
+       "Narzędzia w Fabric: \"Eventstream\", \"Eventhouse\", KQL, \"Activator\"",
+       "Pytanie: *co dzieje się teraz i co z tym zrobić?*"
+      ]
+     }
+    },
+    {
+     "type": "linechart",
+     "title": "Jak stare są dane, które widzi użytkownik?",
+     "caption": "Ilustracja: model Import odświeżany o 6:00 i 14:00 kontra strumień. W batch wiek danych rośnie jak piła aż do kolejnego odświeżenia; w streamingu pozostaje bliski zeru przez cały dzień.",
+     "xLabel": "Godzina dnia",
+     "yLabel": "Wiek danych (godziny)",
+     "series": [
+      {
+       "name": "Import, refresh 6:00 i 14:00",
+       "points": [
+        [
+         0,
+         18
+        ],
+        [
+         6,
+         24
+        ],
+        [
+         6.01,
+         0
+        ],
+        [
+         14,
+         8
+        ],
+        [
+         14.01,
+         0
+        ],
+        [
+         24,
+         10
+        ]
+       ]
+      },
+      {
+       "name": "Streaming (Eventhouse)",
+       "points": [
+        [
+         0,
+         0.01
+        ],
+        [
+         6,
+         0.01
+        ],
+        [
+         12,
+         0.01
+        ],
+        [
+         18,
+         0.01
+        ],
+        [
+         24,
+         0.01
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Co jest w pudełku Real-Time Intelligence"
+    },
+    {
+     "type": "text",
+     "text": "\"Real-Time Intelligence\" to obciążenie (*workload*) Fabric, które obsługuje cały cykl życia danych w ruchu: od przechwycenia zdarzeń, przez ich przekształcenie i przechowanie, po wizualizację i automatyczne działanie. Wszystko działa na tej samej \"capacity\" i w tych samych obszarach \"workspace\", które już znasz, a dane mogą trafić do OneLake i dalej do Power BI.\n\nNajważniejsze elementy (*items*) to: \"Eventstream\" (przechwytywanie i przekształcanie strumieni bez kodu), \"Eventhouse\" z bazami KQL (magazyn i silnik analityczny dla zdarzeń), \"KQL queryset\" (miejsce na zapytania), \"Real-Time Dashboard\" (pulpity odświeżane na żywo) oraz \"Activator\" (reguły, które same wysyłają alerty i uruchamiają akcje)."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Droga zdarzenia w Real-Time Intelligence",
+     "caption": "Typowy przepływ: zdarzenie powstaje w źródle, \"Eventstream\" je przechwytuje i czyści, \"Eventhouse\" przechowuje i indeksuje, a na końcu ktoś (lub coś) reaguje.",
+     "items": [
+      {
+       "label": "Źródło zdarzeń",
+       "sub": "IoT, logi, CDC z bazy, aplikacja"
+      },
+      {
+       "label": "Eventstream",
+       "sub": "przechwycenie i transformacja"
+      },
+      {
+       "label": "Eventhouse (KQL DB)",
+       "sub": "przechowanie i indeksowanie"
+      },
+      {
+       "label": "Dashboard / Power BI",
+       "sub": "wizualizacja na żywo"
+      },
+      {
+       "label": "Activator",
+       "sub": "alert lub automatyczna akcja"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Element",
+      "Co robi",
+      "Najbliższy odpowiednik z Power BI"
+     ],
+     "rows": [
+      [
+       "Real-Time hub",
+       "Katalog wszystkich strumieni i zdarzeń w tenancie",
+       "OneLake catalog, ale dla danych w ruchu"
+      ],
+      [
+       "Eventstream",
+       "Przechwytuje, filtruje, agreguje i rozsyła strumienie",
+       "Power Query / Dataflow – tylko że działa bez przerwy"
+      ],
+      [
+       "Eventhouse + KQL database",
+       "Przechowuje zdarzenia, błyskawicznie je odpytuje",
+       "Semantic model + źródło SQL w jednym, zoptymalizowany pod czas"
+      ],
+      [
+       "KQL queryset",
+       "Edytor zapytań KQL (i podzbioru T-SQL)",
+       "DAX query view"
+      ],
+      [
+       "Real-Time Dashboard",
+       "Kafelki z zapytaniami KQL, odświeżane na żywo",
+       "Dashboard w Power BI Service, ale z auto-odświeżaniem"
+      ],
+      [
+       "Activator",
+       "Reguły i akcje: e-mail, Teams, Power Automate, pipeline",
+       "Alerty danych w Power BI – tylko dużo mocniejsze"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "„Real-time” nie musi oznaczać petabajtów",
+     "text": "Dokumentacja Microsoftu podkreśla, że dane nie muszą płynąć w ogromnym tempie, żeby RTI miało sens. Kluczowa zmiana to nie skala, tylko **model działania**: rozwiązanie reaguje na zdarzenie, kiedy ono nastąpi, zamiast czekać na harmonogram. Kilka zdarzeń na minutę z czterech maszyn to też poprawny przypadek użycia."
+    },
+    {
+     "type": "heading",
+     "text": "Real-Time hub: katalog danych w ruchu"
+    },
+    {
+     "type": "text",
+     "text": "\"Real-Time hub\" to jedno, wspólne dla całego tenanta miejsce na dane strumieniowe. Każdy tenant Fabric ma go automatycznie – nic nie konfigurujesz. Widzisz w nim wszystkie strumienie z działających obiektów \"Eventstream\" i tabele z baz KQL, do których masz dostęp, a także gotowe konektory do źródeł Microsoftu i innych chmur.\n\nOsobna kategoria to **zdarzenia Fabric** (*Fabric events*): powiadomienia o tym, że w \"workspace\" utworzono lub zmieniono element, że w OneLake pojawił się plik, że zakończył się job (np. odświeżenie \"semantic model\" albo uruchomienie \"pipeline\"), albo że zmienił się stan \"capacity\". Na takie zdarzenia możesz reagować tak samo jak na odczyty czujników."
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "Co znajdziesz w Real-Time hub",
+     "caption": "\"Real-Time hub\" zbiera w jednym katalogu wszystko, co płynie: strumienie, tabele KQL, źródła zewnętrzne i zdarzenia samego Fabric.",
+     "center": "Real-Time hub",
+     "items": [
+      {
+       "label": "Data streams",
+       "sub": "wyjścia z działających Eventstreamów"
+      },
+      {
+       "label": "Tabele KQL",
+       "sub": "z baz KQL, do których masz dostęp"
+      },
+      {
+       "label": "Microsoft sources",
+       "sub": "Event Hubs, IoT Hub, Service Bus"
+      },
+      {
+       "label": "CDC z baz danych",
+       "sub": "Azure SQL, PostgreSQL, MySQL, Cosmos DB"
+      },
+      {
+       "label": "Inne chmury i Kafka",
+       "sub": "Kinesis, Google Pub/Sub, Confluent"
+      },
+      {
+       "label": "Fabric events",
+       "sub": "workspace, OneLake, joby, capacity"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f07-l1-c1",
+      "type": "single",
+      "question": "Kolega mówi: „Wrzuciłem nasz strumień do Real-Time hub, więc każdy w firmie go teraz widzi”. Co jest najbliższe prawdy?",
+      "options": [
+       "Tak – Real-Time hub publikuje strumienie wszystkim użytkownikom tenanta bez względu na uprawnienia",
+       "Nie do końca – Real-Time hub jest wspólny dla tenanta, ale każdy widzi tylko te strumienie i tabele, do których ma dostęp",
+       "Nie – Real-Time hub trzeba osobno utworzyć w każdym workspace",
+       "Nie – Real-Time hub pokazuje tylko zdarzenia Fabric, a nie strumienie z Eventstreamów"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "\"Real-Time hub\" to jeden katalog na cały tenant, tworzony automatycznie, ale działa jak \"OneLake catalog\": pokazuje to, do czego masz uprawnienia. Nie trzeba go tworzyć w każdym \"workspace\", a oprócz zdarzeń Fabric zawiera też strumienie z Eventstreamów i tabele KQL."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Gdzie to pasuje (a gdzie nie)"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Scenariusz",
+      "Potrzebne opóźnienie",
+      "Rozsądny wybór"
+     ],
+     "rows": [
+      [
+       "Miesięczny raport finansowy",
+       "dzień",
+       "Import lub Direct Lake – RTI to przerost formy"
+      ],
+      [
+       "Sprzedaż dzienna z odświeżeniem co godzinę",
+       "godzina",
+       "Import z harmonogramem lub Direct Lake z automatycznymi aktualizacjami"
+      ],
+      [
+       "Monitoring linii produkcyjnej",
+       "sekundy",
+       "Eventstream → Eventhouse → Real-Time Dashboard"
+      ],
+      [
+       "Alert, gdy temperatura chłodni > 8°C",
+       "sekundy",
+       "Eventstream → Activator (Teams, e-mail)"
+      ],
+      [
+       "Analiza logów aplikacji i błędów",
+       "sekundy–minuty",
+       "Eventhouse + KQL"
+      ],
+      [
+       "Wykrywanie podejrzanych transakcji",
+       "poniżej sekundy",
+       "Eventstream + Activator, analiza historii w Eventhouse"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Nie każde „chcemy real-time” to projekt RTI",
+     "text": "Gdy biznes mówi „real-time”, zapytaj: **co zrobicie inaczej, jeśli zobaczycie dane po 10 sekundach, a nie po godzinie?** Jeśli odpowiedź brzmi „nic”, wystarczy częstszy refresh albo Direct Lake.\n\nWarto też wiedzieć, że stare *streaming datasets* w Power BI (push, streaming, PubNub) są wygaszane: według Microsoftu tworzenie nowych takich modeli ma zostać wyłączone 31 października 2027 r., a jako następcę wskazuje się właśnie \"Real-Time Intelligence\"."
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "Skąd się wziął ten silnik",
+     "text": "Sercem RTI jest silnik Kusto – ten sam, który od lat napędza Azure Data Explorer, Azure Monitor (Log Analytics) i Microsoft Sentinel. Kusto powstał wewnątrz Microsoftu do analizy ogromnych ilości telemetrii. W pierwszej wersji Fabric obciążenie nazywało się „Real-Time Analytics”; na konferencji Build w maju 2024 r. połączono je z ówczesnym „Data Activator” i przemianowano na \"Real-Time Intelligence\"."
+    },
+    {
+     "type": "match",
+     "title": "Połącz element z jego rolą",
+     "pairs": [
+      {
+       "left": "Eventstream",
+       "right": "Przechwytuje i przekształca strumień bez kodu"
+      },
+      {
+       "left": "Eventhouse",
+       "right": "Przechowuje i indeksuje zdarzenia do zapytań KQL"
+      },
+      {
+       "left": "Real-Time hub",
+       "right": "Katalog strumieni i zdarzeń w całym tenancie"
+      },
+      {
+       "left": "Activator",
+       "right": "Wykrywa warunki i uruchamia akcje"
+      },
+      {
+       "left": "Real-Time Dashboard",
+       "right": "Kafelki z zapytaniami KQL odświeżane na żywo"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Dyrektor sprzedaży prosi o „dashboard sprzedaży w czasie rzeczywistym”. Jakie trzy pytania zadasz, zanim zaproponujesz Real-Time Intelligence?",
+     "answer": "Przykładowe pytania: 1) **Jaką decyzję podejmiecie szybciej?** Jeśli nikt nie zareaguje w ciągu minut, opóźnienie godzinne wystarczy. 2) **Skąd przychodzą dane i czy w ogóle są strumieniem?** Jeśli system POS wysyła pliki raz na godzinę, streaming nic nie przyspieszy – trzeba by zmienić źródło (np. CDC z bazy). 3) **Kto ma reagować i jak?** Czasem lepszy od dashboardu jest alert w Teams (\"Activator\"), bo nikt nie patrzy na ekran przez cały dzień. Dopiero po tych odpowiedziach wybierasz między częstszym odświeżaniem, Direct Lake a pełnym RTI."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "„To jest *hot path*, a to *cold path*” – ścieżka szybka (strumień, sekundy) kontra wolna (batch, historia).\n\n„Podepnij to pod Real-Time hub” – podłącz źródło strumieniowe tak, by było widoczne i dostępne w katalogu.\n\n„Jakie mamy *latency* end-to-end?” – ile trwa droga od zdarzenia do ekranu lub alertu.\n\n„To nie jest real-time, to *near real-time*” – sekundy lub minuty zamiast milisekund; w praktyce większość projektów BI jest właśnie *near real-time*.\n\n„Zrób z tego alert w Activatorze, nikt nie będzie gapił się na dashboard”."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Batch = dane w spoczynku, przetwarzane według harmonogramu; streaming = dane w ruchu, przetwarzane w chwili zdarzenia.",
+      "Kluczowa miara to opóźnienie (*latency*) od zdarzenia do decyzji.",
+      "Real-Time Intelligence to: \"Real-Time hub\", \"Eventstream\", \"Eventhouse\" z KQL, \"Real-Time Dashboard\" i \"Activator\".",
+      "\"Real-Time hub\" to automatyczny, wspólny dla tenanta katalog strumieni, tabel KQL i zdarzeń Fabric – z poszanowaniem uprawnień.",
+      "RTI ma sens, gdy szybsza informacja zmienia decyzję lub działanie; inaczej wystarczy Import albo Direct Lake."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Real-Time Intelligence",
+     "definition": "Obciążenie Fabric do przechwytywania, przechowywania, analizy i reagowania na dane w ruchu: Eventstream, Eventhouse, KQL, Real-Time Dashboard i Activator."
+    },
+    {
+     "term": "Real-Time hub",
+     "definition": "Automatycznie tworzony, wspólny dla tenanta katalog strumieni, tabel KQL, źródeł zewnętrznych i zdarzeń Fabric."
+    },
+    {
+     "term": "Event",
+     "definition": "Pojedyncze zdarzenie z sygnaturą czasu, np. odczyt czujnika, kliknięcie, wpis w logu lub zmiana wiersza w bazie."
+    },
+    {
+     "term": "Streaming",
+     "definition": "Przetwarzanie danych zdarzenie po zdarzeniu, w chwili ich nadejścia, zamiast paczkami według harmonogramu."
+    },
+    {
+     "term": "Batch processing",
+     "definition": "Przetwarzanie wsadowe: dane zbierane i ładowane paczkami w ustalonych odstępach, jak odświeżenie modelu Import."
+    },
+    {
+     "term": "Latency",
+     "definition": "Opóźnienie: czas od wystąpienia zdarzenia do chwili, gdy można je zobaczyć lub na nie zareagować."
+    },
+    {
+     "term": "Data in motion",
+     "definition": "Dane w ruchu – strumień zdarzeń, który płynie nieprzerwanie, w przeciwieństwie do danych w spoczynku (data at rest)."
+    },
+    {
+     "term": "Fabric events",
+     "definition": "Zdarzenia generowane przez sam Fabric i Azure: zmiany elementów w workspace, pliki w OneLake, joby, stan capacity, zdarzenia Blob Storage."
+    }
+   ],
+   "resources": [
+    {
+     "title": "What is Real-Time Intelligence?",
+     "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Oficjalny przegląd wszystkich elementów RTI i scenariuszy użycia."
+    },
+    {
+     "title": "Introduction to Fabric Real-Time hub",
+     "url": "https://learn.microsoft.com/en-us/fabric/real-time-hub/real-time-hub-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Co dokładnie pokazuje Real-Time hub i jakie ma konektory."
+    },
+    {
+     "title": "Get started with Real-Time Intelligence in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/training/modules/get-started-kusto-fabric/",
+     "kind": "course",
+     "source": "Microsoft Learn (training)",
+     "minutes": 40,
+     "note": "Krótki moduł szkoleniowy z ćwiczeniem – dobry pierwszy kontakt z RTI w praktyce."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f07-l1-q1",
+     "type": "single",
+     "question": "Fabryka chce dostać powiadomienie w Teams w ciągu kilku sekund, gdy maszyna przestanie wysyłać odczyty. Który zestaw elementów najlepiej pasuje?",
+     "options": [
+      "Dataflow Gen2 odświeżany co 15 minut i alert danych na dashboardzie",
+      "Eventstream przechwytujący odczyty i Activator z regułą na brak danych",
+      "Model Import z odświeżaniem co godzinę i subskrypcja e-mail",
+      "Notebook Spark uruchamiany raz dziennie"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Potrzebna jest reakcja w sekundach na brak zdarzeń, więc pasuje strumień (\"Eventstream\") i \"Activator\", który obsługuje reguły typu *heartbeat* (brak danych). Rozwiązania wsadowe – Dataflow co 15 minut, Import co godzinę czy notebook raz dziennie – mają za duże opóźnienie."
+    },
+    {
+     "id": "f07-l1-q2",
+     "type": "truefalse",
+     "question": "Real-Time Intelligence ma sens wyłącznie przy bardzo dużych wolumenach danych (miliony zdarzeń na sekundę).",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Microsoft wprost zaznacza, że dane nie muszą płynąć w dużym tempie. O sensie RTI decyduje potrzeba reakcji na zdarzenie w chwili, gdy nastąpi, a nie sama skala."
+    },
+    {
+     "id": "f07-l1-q3",
+     "type": "single",
+     "question": "Który element jest najbliższym odpowiednikiem Power Query, tylko że działającym bez przerwy na strumieniu?",
+     "options": [
+      "Eventhouse",
+      "Eventstream",
+      "Real-Time Dashboard",
+      "KQL queryset"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "\"Eventstream\" przechwytuje dane i przekształca je bez kodu (filtrowanie, zarządzanie polami, grupowanie), a potem wysyła do miejsc docelowych. \"Eventhouse\" to magazyn i silnik zapytań, \"Real-Time Dashboard\" służy do wizualizacji, a \"KQL queryset\" to edytor zapytań."
+    },
+    {
+     "id": "f07-l1-q4",
+     "type": "multi",
+     "question": "Które z poniższych znajdziesz w Real-Time hub? (zaznacz wszystkie poprawne)",
+     "options": [
+      "Strumienie z działających Eventstreamów, do których masz dostęp",
+      "Zdarzenia Fabric, np. zakończenie joba odświeżania semantic model",
+      "Tabele z baz KQL, do których masz dostęp",
+      "Wszystkie raporty Power BI w tenancie"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "\"Real-Time hub\" to katalog danych w ruchu: strumienie, tabele KQL, konektory źródeł i zdarzenia Fabric (w tym zdarzenia jobów). Raporty Power BI wyszukujesz w \"OneLake catalog\" albo w obszarach \"workspace\", nie w Real-Time hub."
+    },
+    {
+     "id": "f07-l1-q5",
+     "type": "single",
+     "question": "Biznes prosi o „real-time”, ale dane źródłowe przychodzą jako plik CSV raz na godzinę. Co jest najrozsądniejsze?",
+     "options": [
+      "Postawić Eventstream – sam przyspieszy dostarczanie plików",
+      "Zaplanować ładowanie co godzinę (np. pipeline + Direct Lake) albo najpierw zmienić źródło na strumień lub CDC",
+      "Ustawić automatyczne odświeżanie strony raportu co sekundę",
+      "Kupić większą capacity"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Opóźnienie wyznacza źródło: jeśli dane powstają co godzinę, żaden strumień tego nie zmieni. Sensowne jest ładowanie co godzinę albo zmiana źródła (np. CDC z bazy). Odświeżanie strony co sekundę ani większa \"capacity\" nie przyspieszą danych, które jeszcze nie istnieją."
+    }
+   ]
+  },
+  {
+   "id": "f07-l2",
+   "title": "Eventstream: źródła, transformacje, miejsca docelowe",
+   "subtitle": "Sortownia paczek dla zdarzeń – bez jednej linijki kodu.",
+   "minutes": 30,
+   "objectives": [
+    "Opiszesz anatomię \"Eventstream\": źródła, strumień domyślny, transformacje, \"derived stream\" i miejsca docelowe",
+    "Dobierzesz źródło do scenariusza: Azure Event Hubs, IoT Hub, CDC, Kafka, zdarzenia Fabric",
+    "Wyjaśnisz, czym są okna czasowe (tumbling, hopping, sliding, session) i kiedy ich użyć",
+    "Wybierzesz właściwe miejsce docelowe: Eventhouse, Lakehouse, Activator lub custom endpoint"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "W klasycznym świecie Azure, żeby wpuścić strumień do analityki, trzeba było spiąć Event Hubs, Stream Analytics, konta magazynu i kilka connection stringów. W Fabric robisz to jednym elementem: \"Eventstream\". Klikasz źródło, dokładasz kilka transformacji na kanwie, wskazujesz cel – i strumień płynie.\n\nJeśli znasz Power Query, poczujesz się tu dziwnie swojsko. Różnica jest jedna, ale fundamentalna: Power Query uruchamia się podczas odświeżania i kończy pracę. \"Eventstream\" **nigdy się nie kończy** – przetwarza każde zdarzenie, które nadejdzie, przez całą dobę."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Sortownia paczek",
+     "text": "Wyobraź sobie centrum logistyczne. Ciężarówki z różnych miejsc (**źródła**) wysypują paczki na główną taśmę (**strumień domyślny**). Po drodze skanery odrzucają uszkodzone przesyłki, a inne doklejają etykiety (**transformacje**). Na końcu zwrotnice kierują paczki na różne rampy: do magazynu, do kuriera ekspresowego, do działu reklamacji (**miejsca docelowe**).\n\nTaśma nie staje na noc. Jeśli jakaś rampa jest zapchana, pozostałe działają dalej – i tak samo jest z miejscami docelowymi \"Eventstream\"."
+    },
+    {
+     "type": "heading",
+     "text": "Anatomia Eventstream"
+    },
+    {
+     "type": "text",
+     "text": "Każdy \"Eventstream\" ma tę samą strukturę. **Źródła** wpuszczają zdarzenia do **strumienia domyślnego** (*default stream*). Na kanwie możesz dodać **transformacje** (operatory), a wynik wysłać do jednego lub wielu **miejsc docelowych** (*destinations*). Przekształcony strumień możesz też zapisać jako **derived stream** – nowy, nazwany strumień, który pojawi się w \"Real-Time hub\" i może być używany przez innych.\n\nPod spodem \"Eventstream\" korzysta z Azure Event Hubs: przy tworzeniu elementu Fabric zakłada dla Ciebie przestrzeń nazw, więc nic nie konfigurujesz ręcznie. Dzięki temu strumień ma też **endpoint zgodny z Apache Kafka** – aplikacja, która już wysyła dane do Kafki, może wysyłać je do Fabric po zmianie ustawień połączenia."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Eventstream w jednym obrazku",
+     "caption": "Wiele źródeł wpada do strumienia domyślnego, transformacje go kształtują, a wynik trafia równolegle do kilku miejsc docelowych.",
+     "height": 75,
+     "nodes": [
+      {
+       "id": "iot",
+       "label": "Azure IoT Hub",
+       "sub": "telemetria urządzeń",
+       "x": 8,
+       "y": 15
+      },
+      {
+       "id": "cdc",
+       "label": "Azure SQL CDC",
+       "sub": "zmiany wierszy w bazie",
+       "x": 8,
+       "y": 50
+      },
+      {
+       "id": "app",
+       "label": "Custom endpoint",
+       "sub": "aplikacja, Kafka, SDK",
+       "x": 8,
+       "y": 85
+      },
+      {
+       "id": "es",
+       "label": "Eventstream",
+       "sub": "default stream",
+       "x": 35,
+       "y": 50
+      },
+      {
+       "id": "tr",
+       "label": "Transformacje",
+       "sub": "Filter, Group by, Join",
+       "x": 60,
+       "y": 50
+      },
+      {
+       "id": "eh",
+       "label": "Eventhouse",
+       "sub": "analiza KQL",
+       "x": 90,
+       "y": 10
+      },
+      {
+       "id": "lh",
+       "label": "Lakehouse",
+       "sub": "tabele Delta",
+       "x": 90,
+       "y": 37
+      },
+      {
+       "id": "act",
+       "label": "Activator",
+       "sub": "reguły i alerty",
+       "x": 90,
+       "y": 63
+      },
+      {
+       "id": "ds",
+       "label": "Derived stream",
+       "sub": "widoczny w Real-Time hub",
+       "x": 90,
+       "y": 90
+      }
+     ],
+     "edges": [
+      {
+       "from": "iot",
+       "to": "es"
+      },
+      {
+       "from": "cdc",
+       "to": "es"
+      },
+      {
+       "from": "app",
+       "to": "es"
+      },
+      {
+       "from": "es",
+       "to": "tr"
+      },
+      {
+       "from": "tr",
+       "to": "eh"
+      },
+      {
+       "from": "tr",
+       "to": "lh"
+      },
+      {
+       "from": "tr",
+       "to": "act"
+      },
+      {
+       "from": "tr",
+       "to": "ds"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Grupa źródeł",
+      "Przykłady",
+      "Typowy scenariusz"
+     ],
+     "rows": [
+      [
+       "Usługi Azure",
+       "Azure Event Hubs, IoT Hub, Service Bus, Event Grid",
+       "Telemetria, kolejki aplikacyjne, IoT"
+      ],
+      [
+       "CDC z baz danych",
+       "Azure SQL DB, SQL MI, SQL Server na VM, PostgreSQL, MySQL, Cosmos DB, MongoDB",
+       "Każda zmiana wiersza w systemie transakcyjnym jako zdarzenie"
+      ],
+      [
+       "Inne chmury i Kafka",
+       "Apache Kafka, Confluent Cloud, Amazon Kinesis, Amazon MSK, Google Pub/Sub",
+       "Firma ma już platformę strumieniową poza Azure"
+      ],
+      [
+       "Zdarzenia Fabric i Azure",
+       "Workspace item events, OneLake events, job events, capacity events, Blob Storage events",
+       "Automatyzacja i monitoring samej platformy"
+      ],
+      [
+       "Własne i testowe",
+       "Custom endpoint (Kafka/AMQP/SDK), dane przykładowe, real-time weather, HTTP (preview)",
+       "Własna aplikacja, nauka, prototypy"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Transformacje bez kodu"
+    },
+    {
+     "type": "text",
+     "text": "Edytor transformacji to kanwa „przeciągnij i upuść”. Do dyspozycji masz operatory: **Filter** (przepuść tylko pasujące zdarzenia), **Manage fields** (dodaj, usuń, zmień nazwę lub typ pola), **Aggregate** (suma, min, max, średnia liczona przy każdym nowym zdarzeniu w zadanym okresie), **Group by** (agregacje w oknach czasowych, z grupowaniem po polach), **Union** (połącz strumienie o wspólnych polach), **Expand** (rozwiń tablicę na wiele wierszy) i **Join** (połącz dwa strumienie według warunku).\n\nDla bardziej złożonej logiki jest też **SQL operator** (w preview), w którym transformację piszesz wyrażeniami SQL – z oknami, złączeniami i agregacjami."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Ściągawka dla Power Query",
+     "text": "**Filter** ≈ „Filtered Rows”. **Manage fields** ≈ „Choose Columns” + „Renamed Columns” + „Changed Type”. **Expand** ≈ rozwinięcie listy na wiersze. **Union** ≈ „Append Queries”. **Join** ≈ „Merge Queries”, z tą różnicą, że łączysz dwa *strumienie* w oknie czasowym. **Group by** ≈ „Group By”, ale zawsze z oknem czasowym – bo strumień nie ma końca, więc „suma wszystkiego” nie ma sensu."
+    },
+    {
+     "type": "text",
+     "text": "To ostatnie zdanie jest kluczem do myślenia strumieniowego. W tabeli możesz policzyć sumę wszystkich wierszy. W strumieniu, który nigdy się nie kończy, musisz powiedzieć **„sumuj w oknach po 5 minut”**. Okno czasowe zamienia nieskończony strumień w skończone porcje, na których da się liczyć agregaty."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Okno",
+      "Jak działa",
+      "Przykład"
+     ],
+     "rows": [
+      [
+       "Tumbling",
+       "Stałe, niezachodzące na siebie okna (00:00–00:05, 00:05–00:10…)",
+       "Liczba zamówień co 5 minut"
+      ],
+      [
+       "Hopping",
+       "Okna stałej długości, przesuwane o krok mniejszy niż długość – nakładają się",
+       "Średnia z 10 minut liczona co minutę"
+      ],
+      [
+       "Sliding",
+       "Okno „patrzy wstecz” od każdego zdarzenia, wynik pojawia się, gdy zawartość się zmienia",
+       "Więcej niż 3 błędy logowania w ciągu 1 minuty"
+      ],
+      [
+       "Session",
+       "Grupuje zdarzenia przerywane okresami ciszy (timeout)",
+       "Sesje użytkownika w sklepie internetowym"
+      ],
+      [
+       "Snapshot",
+       "Grupuje zdarzenia z dokładnie tą samą sygnaturą czasu",
+       "Odczyty wielu czujników z tego samego taktu"
+      ]
+     ]
+    },
+    {
+     "type": "linechart",
+     "title": "Surowe odczyty kontra okno tumbling 5 min",
+     "caption": "Ilustracja: temperatura z czujnika co 30 s (szum) i średnia w oknach tumbling 5 min policzona w \"Eventstream\" przed zapisem. Agregacja zmniejsza wolumen i wygładza szum – ale tracisz szczegół.",
+     "xLabel": "Minuta",
+     "yLabel": "Temperatura (°C)",
+     "series": [
+      {
+       "name": "Surowe odczyty",
+       "points": [
+        [
+         0,
+         21.2
+        ],
+        [
+         1,
+         22.8
+        ],
+        [
+         2,
+         21.6
+        ],
+        [
+         3,
+         23.4
+        ],
+        [
+         4,
+         22.1
+        ],
+        [
+         5,
+         24.0
+        ],
+        [
+         6,
+         23.2
+        ],
+        [
+         7,
+         25.1
+        ],
+        [
+         8,
+         24.4
+        ],
+        [
+         9,
+         26.0
+        ],
+        [
+         10,
+         25.3
+        ],
+        [
+         11,
+         27.2
+        ],
+        [
+         12,
+         26.1
+        ],
+        [
+         13,
+         27.9
+        ],
+        [
+         14,
+         26.8
+        ]
+       ]
+      },
+      {
+       "name": "Średnia, okno 5 min",
+       "points": [
+        [
+         2.5,
+         22.2
+        ],
+        [
+         7.5,
+         24.5
+        ],
+        [
+         12.5,
+         26.7
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f07-l2-c1",
+      "type": "single",
+      "question": "Chcesz co minutę pokazywać średnie obciążenie serwera z ostatnich 10 minut. Które okno pasuje?",
+      "options": [
+       "Tumbling 10 min",
+       "Hopping: długość 10 min, krok 1 min",
+       "Session z timeoutem 10 min",
+       "Snapshot"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Okno hopping ma stałą długość (10 min) i przesuwa się o mniejszy krok (1 min), więc okna się nakładają – dokładnie „średnia z 10 minut liczona co minutę”. Tumbling 10 min dałby wynik tylko co 10 minut. Session grupuje po okresach ciszy, a snapshot po identycznej sygnaturze czasu."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Miejsca docelowe"
+    },
+    {
+     "type": "text",
+     "text": "Przekształcone zdarzenia możesz wysłać jednocześnie do wielu miejsc, które nie przeszkadzają sobie nawzajem. **Eventhouse** to najczęstszy wybór do analizy – z dwoma trybami: bezpośrednie pobieranie (*direct ingestion*) lub przetwarzanie zdarzeń przed zapisem. **Lakehouse** zapisuje zdarzenia jako tabele Delta, co przydaje się, gdy strumień ma zasilać warstwę bronze. **Activator** pozwala od razu reagować regułami. **Derived stream** publikuje przekształcony strumień dla innych. **Custom endpoint** oddaje zdarzenia Twojej aplikacji poza Fabric, a **Spark Notebook** (preview) przetwarza je zadaniem Spark Structured Streaming."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Eventhouse czy Lakehouse jako cel?",
+     "text": "Jeśli ludzie mają **odpytywać świeże zdarzenia w sekundach** (dashboardy, logi, szukanie w tekście) – wybierz \"Eventhouse\". Jeśli strumień ma przede wszystkim **zasilić medalion** i być przetwarzany dalej przez Spark lub trafić do modelu Direct Lake – rozważ \"Lakehouse\". Pamiętaj wtedy o konserwacji tabel: częste małe zapisy tworzą dużo małych plików Parquet, a to (jak zobaczysz w module 8) szkodzi Direct Lake. Często najlepiej jest wysłać strumień do Eventhouse i włączyć \"OneLake availability\" (lekcja 6)."
+    },
+    {
+     "type": "steps",
+     "title": "Twój pierwszy Eventstream w 10 minut",
+     "steps": [
+      {
+       "title": "Utwórz element",
+       "text": "W \"workspace\" na \"capacity\" Fabric wybierz \"New item\" → \"Eventstream\" i nadaj nazwę, np. `es_rowery`."
+      },
+      {
+       "title": "Dodaj źródło",
+       "text": "Wybierz \"Sample data\" → \"Bicycles\". To darmowy, ciągły strumień z danymi o stacjach rowerów miejskich – idealny do nauki."
+      },
+      {
+       "title": "Podejrzyj dane",
+       "text": "W podglądzie (*data preview*) sprawdź pola i typy. Zwróć uwagę na pole z identyfikatorem stacji i liczbą wolnych rowerów."
+      },
+      {
+       "title": "Dodaj transformację",
+       "text": "Wstaw \"Filter\", np. tylko stacje z małą liczbą rowerów, albo \"Group by\" z oknem tumbling 5 min."
+      },
+      {
+       "title": "Dodaj cel",
+       "text": "Dodaj miejsce docelowe \"Eventhouse\" i wskaż bazę KQL oraz nową tabelę."
+      },
+      {
+       "title": "Opublikuj",
+       "text": "Wybierz \"Publish\". Od tej chwili strumień działa bez przerwy – a jego wynik zobaczysz w \"Real-Time hub\"."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Strumień działa (i kosztuje) cały czas",
+     "text": "Opublikowany \"Eventstream\" pracuje 24/7 i stale zużywa \"Capacity Units (CU)\" – w przeciwieństwie do odświeżenia, które trwa chwilę i się kończy. Dokumentacja zaleca uruchamianie Eventstreamów na \"capacity\" co najmniej F4. Zanim zostawisz testowy strumień na weekend, zatrzymaj go lub usuń – o zużyciu CU opowie moduł 11."
+    },
+    {
+     "type": "order",
+     "title": "Ułóż drogę zdarzenia",
+     "prompt": "Ułóż elementy w kolejności, w jakiej przechodzi przez nie zdarzenie z czujnika aż do alertu.",
+     "items": [
+      "Czujnik wysyła odczyt do Azure IoT Hub",
+      "Źródło IoT Hub w Eventstream odbiera zdarzenie",
+      "Zdarzenie trafia do strumienia domyślnego",
+      "Transformacja Filter odrzuca odczyty testowe",
+      "Miejsce docelowe Activator ocenia regułę",
+      "Wiadomość w Teams trafia do kierownika zmiany"
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Słówka Eventstream",
+     "cards": [
+      {
+       "front": "Default stream",
+       "back": "Strumień, do którego trafiają zdarzenia ze wszystkich źródeł, zanim zostaną przekształcone."
+      },
+      {
+       "front": "Derived stream",
+       "back": "Nowy, nazwany strumień powstały po transformacjach – widoczny w Real-Time hub i dostępny dla innych."
+      },
+      {
+       "front": "Custom endpoint",
+       "back": "Punkt podłączenia własnej aplikacji (Kafka, AMQP, SDK) jako źródła lub celu strumienia."
+      },
+      {
+       "front": "Tumbling window",
+       "back": "Okna o stałej długości, które się nie nakładają – każde zdarzenie trafia do dokładnie jednego okna."
+      },
+      {
+       "front": "CDC",
+       "back": "Change Data Capture – przechwytywanie każdej zmiany wiersza w bazie jako zdarzenia."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "„Wystaw to jako *derived stream*, zespół logistyki sam się podepnie” – opublikuj przekształcony strumień w \"Real-Time hub\" zamiast kopiować dane.\n\n„Mamy Kafkę? To podepnij przez *Kafka endpoint*, nic nie przepisujemy”.\n\n„Zrób *tumbling* po 5 minut, surowe odczyty co sekundę nikomu niepotrzebne”.\n\n„CDC z Azure SQL do Eventstreamu” – każda zmiana w systemie transakcyjnym płynie jako zdarzenie.\n\n„Eventstream wisi na produkcji od tygodnia i nikt nie wie po co – a CU lecą”."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"Eventstream\" = źródła → strumień domyślny → transformacje → miejsca docelowe, bez kodu i bez przerwy.",
+      "Źródła: usługi Azure, CDC z baz, Kafka i inne chmury, zdarzenia Fabric, własny endpoint, dane przykładowe.",
+      "Transformacje przypominają Power Query, ale agregacje na strumieniu zawsze wymagają okna czasowego.",
+      "Okna: tumbling (rozłączne), hopping (nakładające się), sliding, session, snapshot.",
+      "Cele: Eventhouse (analiza w sekundach), Lakehouse (Delta), Activator, derived stream, custom endpoint – kilka naraz.",
+      "Opublikowany strumień stale zużywa CU – zatrzymuj testowe Eventstreamy."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Eventstream",
+     "definition": "Element Fabric do przechwytywania, przekształcania i rozsyłania strumieni zdarzeń bez kodu; działa nieprzerwanie."
+    },
+    {
+     "term": "Default stream",
+     "definition": "Główny strumień w Eventstream, do którego trafiają zdarzenia ze wszystkich źródeł przed transformacjami."
+    },
+    {
+     "term": "Derived stream",
+     "definition": "Strumień wynikowy po transformacjach, publikowany w Real-Time hub i dostępny dla innych odbiorców."
+    },
+    {
+     "term": "Destination",
+     "definition": "Miejsce docelowe strumienia: Eventhouse, Lakehouse, Activator, derived stream, custom endpoint lub notebook Spark (preview)."
+    },
+    {
+     "term": "Custom endpoint",
+     "definition": "Punkt połączenia dla własnych aplikacji, np. przez protokół Kafka lub SDK, jako źródło lub cel Eventstream."
+    },
+    {
+     "term": "Change Data Capture (CDC)",
+     "definition": "Mechanizm przechwytywania każdej zmiany wiersza w bazie (insert, update, delete) i wysyłania jej jako zdarzenia."
+    },
+    {
+     "term": "Tumbling window",
+     "definition": "Okno czasowe o stałej długości, bez nakładania się – np. kolejne pięciominutowe przedziały."
+    },
+    {
+     "term": "Hopping window",
+     "definition": "Okno o stałej długości przesuwane o krok mniejszy niż długość, więc kolejne okna się nakładają."
+    },
+    {
+     "term": "Session window",
+     "definition": "Okno grupujące zdarzenia oddzielone okresami ciszy dłuższymi niż zadany timeout, np. sesje użytkownika."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Microsoft Fabric eventstreams overview",
+     "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Pełna, aktualna lista źródeł, transformacji i miejsc docelowych, z oznaczeniem funkcji w preview."
+    },
+    {
+     "title": "Real-Time Intelligence tutorial: introduction",
+     "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/tutorial-introduction",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 60,
+     "note": "Kompletny samouczek end-to-end: od Eventstream z danymi przykładowymi do dashboardu i alertu."
+    },
+    {
+     "title": "Implement Real-Time Intelligence with Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/training/paths/explore-real-time-analytics-microsoft-fabric/",
+     "kind": "course",
+     "source": "Microsoft Learn (training)",
+     "minutes": 180,
+     "note": "Ścieżka szkoleniowa z ćwiczeniami; przydaje się też przy przygotowaniu do DP-700."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f07-l2-q1",
+     "type": "single",
+     "question": "Zespół IT ma aplikację, która od lat wysyła zdarzenia do klastra Apache Kafka. Jak najprościej wpuścić je do Fabric?",
+     "options": [
+      "Przepisać aplikację tak, by zapisywała pliki CSV do OneLake",
+      "Użyć custom endpoint Eventstream, który obsługuje protokół Kafka, i zmienić ustawienia połączenia w aplikacji",
+      "Utworzyć Dataflow Gen2 z konektorem Kafka odświeżany co minutę",
+      "Wykorzystać Mirroring"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "\"Eventstream\" udostępnia endpoint zgodny z Apache Kafka, więc wystarczy zmienić konfigurację połączenia. Zapis plików CSV i Dataflow Gen2 to podejścia wsadowe, a \"Mirroring\" służy do replikacji baz danych, nie strumieni z Kafki. Jest też osobny konektor źródłowy dla istniejących klastrów Kafka i Confluent."
+    },
+    {
+     "id": "f07-l2-q2",
+     "type": "single",
+     "question": "Dlaczego operacja Group by w Eventstream wymaga okna czasowego?",
+     "options": [
+      "Bo Eventstream nie obsługuje sum, tylko średnie",
+      "Bo strumień nie ma końca – agregat trzeba policzyć w skończonych przedziałach czasu",
+      "Bo okna są wymagane przez licencję F2",
+      "Bo bez okna dane trafiłyby tylko do Lakehouse"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Strumień jest nieskończony, więc „suma wszystkiego” nigdy by się nie zakończyła. Okno (tumbling, hopping, sliding, session, snapshot) zamienia strumień w skończone porcje. Pozostałe odpowiedzi nie mają związku z działaniem okien."
+    },
+    {
+     "id": "f07-l2-q3",
+     "type": "multi",
+     "question": "Które z poniższych mogą być miejscami docelowymi Eventstream? (zaznacz wszystkie poprawne)",
+     "options": [
+      "Eventhouse",
+      "Lakehouse",
+      "Activator",
+      "Plik PBIX na dysku użytkownika"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Do miejsc docelowych należą m.in. \"Eventhouse\", \"Lakehouse\", \"Activator\", \"derived stream\", custom endpoint i notebook Spark (preview). Plik PBIX nie jest celem strumienia – raport korzysta z danych zapisanych w Eventhouse lub Lakehouse."
+    },
+    {
+     "id": "f07-l2-q4",
+     "type": "truefalse",
+     "question": "Jeden Eventstream może jednocześnie wysyłać dane do kilku miejsc docelowych, które nie przeszkadzają sobie nawzajem.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Możesz dołączyć wiele miejsc docelowych (np. Eventhouse do analizy i Activator do alertów), a każde z nich otrzymuje dane niezależnie od pozostałych."
+    },
+    {
+     "id": "f07-l2-q5",
+     "type": "single",
+     "question": "Sklep internetowy chce grupować kliknięcia w sesje użytkowników, gdzie sesja kończy się po 30 minutach bezczynności. Które okno wybierzesz?",
+     "options": [
+      "Tumbling 30 min",
+      "Hopping 30 min z krokiem 5 min",
+      "Session z timeoutem 30 min",
+      "Snapshot"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Okno session grupuje zdarzenia oddzielone okresami ciszy – dokładnie definicja sesji użytkownika. Tumbling i hopping tną czas na sztywne przedziały, które nie odpowiadają zachowaniu użytkownika, a snapshot grupuje tylko zdarzenia z identyczną sygnaturą czasu."
+    }
+   ]
+  },
+  {
+   "id": "f07-l3",
+   "title": "Eventhouse i baza KQL: szeregi czasowe w skali",
+   "subtitle": "Magazyn zbudowany dla zdarzeń: miliardy wierszy, odpowiedź w sekundę.",
+   "minutes": 30,
+   "objectives": [
+    "Opiszesz hierarchię Eventhouse → KQL database → tabele, funkcje i \"materialized views\"",
+    "Wyjaśnisz, dlaczego Eventhouse tak szybko odpytuje zdarzenia (kolumny, indeksy, organizacja po czasie)",
+    "Skonfigurujesz w głowie politykę retencji i cache (hot cache) i zrozumiesz ich wpływ na koszt i szybkość",
+    "Porównasz Eventhouse z \"Lakehouse\" i \"Warehouse\" i wybierzesz właściwy magazyn"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Masz trzy miliardy wpisów logów z ostatnich 90 dni i pytanie: „ile błędów 500 zwrócił serwis płatności w każdej minucie wczoraj między 14:00 a 15:00?”. W hurtowni SQL taki skan potrafi trwać długo, a ciągłe dopisywanie małych porcji danych co sekundę to dla niej koszmar.\n\n\"Eventhouse\" został zaprojektowany właśnie do tego: **ciągłe przyjmowanie** zdarzeń i **błyskawiczne zapytania** po czasie, tekście i polach JSON. To silnik Kusto – ten sam, który od lat obsługuje Azure Data Explorer i Log Analytics."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Magazyn z rampą przyjęć",
+     "text": "Wyobraź sobie magazyn, w którym każda paczka przy przyjęciu dostaje naklejkę z datą i godziną, a regały są ułożone chronologicznie. Najnowsze dostawy stoją tuż przy wejściu (**hot cache**), starsze – w głębi hali (**cold storage**). Po upływie terminu przechowania paczki są automatycznie utylizowane (**retencja**).\n\nKiedy ktoś pyta „co przyszło wczoraj po 14:00?”, magazynier nie przeszukuje całej hali – idzie od razu do właściwego regału. Tak działa organizacja danych po czasie w Eventhouse."
+    },
+    {
+     "type": "heading",
+     "text": "Eventhouse, KQL database, tabela"
+    },
+    {
+     "type": "text",
+     "text": "\"Eventhouse\" to kontener, który może przechowywać **wiele baz KQL** (*KQL database*) i dzieli między nie zasoby obliczeniowe. To ułatwia zarządzanie i monitorowanie powiązanych danych w jednym miejscu. Baza KQL może być zwykłą bazą albo **database shortcut** – odwołaniem tylko do odczytu do bazy w innym miejscu.\n\nW bazie znajdziesz **tabele**, **funkcje** (zapisane zapytania KQL, coś jak widoki z parametrami), **materialized views** (stale aktualizowane agregaty) i **shortcuty** do danych w OneLake. Do pisania zapytań służy \"KQL queryset\", a każda baza ma też własne środowisko do szybkiej eksploracji."
+    },
+    {
+     "type": "diagram",
+     "kind": "nested",
+     "title": "Co jest w środku Eventhouse",
+     "caption": "Od zewnątrz do środka: kontener \"Eventhouse\", baza KQL, obiekty w bazie i fizyczne fragmenty danych (extents), w które silnik dzieli tabele.",
+     "items": [
+      {
+       "label": "Eventhouse",
+       "sub": "wspólne zasoby, monitoring, wiele baz"
+      },
+      {
+       "label": "KQL database",
+       "sub": "lub database shortcut (tylko odczyt)"
+      },
+      {
+       "label": "Tabele i obiekty",
+       "sub": "tabele, funkcje, materialized views"
+      },
+      {
+       "label": "Extents (shards)",
+       "sub": "kolumnowe, skompresowane, zindeksowane"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Skąd ta szybkość? Dane są przechowywane **kolumnowo** i mocno skompresowane – podobnie jak w VertiPaq, który znasz z Power BI. Silnik automatycznie **indeksuje** kolumny, w tym tekst (indeks słów), i dzieli dane na fragmenty (*extents*) uporządkowane według **czasu przyjęcia**. Zapytanie z filtrem „ostatnia godzina” w ogóle nie dotyka fragmentów sprzed tygodnia.\n\nEventhouse świetnie radzi sobie z danymi **półstrukturalnymi**: JSON-a możesz zapisać w kolumnie typu `dynamic` i odpytywać jego pola bez wcześniejszego rozkładania na kolumny."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Cecha",
+      "Eventhouse (KQL)",
+      "Lakehouse",
+      "Warehouse"
+     ],
+     "rows": [
+      [
+       "Główny język",
+       "KQL (oraz podzbiór T-SQL do odczytu)",
+       "Spark (PySpark, Spark SQL), T-SQL tylko do odczytu",
+       "T-SQL (odczyt i zapis)"
+      ],
+      [
+       "Najlepszy do",
+       "Zdarzenia, logi, telemetria, szeregi czasowe",
+       "Inżynieria danych, medalion, pliki",
+       "Klasyczna hurtownia, model gwiazdy"
+      ],
+      [
+       "Ciągłe małe zapisy",
+       "Projektowany do tego",
+       "Możliwe, ale generują małe pliki",
+       "Lepiej ładować paczkami"
+      ],
+      [
+       "Tekst i JSON",
+       "Indeks tekstu, typ dynamic",
+       "Przez Spark",
+       "Funkcje JSON w T-SQL"
+      ],
+      [
+       "Opóźnienie zapytań na świeżych danych",
+       "Sekundy",
+       "Minuty (zależnie od ładowania)",
+       "Minuty (zależnie od ładowania)"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Polityki: retencja i cache"
+    },
+    {
+     "type": "text",
+     "text": "Każda baza i tabela ma dwie najważniejsze polityki. **Polityka retencji** (*retention policy*) mówi, jak długo dane są przechowywane, zanim zostaną automatycznie usunięte – np. 365 dni dla logów audytowych, 30 dni dla surowej telemetrii. **Polityka cache** (*caching policy*) mówi, ile najnowszych danych trzymać w szybkim magazynie (**hot cache**). Zapytania o dane w hot cache są najszybsze; starsze dane są nadal dostępne, ale odczyt trwa dłużej.\n\nDomyślnie Eventhouse potrafi się **usypiać**, gdy nikt go nie używa, i oszczędzać CU – wybudzenie dodaje kilka sekund opóźnienia. Dla systemów, które tego nie tolerują, konfigurujesz \"Capacity Planner\": Eventhouse pozostaje wtedy stale aktywny, a Ty możesz ustawić minimalną moc w wybranych godzinach tygodnia."
+    },
+    {
+     "type": "linechart",
+     "title": "Czas zapytania a wiek danych (ilustracja)",
+     "caption": "Przy polityce cache `hot = 30d` zapytania o ostatni miesiąc są obsługiwane z szybkiego magazynu. Starsze dane nadal da się odpytać, ale wolniej. Liczby są poglądowe.",
+     "xLabel": "Wiek odpytywanych danych (dni)",
+     "yLabel": "Czas zapytania (s)",
+     "series": [
+      {
+       "name": "Hot cache 30 dni",
+       "points": [
+        [
+         1,
+         0.4
+        ],
+        [
+         7,
+         0.5
+        ],
+        [
+         14,
+         0.5
+        ],
+        [
+         30,
+         0.6
+        ],
+        [
+         31,
+         2.8
+        ],
+        [
+         60,
+         3.1
+        ],
+        [
+         90,
+         3.4
+        ]
+       ]
+      },
+      {
+       "name": "Hot cache 7 dni",
+       "points": [
+        [
+         1,
+         0.4
+        ],
+        [
+         7,
+         0.5
+        ],
+        [
+         8,
+         2.6
+        ],
+        [
+         14,
+         2.8
+        ],
+        [
+         30,
+         3.0
+        ],
+        [
+         60,
+         3.1
+        ],
+        [
+         90,
+         3.4
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kql",
+     "title": "Tabela i polityki (komendy zarządzające)",
+     "code": ".create table Telemetry (Timestamp: datetime, DeviceId: string, Site: string, Temperature: real, Payload: dynamic)\n\n// przechowuj dane przez rok\n.alter-merge table Telemetry policy retention softdelete = 365d\n\n// ostatnie 30 dni trzymaj w hot cache\n.alter table Telemetry policy caching hot = 30d",
+     "caption": "Komendy zarządzające zaczynają się od kropki. Pierwsza tworzy tabelę – kolumna `Payload` typu `dynamic` przechowa dowolny JSON. Druga ustawia retencję: dane starsze niż 365 dni zostaną usunięte. Trzecia trzyma ostatnie 30 dni w szybkim magazynie."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Krótszy cache = niższy koszt",
+     "text": "Hot cache to najdroższa część przechowywania. Zastanów się, o jaki okres ludzie pytają naprawdę często. Jeśli dashboard pokazuje ostatnie 7 dni, a analizy historyczne zdarzają się raz w miesiącu, ustaw `hot = 7d` (lub nieco więcej) zamiast trzymać rok danych w szybkim magazynie."
+    },
+    {
+     "type": "heading",
+     "text": "Materialized views i update policies"
+    },
+    {
+     "type": "text",
+     "text": "Dwa mechanizmy sprawiają, że Eventhouse działa jak mini-medalion w jednej bazie. **Update policy** to reguła „gdy coś trafi do tabeli A, przekształć to zapytaniem KQL i dopisz do tabeli B”. Typowo surowe zdarzenia lądują w tabeli `RawEvents`, a update policy rozkłada JSON, czyści typy i zapisuje wynik w tabeli `Events` – automatycznie, przy każdym przyjęciu danych.\n\n**Materialized view** to agregat, który silnik utrzymuje przyrostowo: przelicza tylko nowe dane, a nie całą historię. Idealny do pytań typu „średnia temperatura na godzinę dla każdego urządzenia” albo „ostatni odczyt każdego urządzenia”."
+    },
+    {
+     "type": "code",
+     "language": "kql",
+     "title": "Materialized view: średnia godzinowa",
+     "code": ".create materialized-view DeviceHourly on table Telemetry\n{\n    Telemetry\n    | summarize AvgTemp = avg(Temperature), Readings = count()\n        by DeviceId, bin(Timestamp, 1h)\n}",
+     "caption": "Widok liczy średnią temperaturę i liczbę odczytów dla każdego urządzenia w każdej godzinie. Silnik dolicza tylko nowe zdarzenia, więc dashboard odpytujący `DeviceHourly` jest szybki nawet przy miliardach surowych wierszy. `bin()` zaokrągla czas do pełnych godzin – poznasz go dokładnie w następnej lekcji."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Mini-medalion wewnątrz Eventhouse",
+     "caption": "Surowe zdarzenia są automatycznie czyszczone przez update policy, a materialized view utrzymuje gotowe agregaty dla dashboardu.",
+     "items": [
+      {
+       "label": "RawEvents",
+       "sub": "surowy JSON z Eventstream"
+      },
+      {
+       "label": "Update policy",
+       "sub": "parsowanie, typy, czyszczenie"
+      },
+      {
+       "label": "Events",
+       "sub": "czysta tabela zdarzeń"
+      },
+      {
+       "label": "Materialized view",
+       "sub": "agregaty godzinowe"
+      },
+      {
+       "label": "Dashboard / raport",
+       "sub": "szybkie zapytania"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f07-l3-c1",
+      "type": "single",
+      "question": "Dashboard pokazuje ostatni odczyt każdego z 50 000 urządzeń i z każdym tygodniem działa wolniej, bo za każdym razem skanuje całą historię. Co pomoże najbardziej?",
+      "options": [
+       "Wydłużenie polityki retencji",
+       "Materialized view z ostatnim odczytem każdego urządzenia",
+       "Zmiana typu kolumny Payload na string",
+       "Przeniesienie danych do pliku CSV w Lakehouse"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "\"Materialized view\" utrzymuje agregat przyrostowo – np. `summarize arg_max(Timestamp, *) by DeviceId` – więc zapytanie czyta gotowy, mały wynik zamiast całej historii. Dłuższa retencja tylko zwiększy wolumen, zmiana typu nic nie da, a CSV byłby znacznie wolniejszy."
+     }
+    },
+    {
+     "type": "text",
+     "text": "Jak dobrać się do danych? Najprościej przez \"KQL queryset\" – edytor z podpowiedziami, w którym możesz też zadać pytanie Copilotowi. Eventhouse rozumie także **podzbiór T-SQL** (głównie zapytania `SELECT`), co ułatwia pierwsze kroki. Power BI łączy się z bazą KQL konektorem w trybie Import lub DirectQuery, a po włączeniu \"OneLake availability\" – także przez Direct Lake."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Eventhouse nie jest wyspą",
+     "text": "Dane z Eventhouse możesz udostępnić w OneLake jako tabele Delta (funkcja \"OneLake availability\"), a z drugiej strony – odpytywać pliki z OneLake przez shortcut bez ich kopiowania. Dzięki temu dane strumieniowe łączą się z resztą platformy. Szczegóły poznasz w lekcji 6."
+    },
+    {
+     "type": "match",
+     "title": "Połącz pojęcie z opisem",
+     "pairs": [
+      {
+       "left": "Retention policy",
+       "right": "Jak długo dane są przechowywane przed usunięciem"
+      },
+      {
+       "left": "Caching policy",
+       "right": "Ile najnowszych danych trzymać w hot cache"
+      },
+      {
+       "left": "Update policy",
+       "right": "Automatyczne przekształcenie danych przy przyjęciu do innej tabeli"
+      },
+      {
+       "left": "Materialized view",
+       "right": "Przyrostowo utrzymywany agregat"
+      },
+      {
+       "left": "Typ dynamic",
+       "right": "Kolumna przechowująca JSON z dowolnymi polami"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Masz logi aplikacji: 200 GB dziennie, zespół wsparcia patrzy głównie na ostatnie 3 dni, a audyt wymaga przechowania przez rok. Jak ustawisz retencję i cache?",
+     "answer": "Rozsądny punkt wyjścia: **retencja 365 dni** (wymóg audytu), **hot cache około 7 dni** – z zapasem ponad 3 dni, o które pytają ludzie, ale bez trzymania całego roku w drogim szybkim magazynie. Starsze dane audytor nadal odpyta, tylko wolniej. Warto też rozważyć update policy, która wycina z surowych logów zbędne pola, oraz materialized views dla stałych raportów. Jeśli audyt nie wymaga zapytań KQL, a jedynie przechowania, można też włączyć \"OneLake availability\" i trzymać historię jako Delta."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "„Wrzuć to do *Kusto*” – w praktyce wiele osób mówi tak na Eventhouse i bazę KQL, bo to ten sam silnik co Azure Data Explorer.\n\n„Ile mamy *hot cache*?” – ile dni danych jest w szybkim magazynie.\n\n„Zrób *update policy* z raw do clean” – automatyczne czyszczenie przy przyjęciu danych.\n\n„Dashboard muli? Daj *materialized view*”.\n\n„Ingestion lag” – opóźnienie między wysłaniem zdarzenia a jego dostępnością w zapytaniach."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"Eventhouse\" to kontener na bazy KQL; w bazie są tabele, funkcje, materialized views i shortcuty.",
+      "Szybkość: przechowywanie kolumnowe, kompresja, automatyczne indeksy (także tekstu) i organizacja po czasie przyjęcia.",
+      "Retencja decyduje, jak długo dane żyją; polityka cache – ile z nich jest w szybkim magazynie (hot cache).",
+      "Update policy czyści dane przy przyjęciu, materialized view utrzymuje agregaty przyrostowo.",
+      "Eventhouse wygrywa przy zdarzeniach, logach i telemetrii; Lakehouse i Warehouse – przy klasycznej inżynierii danych i hurtowni."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Eventhouse",
+     "definition": "Element Fabric będący kontenerem na bazy KQL, zoptymalizowany pod ciągłe przyjmowanie i szybkie zapytania o zdarzenia i szeregi czasowe."
+    },
+    {
+     "term": "KQL database",
+     "definition": "Baza danych w Eventhouse przechowująca tabele, funkcje i materialized views; odpytywana językiem KQL."
+    },
+    {
+     "term": "KQL queryset",
+     "definition": "Element Fabric do pisania, zapisywania i uruchamiania zapytań KQL (oraz podzbioru T-SQL) na bazach KQL."
+    },
+    {
+     "term": "Retention policy",
+     "definition": "Polityka określająca, jak długo dane są przechowywane w tabeli lub bazie, zanim zostaną automatycznie usunięte."
+    },
+    {
+     "term": "Caching policy",
+     "definition": "Polityka określająca, jak długi okres najnowszych danych jest trzymany w szybkim magazynie (hot cache)."
+    },
+    {
+     "term": "Hot cache",
+     "definition": "Szybka warstwa przechowywania z najnowszymi danymi; zapytania o te dane są najszybsze."
+    },
+    {
+     "term": "Update policy",
+     "definition": "Reguła, która przy przyjęciu danych do jednej tabeli automatycznie przekształca je zapytaniem KQL i zapisuje do innej."
+    },
+    {
+     "term": "Materialized view",
+     "definition": "Agregat zdefiniowany zapytaniem KQL i utrzymywany przyrostowo przez silnik, aby zapytania były szybkie."
+    },
+    {
+     "term": "Extent",
+     "definition": "Fizyczny fragment danych tabeli w silniku Kusto (shard): kolumnowy, skompresowany i zindeksowany."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Eventhouse overview",
+     "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/eventhouse",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Czym jest Eventhouse, jak dzieli zasoby między bazy i jak działa Capacity Planner."
+    },
+    {
+     "title": "Data retention and caching policies",
+     "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/data-policies",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak ustawić retencję i hot cache dla bazy lub tabeli."
+    },
+    {
+     "title": "Choose a data store in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-data-store",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Oficjalny przewodnik decyzyjny: Eventhouse, Lakehouse, Warehouse czy baza SQL."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f07-l3-q1",
+     "type": "single",
+     "question": "Zespół trzyma 2 lata telemetrii w Eventhouse, ale 95% zapytań dotyczy ostatnich 14 dni. Rachunek za przechowywanie jest wysoki. Co zmienisz najpierw?",
+     "options": [
+      "Skrócę retencję do 14 dni",
+      "Ustawię politykę cache na około 14–30 dni, a retencję zostawię zgodnie z wymaganiami",
+      "Przeniosę dane do Warehouse",
+      "Wyłączę indeksowanie kolumn"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Hot cache to najdroższa warstwa. Dopasowanie polityki cache do rzeczywistych zapytań obniża koszt, a starsze dane nadal da się odpytać, tylko wolniej. Skrócenie retencji usunęłoby dane, które mogą być wymagane. Przeniesienie do Warehouse nie pasuje do charakteru danych, a indeksowania nie wyłączasz w ten sposób."
+    },
+    {
+     "id": "f07-l3-q2",
+     "type": "truefalse",
+     "question": "Jeden Eventhouse może zawierać wiele baz KQL, które dzielą zasoby obliczeniowe.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Eventhouse to kontener na wiele baz KQL, które współdzielą zasoby i są wspólnie monitorowane."
+    },
+    {
+     "id": "f07-l3-q3",
+     "type": "single",
+     "question": "Surowe zdarzenia przychodzą jako JSON do tabeli RawEvents. Chcesz, by każda nowa porcja była automatycznie parsowana i zapisywana do czystej tabeli Events. Czego użyjesz?",
+     "options": [
+      "Materialized view",
+      "Update policy",
+      "Retention policy",
+      "Database shortcut"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "\"Update policy\" uruchamia zapytanie KQL przy każdym przyjęciu danych do tabeli źródłowej i dopisuje wynik do tabeli docelowej – to wbudowany mechanizm raw → clean. Materialized view służy do agregatów, retencja do czasu życia danych, a database shortcut do odczytu bazy z innego miejsca."
+    },
+    {
+     "id": "f07-l3-q4",
+     "type": "multi",
+     "question": "Co sprawia, że Eventhouse szybko odpowiada na zapytania o zdarzenia z ostatniej godziny? (zaznacz wszystkie poprawne)",
+     "options": [
+      "Przechowywanie kolumnowe i kompresja",
+      "Automatyczne indeksowanie kolumn, w tym tekstu",
+      "Organizacja danych według czasu przyjęcia",
+      "Ładowanie całej bazy do pamięci RAM przy każdym zapytaniu"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Kolumny, kompresja, indeksy i organizacja po czasie pozwalają pominąć fragmenty danych, których zapytanie nie dotyczy. Silnik nie ładuje całej bazy do pamięci przy każdym zapytaniu – właśnie unika czytania zbędnych danych."
+    },
+    {
+     "id": "f07-l3-q5",
+     "type": "single",
+     "question": "Który magazyn wybierzesz dla logów aplikacji z wyszukiwaniem po tekście komunikatu i dashboardem odświeżanym co 30 sekund?",
+     "options": [
+      "Warehouse",
+      "Lakehouse z plikami CSV",
+      "Eventhouse",
+      "Model Import w Power BI"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Logi, wyszukiwanie po tekście i świeże dane w sekundach to podręcznikowy scenariusz dla \"Eventhouse\". Warehouse i Lakehouse lepiej sprawdzają się przy wsadowej inżynierii danych, a model Import nie zapewni świeżości co 30 sekund."
+    }
+   ]
+  },
+  {
+   "id": "f07-l4",
+   "title": "KQL dla ludzi od SQL i DAX: myślenie potokiem",
+   "subtitle": "Jeśli znasz „Applied Steps” w Power Query, KQL znasz już w połowie.",
+   "minutes": 30,
+   "objectives": [
+    "Przeczytasz i napiszesz proste zapytanie KQL z operatorami `where`, `project`, `extend`, `summarize`, `order by` i `take`",
+    "Przetłumaczysz typowe konstrukcje z SQL, DAX i Power Query na KQL",
+    "Użyjesz funkcji czasu `ago()` i `bin()` oraz narysujesz wykres operatorem `render`",
+    "Unikniesz najczęstszych pułapek: wielkość liter, `has` vs `contains`, domyślny typ złączenia"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Pierwsze zapytanie KQL wygląda dla programisty SQL jak SQL czytany od tyłu: zaczyna się od nazwy tabeli, a nie od `SELECT`, i jest pełne pionowych kresek. Dla programisty Power BI to jednak dobra wiadomość – bo tak samo myślisz w Power Query.\n\nW tej lekcji nie zostaniesz ekspertem KQL, ale nauczysz się czytać i pisać zapytania, które pokrywają większość codziennych potrzeb: filtrowanie, agregacje po czasie, złączenia i wykresy."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Pionowa kreska = kolejny krok w „Applied Steps”",
+     "text": "W Power Query każdy krok bierze wynik poprzedniego i coś z nim robi: „Source” → „Filtered Rows” → „Grouped Rows” → „Sorted Rows”. KQL działa identycznie, tylko kroki piszesz jeden pod drugim, oddzielając je znakiem `|` (*pipe*). Dane płyną z góry na dół, a każdy operator dostaje tabelę i zwraca tabelę.\n\nCo ważne: **kolejność ma znaczenie**, dokładnie jak w Power Query. Filtr przed agregacją to co innego niż filtr po agregacji."
+    },
+    {
+     "type": "heading",
+     "text": "Myślenie potokiem"
+    },
+    {
+     "type": "text",
+     "text": "Każde zapytanie zaczyna się od źródła danych – zwykle nazwy tabeli. Potem następują operatory oddzielone `|`. KQL **rozróżnia wielkość liter** w nazwach tabel, kolumn i operatorów (`Telemetry` to nie `telemetry`, a `where` to nie `WHERE`). Komentarze zaczynasz od `//`. W \"KQL queryset\" uruchamiasz zapytanie, na którym stoi kursor (Shift+Enter), a zapytania oddzielasz pustą linią."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Zapytanie KQL jako potok",
+     "caption": "Każdy operator dostaje tabelę od poprzedniego i przekazuje dalej mniejszą lub inną tabelę – zupełnie jak kroki w Power Query.",
+     "items": [
+      {
+       "label": "Telemetry",
+       "sub": "tabela źródłowa"
+      },
+      {
+       "label": "where",
+       "sub": "filtruj wiersze"
+      },
+      {
+       "label": "summarize",
+       "sub": "grupuj i agreguj"
+      },
+      {
+       "label": "order by",
+       "sub": "sortuj"
+      },
+      {
+       "label": "take / render",
+       "sub": "ogranicz lub narysuj"
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kql",
+     "title": "Top 10 najgorętszych urządzeń z ostatniej godziny",
+     "code": "Telemetry\n| where Timestamp > ago(1h)\n| where Site == \"Poznan\"\n| summarize AvgTemp = avg(Temperature), MaxTemp = max(Temperature) by DeviceId\n| order by AvgTemp desc\n| take 10",
+     "caption": "Czytaj z góry na dół: weź tabelę `Telemetry`, zostaw odczyty z ostatniej godziny (`ago(1h)` = teraz minus godzina) i tylko z Poznania, policz średnią i maksimum temperatury dla każdego urządzenia, posortuj malejąco po średniej i weź 10 pierwszych wierszy."
+    },
+    {
+     "type": "text",
+     "text": "Zwróć uwagę na `summarize ... by DeviceId`. To odpowiednik `GROUP BY` w SQL i `SUMMARIZECOLUMNS` w DAX: po słowie `by` wymieniasz kolumny grupujące, a przed nim – agregaty z nazwami. Wynik ma tylko te kolumny, które wymieniłeś. Operator `take` zwraca dowolne N wierszy (bez gwarancji kolejności), więc do „top N” używaj go po `order by` albo od razu operatora `top 10 by AvgTemp desc`."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Chcesz…",
+      "SQL",
+      "KQL",
+      "DAX / Power Query"
+     ],
+     "rows": [
+      [
+       "Filtrować wiersze",
+       "WHERE",
+       "where",
+       "FILTER / Table.SelectRows"
+      ],
+      [
+       "Wybrać kolumny",
+       "SELECT kol1, kol2",
+       "project",
+       "SELECTCOLUMNS / Table.SelectColumns"
+      ],
+      [
+       "Dodać kolumnę wyliczaną",
+       "SELECT …, a*b AS c",
+       "extend",
+       "ADDCOLUMNS / Table.AddColumn"
+      ],
+      [
+       "Grupować i agregować",
+       "GROUP BY",
+       "summarize … by",
+       "SUMMARIZECOLUMNS / Table.Group"
+      ],
+      [
+       "Sortować",
+       "ORDER BY",
+       "order by (lub sort by)",
+       "ORDER BY w EVALUATE / Table.Sort"
+      ],
+      [
+       "Top N",
+       "TOP / LIMIT",
+       "top N by / take",
+       "TOPN / Table.FirstN"
+      ],
+      [
+       "Złączyć tabele",
+       "JOIN",
+       "join kind=…",
+       "NATURALINNERJOIN / Table.NestedJoin"
+      ],
+      [
+       "Policzyć unikalne",
+       "COUNT(DISTINCT x)",
+       "dcount(x)",
+       "DISTINCTCOUNT"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Czas jest obywatelem pierwszej kategorii"
+    },
+    {
+     "type": "text",
+     "text": "W KQL czas jest wbudowany w język. Literały okresów piszesz wprost: `30s`, `15m`, `1h`, `7d`. Funkcja `ago(7d)` zwraca „teraz minus 7 dni”, a `now()` – bieżący moment. Najważniejsza funkcja dla analityka to **`bin(Timestamp, 15m)`**: zaokrągla każdą sygnaturę czasu w dół do pełnych 15 minut, dzięki czemu w `summarize` dostajesz kubełki czasowe – jak oś czasu w wykresie liniowym.\n\nNa końcu możesz dopisać `render timechart` i KQL od razu narysuje wykres. W \"KQL queryset\" to najszybszy sposób, żeby zobaczyć trend bez budowania raportu."
+    },
+    {
+     "type": "code",
+     "language": "kql",
+     "title": "Zdarzenia w 15-minutowych kubełkach + wykres",
+     "code": "Telemetry\n| where Timestamp between (ago(24h) .. now())\n| summarize Events = count() by bin(Timestamp, 15m), Site\n| render timechart",
+     "caption": "Dla ostatnich 24 godzin liczymy zdarzenia w 15-minutowych kubełkach osobno dla każdej lokalizacji. `render timechart` rysuje wykres liniowy z czasem na osi X i osobną serią dla każdej wartości `Site`."
+    },
+    {
+     "type": "linechart",
+     "title": "Wynik zapytania jako timechart (ilustracja)",
+     "caption": "Tak mógłby wyglądać wynik poprzedniego zapytania: liczba zdarzeń co 15 minut z dwóch zakładów. Spadek w Poznaniu około 9:15 to ta zatrzymana taśma z lekcji 1.",
+     "xLabel": "Godzina",
+     "yLabel": "Zdarzenia / 15 min",
+     "series": [
+      {
+       "name": "Poznan",
+       "points": [
+        [
+         7,
+         410
+        ],
+        [
+         7.25,
+         420
+        ],
+        [
+         7.5,
+         405
+        ],
+        [
+         7.75,
+         415
+        ],
+        [
+         8,
+         430
+        ],
+        [
+         8.25,
+         425
+        ],
+        [
+         8.5,
+         418
+        ],
+        [
+         8.75,
+         422
+        ],
+        [
+         9,
+         410
+        ],
+        [
+         9.25,
+         120
+        ],
+        [
+         9.5,
+         95
+        ],
+        [
+         9.75,
+         380
+        ],
+        [
+         10,
+         415
+        ]
+       ]
+      },
+      {
+       "name": "Wroclaw",
+       "points": [
+        [
+         7,
+         300
+        ],
+        [
+         7.25,
+         310
+        ],
+        [
+         7.5,
+         305
+        ],
+        [
+         7.75,
+         298
+        ],
+        [
+         8,
+         315
+        ],
+        [
+         8.25,
+         320
+        ],
+        [
+         8.5,
+         312
+        ],
+        [
+         8.75,
+         308
+        ],
+        [
+         9,
+         316
+        ],
+        [
+         9.25,
+         309
+        ],
+        [
+         9.5,
+         311
+        ],
+        [
+         9.75,
+         305
+        ],
+        [
+         10,
+         318
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f07-l4-c1",
+      "type": "single",
+      "question": "Co robi wyrażenie `summarize count() by bin(Timestamp, 1h)`?",
+      "options": [
+       "Zwraca liczbę zdarzeń z ostatniej godziny",
+       "Liczy zdarzenia w kubełkach godzinowych – jeden wiersz na każdą pełną godzinę",
+       "Usuwa zdarzenia starsze niż godzina",
+       "Sortuje zdarzenia według godziny"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "`bin()` zaokrągla sygnatury czasu do pełnych godzin, a `summarize ... by` grupuje po tych wartościach, więc dostajesz liczbę zdarzeń w każdej godzinie. Filtr „ostatnia godzina” to `where Timestamp > ago(1h)`, a sortowanie to `order by`."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "let, join i dane półstrukturalne"
+    },
+    {
+     "type": "text",
+     "text": "`let` nadaje nazwę wartości lub całemu podzapytaniu – jak zmienna `VAR` w DAX. `join` łączy dwie tabele po kolumnie, a rodzaj złączenia podajesz jawnie: `kind=inner`, `kind=leftouter` itd. Kolumny typu `dynamic` (JSON) odpytujesz notacją z kropką, np. `Payload.firmware`, a tablice rozwijasz operatorem `mv-expand` – odpowiednikiem rozwijania listy w Power Query."
+    },
+    {
+     "type": "code",
+     "language": "kql",
+     "title": "Zmienna, złączenie i pole z JSON-a",
+     "code": "let threshold = 80.0;\nTelemetry\n| where Timestamp > ago(30m) and Temperature > threshold\n| extend Firmware = tostring(Payload.firmware)\n| join kind=inner (Devices | project DeviceId, Owner) on DeviceId\n| project Timestamp, DeviceId, Owner, Firmware, Temperature",
+     "caption": "`let` definiuje próg, jak `VAR` w DAX. `extend` wyciąga pole `firmware` z kolumny JSON i rzutuje je na tekst. `join kind=inner` dokleja właściciela urządzenia z tabeli wymiaru `Devices`, a `project` zostawia tylko potrzebne kolumny."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Pięć pułapek, w które wpada każdy na start",
+     "text": "1) **Wielkość liter**: `==` porównuje z rozróżnianiem wielkości liter, `=~` – bez.\n\n2) **`has` kontra `contains`**: `has` szuka całych słów i korzysta z indeksu tekstu, więc jest dużo szybszy; `contains` szuka dowolnego podciągu.\n\n3) **Domyślny `join` to `innerunique`**, który deduplikuje klucze po lewej stronie – zawsze pisz `kind=` jawnie.\n\n4) **`take` nie jest deterministyczny** – bez sortowania dostajesz „jakieś” wiersze.\n\n5) **Limit wyniku**: domyślnie zapytanie zwraca najwyżej 500 000 wierszy (lub 64 MB) – agreguj, zamiast ściągać wszystko."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Operator / funkcja",
+      "Co robi",
+      "Przykład"
+     ],
+     "rows": [
+      [
+       "count()",
+       "Liczba wierszy",
+       "summarize count() by Site"
+      ],
+      [
+       "dcount()",
+       "Przybliżona liczba unikalnych wartości",
+       "summarize dcount(UserId)"
+      ],
+      [
+       "arg_max()",
+       "Cały wiersz z największą wartością kolumny",
+       "summarize arg_max(Timestamp, *) by DeviceId"
+      ],
+      [
+       "top",
+       "Top N po kolumnie",
+       "top 5 by Temperature desc"
+      ],
+      [
+       "distinct",
+       "Unikalne kombinacje kolumn",
+       "distinct Site, DeviceId"
+      ],
+      [
+       "parse / extract",
+       "Wyciąganie fragmentów z tekstu",
+       "parse Message with * \"code=\" Code:int *"
+      ]
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Ułóż zapytanie we właściwej kolejności",
+     "prompt": "Chcesz pokazać 5 lokalizacji z największą liczbą błędów w ostatnich 24 godzinach. Ułóż linie zapytania.",
+     "items": [
+      "Logs",
+      "| where Timestamp > ago(24h)",
+      "| where Level == \"Error\"",
+      "| summarize Errors = count() by Site",
+      "| top 5 by Errors desc"
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Tłumacz SQL → KQL",
+     "cards": [
+      {
+       "front": "SELECT * FROM T WHERE x > 5",
+       "back": "T | where x > 5"
+      },
+      {
+       "front": "SELECT a, b FROM T",
+       "back": "T | project a, b"
+      },
+      {
+       "front": "SELECT Site, COUNT(*) FROM T GROUP BY Site",
+       "back": "T | summarize count() by Site"
+      },
+      {
+       "front": "SELECT TOP 10 * FROM T ORDER BY v DESC",
+       "back": "T | top 10 by v desc"
+      },
+      {
+       "front": "SELECT COUNT(DISTINCT u) FROM T",
+       "back": "T | summarize dcount(u)"
+      },
+      {
+       "front": "WHERE ts > DATEADD(hour, -1, GETDATE())",
+       "back": "where ts > ago(1h)"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Masz SQL w głowie? Niech KQL przetłumaczy sam",
+     "text": "W KQL możesz poprzedzić zapytanie SQL słowem `explain`, np. `explain SELECT Site, COUNT(*) FROM Telemetry GROUP BY Site`. W odpowiedzi dostaniesz odpowiednik w KQL. To świetny sposób nauki. Drugi pomocnik to Copilot w \"KQL queryset\", który zamienia pytanie w języku naturalnym na zapytanie – ale zawsze czytaj, co wygenerował."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Napisz w głowie zapytanie: „ostatni odczyt każdego urządzenia z ostatniej godziny”. Którego operatora i funkcji użyjesz?",
+     "answer": "Na przykład:\n\n`Telemetry | where Timestamp > ago(1h) | summarize arg_max(Timestamp, *) by DeviceId`\n\n`arg_max(Timestamp, *)` zwraca dla każdego urządzenia cały wiersz z najnowszą sygnaturą czasu. To jeden z najczęściej używanych wzorców w KQL i dobry kandydat na \"materialized view\", jeśli dashboard odpytuje go co kilka sekund. W DAX zrobiłbyś to kombinacją `LASTNONBLANK` lub `TOPN` – tutaj wystarczy jedna linijka."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "„Wrzuć *pipe'a* i *summarize by bin*” – pogrupuj po kubełkach czasowych.\n\n„Daj `has`, nie `contains`, bo skanujesz pół bazy”.\n\n„Zrób *arg_max* po urządzeniu” – weź ostatni stan każdego obiektu.\n\n„*Render timechart* i od razu widać, kiedy padło”.\n\n„Uważaj na *innerunique*” – klasyczna niespodzianka przy złączeniach w KQL."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "KQL to potok: tabela, a potem operatory oddzielone `|`, czytane z góry na dół – jak „Applied Steps”.",
+      "Podstawowy zestaw: `where`, `project`, `extend`, `summarize … by`, `order by`, `top`, `take`, `join`.",
+      "Czas: `ago()`, `now()`, `between`, `bin()`; wykres jedną linijką: `render timechart`.",
+      "`let` działa jak `VAR` w DAX, a pola JSON odpytujesz kropką i rzutujesz (`tostring`, `toint`).",
+      "Pułapki: wielkość liter, `has` vs `contains`, domyślny `innerunique`, niedeterministyczny `take`, limit wyniku."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Kusto Query Language (KQL)",
+     "definition": "Język zapytań do Eventhouse, Azure Data Explorer i Log Analytics, oparty na potoku operatorów oddzielonych znakiem |."
+    },
+    {
+     "term": "Pipe (|)",
+     "definition": "Znak oddzielający kolejne operatory w KQL; wynik jednego operatora staje się wejściem następnego."
+    },
+    {
+     "term": "summarize",
+     "definition": "Operator KQL grupujący wiersze i liczący agregaty; odpowiednik GROUP BY w SQL i SUMMARIZECOLUMNS w DAX."
+    },
+    {
+     "term": "bin()",
+     "definition": "Funkcja zaokrąglająca wartości (zwykle czas) w dół do przedziałów o zadanej szerokości, np. 15 minut."
+    },
+    {
+     "term": "ago()",
+     "definition": "Funkcja zwracająca bieżący czas pomniejszony o podany okres, np. ago(1h)."
+    },
+    {
+     "term": "extend",
+     "definition": "Operator dodający kolumnę wyliczaną do wyniku, jak Table.AddColumn w Power Query."
+    },
+    {
+     "term": "project",
+     "definition": "Operator wybierający (i opcjonalnie zmieniający nazwy) kolumny wyniku, jak SELECT z listą kolumn."
+    },
+    {
+     "term": "arg_max()",
+     "definition": "Funkcja agregująca zwracająca wiersz z największą wartością wskazanej kolumny, np. ostatni odczyt urządzenia."
+    },
+    {
+     "term": "render",
+     "definition": "Operator KQL rysujący wynik zapytania jako wykres, np. timechart lub columnchart."
+    }
+   ],
+   "resources": [
+    {
+     "title": "SQL to Kusto Query Language cheat sheet",
+     "url": "https://learn.microsoft.com/en-us/kusto/query/sql-cheat-sheet",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Tabela tłumaczeń SQL → KQL i opis słowa explain."
+    },
+    {
+     "title": "KQL quick reference",
+     "url": "https://learn.microsoft.com/en-us/kusto/query/kql-quick-reference",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jednostronicowa ściągawka operatorów i funkcji – warto mieć otwartą obok queryseta."
+    },
+    {
+     "title": "Tutorial: Learn common KQL operators",
+     "url": "https://learn.microsoft.com/en-us/kusto/query/tutorials/learn-common-operators",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Samouczek krok po kroku na darmowych danych przykładowych."
+    },
+    {
+     "title": "Query data in a KQL queryset",
+     "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/kusto-query-set",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak pracować z KQL queryset w Fabric: zapisywanie, udostępnianie, Copilot."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f07-l4-q1",
+     "type": "single",
+     "question": "Które zapytanie zwróci liczbę błędów w każdej godzinie z ostatniego dnia?",
+     "options": [
+      "Logs | summarize count() | where Level == \"Error\" | where Timestamp > ago(1d)",
+      "Logs | where Timestamp > ago(1d) and Level == \"Error\" | summarize count() by bin(Timestamp, 1h)",
+      "Logs | where Timestamp > ago(1h) | summarize count() by Level",
+      "Logs | take 24 | where Level == \"Error\""
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Najpierw filtrujesz okres i poziom, potem grupujesz w kubełki godzinowe. W pierwszej opcji filtry stoją po agregacji, więc kolumn `Level` i `Timestamp` już nie ma. Trzecia dotyczy ostatniej godziny i grupuje po poziomie, a czwarta bierze przypadkowe 24 wiersze."
+    },
+    {
+     "id": "f07-l4-q2",
+     "type": "single",
+     "question": "Kolega z zespołu DAX pyta, czym w KQL jest odpowiednik VAR. Co mu odpowiesz?",
+     "options": [
+      "extend",
+      "let",
+      "project",
+      "materialize"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "`let` nadaje nazwę wartości, wyrażeniu lub podzapytaniu, tak jak `VAR` w DAX. `extend` dodaje kolumnę, `project` wybiera kolumny, a `materialize` buforuje wynik podzapytania w obrębie jednego zapytania."
+    },
+    {
+     "id": "f07-l4-q3",
+     "type": "truefalse",
+     "question": "W KQL nazwy tabel, kolumn i operatorów nie rozróżniają wielkości liter, więc `WHERE` działa tak samo jak `where`.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. KQL rozróżnia wielkość liter w nazwach tabel, kolumn, operatorów i funkcji. Operator to `where`, a `Telemetry` i `telemetry` to różne nazwy."
+    },
+    {
+     "id": "f07-l4-q4",
+     "type": "single",
+     "question": "Zapytanie z `contains \"timeout\"` na tabeli z miliardem logów jest wolne. Co prawdopodobnie przyspieszy je najbardziej?",
+     "options": [
+      "Zamiana na `has \"timeout\"`, które korzysta z indeksu słów",
+      "Dodanie `take 100` na początku zapytania",
+      "Zamiana `where` na `project`",
+      "Usunięcie filtra czasu"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "`has` szuka całych słów i korzysta z indeksu tekstu, a `contains` musi sprawdzać dowolne podciągi. `take` na początku zmieniłby wynik, `project` nie filtruje, a usunięcie filtra czasu zwiększyłoby ilość skanowanych danych."
+    },
+    {
+     "id": "f07-l4-q5",
+     "type": "multi",
+     "question": "Które konstrukcje dotyczą czasu w KQL? (zaznacz wszystkie poprawne)",
+     "options": [
+      "ago(7d)",
+      "bin(Timestamp, 5m)",
+      "between (ago(1d) .. now())",
+      "dcount(UserId)"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "`ago`, `bin` i `between` z zakresem czasu to podstawowe narzędzia pracy z czasem. `dcount` liczy unikalne wartości i nie ma związku z czasem."
+    }
+   ]
+  },
+  {
+   "id": "f07-l5",
+   "title": "Real-Time Dashboard, Power BI i Activator",
+   "subtitle": "Kiedy tablica odlotów, kiedy raport, a kiedy czujnik dymu, który sam dzwoni po pomoc.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, jak działa \"Real-Time Dashboard\" i czym różni się od raportu Power BI",
+    "Dobierzesz narzędzie wizualizacji do scenariusza: dashboard na żywo, Power BI z DirectQuery lub Direct Lake",
+    "Opiszesz model działania \"Activator\": zdarzenia, obiekty, reguły i akcje",
+    "Ustawisz alert na wizualizacji Power BI i unikniesz zalewu powiadomień"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Na ścianie hali produkcyjnej wisi telewizor. Co 10 sekund odświeża liczbę sztuk na godzinę, temperaturę pieców i listę ostatnich alarmów. Nikt nie klika w filtry ani nie porównuje rok do roku – ludzie po prostu patrzą, czy wszystko jest na zielono.\n\nW tym samym czasie zarząd przegląda w Power BI raport miesięczny z marżami, trendami i drillami. To dwa różne światy i Fabric daje Ci na nie dwa różne narzędzia. A trzecie – \"Activator\" – sprawia, że czasem nikt nie musi patrzeć na żaden ekran."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Tablica odlotów, roczny raport i czujnik dymu",
+     "text": "**Real-Time Dashboard** to tablica odlotów na lotnisku: pokazuje stan *teraz*, odświeża się sama, jest czytelna z daleka. **Raport Power BI** to raport roczny linii lotniczej: głęboka analiza, wiele perspektyw, interakcja. **Activator** to czujnik dymu podłączony do tryskaczy: nie pokazuje wykresów – kiedy wykryje warunek, *działa*."
+    },
+    {
+     "type": "heading",
+     "text": "Real-Time Dashboard"
+    },
+    {
+     "type": "text",
+     "text": "\"Real-Time Dashboard\" to element Fabric złożony z **kafelków** (*tiles*). Każdy kafelek ma własne zapytanie KQL do źródła danych – bazy KQL w Eventhouse, a także Azure Data Explorer czy Azure Monitor. Nie ma tu modelu semantycznego: kafelek wysyła zapytanie bezpośrednio do silnika, więc wynik jest tak świeży, jak dane w bazie.\n\nDashboard obsługuje **automatyczne odświeżanie** (interwał wybierasz sam, z dolnym limitem ustawionym przez edytora), **parametry** (np. lista wyboru zakładu w całym dashboardzie), **strony**, wzajemne filtrowanie kafelków i eksplorację danych spod kafelka. Możesz go zbudować ręcznie, z zapytań zapisanych w \"KQL queryset\" („Save to dashboard”) albo wygenerować opisem w języku naturalnym z pomocą Copilota."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Dwie drogi od Eventhouse do ekranu",
+     "caption": "Real-Time Dashboard odpytuje bazę KQL bezpośrednio z każdego kafelka. Power BI idzie przez model semantyczny – Import, DirectQuery albo Direct Lake po włączeniu OneLake availability. Activator może obserwować obie strony.",
+     "height": 70,
+     "nodes": [
+      {
+       "id": "kql",
+       "label": "KQL database",
+       "sub": "Eventhouse",
+       "x": 10,
+       "y": 50
+      },
+      {
+       "id": "rtd",
+       "label": "Real-Time Dashboard",
+       "sub": "zapytanie KQL na kafelek",
+       "x": 55,
+       "y": 15
+      },
+      {
+       "id": "sm",
+       "label": "Semantic model",
+       "sub": "DirectQuery / Direct Lake",
+       "x": 40,
+       "y": 85
+      },
+      {
+       "id": "pbi",
+       "label": "Raport Power BI",
+       "sub": "analiza i interakcja",
+       "x": 75,
+       "y": 85
+      },
+      {
+       "id": "act",
+       "label": "Activator",
+       "sub": "reguły i akcje",
+       "x": 92,
+       "y": 45
+      }
+     ],
+     "edges": [
+      {
+       "from": "kql",
+       "to": "rtd",
+       "label": "KQL"
+      },
+      {
+       "from": "kql",
+       "to": "sm"
+      },
+      {
+       "from": "sm",
+       "to": "pbi"
+      },
+      {
+       "from": "rtd",
+       "to": "act",
+       "label": "alert z kafelka",
+       "dashed": true
+      },
+      {
+       "from": "pbi",
+       "to": "act",
+       "label": "alert z wizualizacji",
+       "dashed": true
+      }
+     ]
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Real-Time Dashboard",
+      "points": [
+       "Kafelki = zapytania KQL wprost do Eventhouse",
+       "Automatyczne odświeżanie co kilka sekund",
+       "Brak modelu semantycznego i miar DAX",
+       "Świetny do monitoringu operacyjnego i ekranów na hali",
+       "Szybko budowany przez osoby znające KQL (lub z Copilotem)"
+      ]
+     },
+     "right": {
+      "title": "Raport Power BI",
+      "points": [
+       "Wizualizacje oparte na modelu semantycznym i DAX",
+       "Bogata interakcja: drill, tooltips, bookmarks, RLS w modelu",
+       "Świeżość zależy od trybu: Import, DirectQuery, Direct Lake",
+       "Świetny do analizy, trendów i łączenia wielu źródeł",
+       "Znany ekosystem: aplikacje, subskrypcje, eksport, Copilot"
+      ]
+     }
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Pytanie projektowe",
+      "Real-Time Dashboard",
+      "Power BI"
+     ],
+     "rows": [
+      [
+       "Dane muszą być świeże co kilka sekund",
+       "Tak, naturalnie",
+       "Możliwe (DirectQuery + automatic page refresh), ale droższe"
+      ],
+      [
+       "Łączenie z wymiarami z hurtowni i budżetem",
+       "Ograniczone",
+       "Tak – model gwiazdy, wiele źródeł"
+      ],
+      [
+       "Złożone miary biznesowe (marża, YoY)",
+       "W KQL, bez DAX",
+       "Tak – DAX"
+      ],
+      [
+       "Użytkownicy znają tylko Power BI",
+       "Nowe narzędzie do nauki",
+       "Zero zmian"
+      ],
+      [
+       "Ekran operacyjny na ścianie",
+       "Idealny",
+       "Możliwy, ale ciężki"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Power BI na danych z Eventhouse",
+     "text": "Power BI łączy się z bazą KQL konektorem w trybie Import lub DirectQuery. Przy DirectQuery możesz włączyć **automatic page refresh** – stały interwał albo wykrywanie zmian (*change detection*) – pamiętając, że minimalny interwał ogranicza ustawienie administratora \"capacity\". Trzecia droga: włącz \"OneLake availability\" i zbuduj model Direct Lake – dobry wybór dla analiz historycznych, które łączą zdarzenia z danymi z gold."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f07-l5-c1",
+      "type": "single",
+      "question": "Kierownik utrzymania ruchu chce ekran na hali z temperaturą 40 pieców odświeżaną co 10 sekund. Analitycy finansowi chcą miesięczny raport kosztów energii z budżetem. Co zaproponujesz?",
+      "options": [
+       "Jeden raport Power BI w trybie Import dla obu grup",
+       "Real-Time Dashboard dla hali i raport Power BI (np. Direct Lake) dla finansów",
+       "Real-Time Dashboard dla obu grup",
+       "Dwa modele Import odświeżane co minutę"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Ekran operacyjny ze świeżością w sekundach to naturalny przypadek dla \"Real-Time Dashboard\". Analiza kosztów z budżetem wymaga modelu, DAX i łączenia źródeł – to zadanie dla Power BI. Import nie da 10-sekundowej świeżości, a dashboard KQL nie jest najlepszym miejscem na budżet i złożone miary."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Activator: z danych prosto do działania"
+    },
+    {
+     "type": "text",
+     "text": "\"Activator\" (dawniej „Data Activator”) to bezkodowy silnik wykrywania zdarzeń. Słucha danych ze strumieni, wizualizacji Power BI, kafelków Real-Time Dashboard oraz zdarzeń Fabric i Azure, a gdy wykryje warunek – działa.\n\nModel jest prosty. **Zdarzenia** (*events*) są grupowane w **obiekty** (*objects*) według identyfikatora – np. wszystkie odczyty z tym samym `DeviceId` to jedno urządzenie. Dla obiektów definiujesz **reguły** (*rules*): progi („temperatura > 8°C”), zmiany stanu (BECOMES, INCREASES, DECREASES, EXIT RANGE) albo **brak danych** (*heartbeat*: „urządzenie milczy od 5 minut”). Kiedy reguła się spełni, Activator uruchamia **akcję**: e-mail, wiadomość w Teams, przepływ Power Automate albo element Fabric – np. \"pipeline\", \"notebook\", \"Dataflow\" czy funkcję użytkownika."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Jak myśli Activator",
+     "caption": "Zdarzenia są grupowane per obiekt, a reguła jest oceniana osobno dla każdego obiektu – dlatego jedna reguła obsłuży 10 000 urządzeń.",
+     "items": [
+      {
+       "label": "Zdarzenia",
+       "sub": "Eventstream, Power BI, dashboard"
+      },
+      {
+       "label": "Obiekty",
+       "sub": "grupowanie po ID, np. DeviceId"
+      },
+      {
+       "label": "Reguła",
+       "sub": "próg, zmiana stanu, brak danych"
+      },
+      {
+       "label": "Akcja",
+       "sub": "Teams, e-mail, pipeline, Power Automate"
+      }
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "Alert na wizualizacji Power BI",
+     "steps": [
+      {
+       "title": "Wybierz wizualizację",
+       "text": "W raporcie opublikowanym na \"capacity\" Fabric zaznacz np. wykres temperatury chłodni według magazynu."
+      },
+      {
+       "title": "Set alert",
+       "text": "Z menu wizualizacji wybierz \"Set alert\" (lub \"Add alert\"). Otworzy się panel tworzenia reguły."
+      },
+      {
+       "title": "Warunek",
+       "text": "Wybierz miarę i warunek, np. „Temperatura > 8” dla każdego magazynu. Activator sam rozpozna obiekty (magazyny)."
+      },
+      {
+       "title": "Akcja",
+       "text": "Wybierz wiadomość w Teams lub e-mail i odbiorców. Możesz dodać kontekst do treści."
+      },
+      {
+       "title": "Zapisz",
+       "text": "Wskaż element \"Activator\", w którym reguła ma zamieszkać (nowy lub istniejący), i zapisz. Od teraz reguła działa w tle."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Zmęczenie alertami to realne ryzyko",
+     "text": "Reguła „temperatura > 8°C” na strumieniu odczytów co sekundę mogłaby wysłać setki wiadomości, dopóki temperatura nie spadnie. Activator zarządza stanem: reaguje na **przejście** przez próg (wartość *staje się* większa), a nie na każde zdarzenie powyżej progu. Przed aktywacją możesz podejrzeć, jak często reguła odpaliłaby się na danych historycznych. Dodaj też warunek trwania („przez co najmniej 5 minut”), żeby pojedynczy skok nie budził nikogo w nocy."
+    },
+    {
+     "type": "barchart",
+     "title": "Ile powiadomień dziennie? (ilustracja)",
+     "caption": "Ta sama chłodnia, trzy sposoby zdefiniowania reguły. Reguły oparte na zmianie stanu i czasie trwania drastycznie zmniejszają szum.",
+     "bars": [
+      {
+       "label": "Każdy odczyt > 8°C",
+       "value": 340
+      },
+      {
+       "label": "Przejście przez próg",
+       "value": 12
+      },
+      {
+       "label": "Przejście + 5 min trwania",
+       "value": 2
+      }
+     ],
+     "unit": "alertów / dzień"
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Koszt tylko wtedy, gdy reguła pracuje",
+     "text": "Activator działa na \"capacity\" Fabric i zużywa CU, gdy reguły są aktywne. Nieużywane reguły zatrzymuj. Wiele elementów Activator może obserwować ten sam strumień, więc różne działy mogą mieć własne reguły bez kopiowania danych."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj potrzebę do narzędzia",
+     "pairs": [
+      {
+       "left": "Ekran na hali odświeżany co 10 s",
+       "right": "Real-Time Dashboard"
+      },
+      {
+       "left": "Miesięczna analiza marży z budżetem",
+       "right": "Raport Power BI"
+      },
+      {
+       "left": "Wiadomość w Teams, gdy chłodnia > 8°C",
+       "right": "Activator"
+      },
+      {
+       "left": "Ad hoc: co się działo z serwerem o 3:12 w nocy",
+       "right": "KQL queryset"
+      },
+      {
+       "left": "Uruchom pipeline, gdy w OneLake pojawi się plik",
+       "right": "Activator na zdarzeniu OneLake"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Sieć 300 sklepów ma czujniki w lodówkach. Kto powinien dostać alert, gdy lodówka się psuje, i jak zaprojektujesz regułę, żeby nie spamować?",
+     "answer": "Pomysł: obiekt = lodówka (`FridgeId`), reguła = temperatura **staje się** wyższa niż 8°C i pozostaje taka **przez 10 minut**, plus osobna reguła *heartbeat*, jeśli czujnik milczy dłużej niż 15 minut (awaria czujnika to też problem). Akcja: wiadomość w Teams do kanału danego sklepu (kierownik), a przy braku reakcji – eskalacja przez Power Automate do serwisu. Przed włączeniem sprawdź na danych historycznych, ile razy reguła by się odpaliła. Dashboard dla centrali to dodatek, nie główny mechanizm."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "„Postaw *RTD* na hali” – Real-Time Dashboard na ekranie operacyjnym.\n\n„Zrób *reflexa*” – starsza nazwa elementu Activator (dawniej „Reflex”), wciąż słyszana w projektach.\n\n„Daj alert na *heartbeat*” – reguła na brak danych.\n\n„Ten alert *flapuje*” – wartość skacze wokół progu i reguła odpala się w kółko; pomaga warunek trwania.\n\n„Activator odpala pipeline” – automatyzacja sterowana zdarzeniem zamiast harmonogramu."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"Real-Time Dashboard\": kafelki z zapytaniami KQL, auto-odświeżanie, parametry – idealny do monitoringu operacyjnego.",
+      "Raport Power BI: model, DAX, interakcja i łączenie źródeł; na danych z Eventhouse przez Import, DirectQuery lub Direct Lake.",
+      "\"Activator\": zdarzenia → obiekty → reguły → akcje (Teams, e-mail, Power Automate, elementy Fabric).",
+      "Reguły reagują na zmiany stanu i brak danych; warunek trwania i podgląd na historii chronią przed spamem.",
+      "Dobór narzędzia zaczyna się od pytania: kto, jak szybko i co ma zrobić z informacją."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Real-Time Dashboard",
+     "definition": "Element Fabric z kafelkami opartymi na zapytaniach KQL, odświeżanymi automatycznie; służy do monitoringu danych w ruchu."
+    },
+    {
+     "term": "Tile",
+     "definition": "Kafelek Real-Time Dashboard: pojedyncza wizualizacja z własnym zapytaniem KQL."
+    },
+    {
+     "term": "Activator",
+     "definition": "Bezkodowy silnik wykrywania zdarzeń w Fabric (dawniej Data Activator), który uruchamia akcje, gdy dane spełnią warunek."
+    },
+    {
+     "term": "Object (Activator)",
+     "definition": "Grupa zdarzeń o wspólnym identyfikatorze, np. urządzenie lub sklep; reguły są oceniane osobno dla każdego obiektu."
+    },
+    {
+     "term": "Rule",
+     "definition": "Warunek w Activator (próg, zmiana stanu, brak danych) połączony z akcją do wykonania."
+    },
+    {
+     "term": "Heartbeat",
+     "definition": "Reguła wykrywająca brak danych – np. urządzenie nie wysłało odczytu od określonego czasu."
+    },
+    {
+     "term": "Automatic page refresh",
+     "definition": "Funkcja raportów Power BI odświeżająca stronę w stałym interwale lub po wykryciu zmian; używana z DirectQuery."
+    },
+    {
+     "term": "Alert fatigue",
+     "definition": "Zmęczenie alertami: zbyt wiele powiadomień sprawia, że ludzie przestają na nie reagować."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Create a Real-Time Dashboard",
+     "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/dashboard-real-time-create",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Tworzenie dashboardu, źródła danych, kafelki, parametry i auto-odświeżanie."
+    },
+    {
+     "title": "What is Fabric Activator?",
+     "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/data-activator/activator-introduction",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Architektura Activator: zdarzenia, obiekty, reguły, akcje i model kosztów."
+    },
+    {
+     "title": "Visualize data in a Power BI report",
+     "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/create-powerbi-report",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak zbudować raport Power BI na danych z bazy KQL."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f07-l5-q1",
+     "type": "single",
+     "question": "Czym różni się kafelek Real-Time Dashboard od wizualizacji w raporcie Power BI?",
+     "options": [
+      "Kafelek korzysta z modelu semantycznego, a wizualizacja nie",
+      "Kafelek wykonuje własne zapytanie KQL bezpośrednio do źródła, bez modelu semantycznego",
+      "Kafelek nie może się automatycznie odświeżać",
+      "Kafelek działa tylko na danych z Warehouse"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Każdy kafelek \"Real-Time Dashboard\" ma własne zapytanie KQL do bazy (np. w Eventhouse) i nie przechodzi przez model semantyczny. Odświeżanie automatyczne jest jego mocną stroną, a źródłem jest baza KQL, ADX lub Azure Monitor, nie Warehouse."
+    },
+    {
+     "id": "f07-l5-q2",
+     "type": "single",
+     "question": "Activator ma obserwować 20 000 liczników energii i alarmować, gdy któryś przestanie wysyłać dane. Jak to zamodelujesz?",
+     "options": [
+      "20 000 osobnych reguł, po jednej na licznik",
+      "Obiekt = licznik (MeterId) i jedna reguła heartbeat oceniana dla każdego obiektu",
+      "Raport Power BI z filtrem i subskrypcją e-mail",
+      "Materialized view w Eventhouse bez żadnej akcji"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Activator grupuje zdarzenia w obiekty według identyfikatora i ocenia regułę osobno dla każdego z nich, więc jedna reguła na brak danych obsłuży wszystkie liczniki. Osobne reguły to koszmar utrzymaniowy, subskrypcja nie wykrywa braku danych w czasie rzeczywistym, a materialized view sama niczego nie wyśle."
+    },
+    {
+     "id": "f07-l5-q3",
+     "type": "multi",
+     "question": "Jakie akcje może uruchomić Activator? (zaznacz wszystkie poprawne)",
+     "options": [
+      "Wiadomość w Microsoft Teams",
+      "E-mail",
+      "Przepływ Power Automate",
+      "Edycję kodu DAX w modelu semantycznym"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Activator wysyła wiadomości w Teams i e-maile, uruchamia Power Automate oraz elementy Fabric (np. pipeline lub notebook). Nie edytuje definicji modelu semantycznego."
+    },
+    {
+     "id": "f07-l5-q4",
+     "type": "truefalse",
+     "question": "Reguła Activator z warunkiem „wartość staje się większa niż 8” odpala się przy każdym zdarzeniu powyżej 8, dopóki wartość nie spadnie.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Warunki typu BECOMES reagują na przejście przez próg, a nie na każde zdarzenie powyżej progu – właśnie po to, by ograniczyć szum. Dodatkowo można wymagać, by stan utrzymywał się przez określony czas."
+    },
+    {
+     "id": "f07-l5-q5",
+     "type": "single",
+     "question": "Zespół zna tylko Power BI, a dane są w Eventhouse. Potrzebuje raportu odświeżanego co około minutę, z miarami DAX. Co jest najrozsądniejsze?",
+     "options": [
+      "Real-Time Dashboard – Power BI nie łączy się z Eventhouse",
+      "Model DirectQuery do bazy KQL z automatic page refresh (lub Direct Lake po włączeniu OneLake availability)",
+      "Model Import odświeżany co minutę",
+      "Eksport danych do Excela co minutę"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Power BI łączy się z bazą KQL w trybie DirectQuery, a automatic page refresh zapewni świeżość rzędu minut przy zachowaniu DAX i znanego narzędzia. Direct Lake przez OneLake availability to dobra alternatywa. Import nie pozwala na odświeżanie co minutę, a eksport do Excela to nie rozwiązanie."
+    }
+   ]
+  },
+  {
+   "id": "f07-l6",
+   "title": "Wzorce real-time i OneLake availability",
+   "subtitle": "IoT, logi i clickstream – oraz most, który łączy świat zdarzeń z resztą Fabric.",
+   "minutes": 30,
+   "objectives": [
+    "Rozpoznasz trzy klasyczne wzorce: IoT/telemetria, logi/obserwowalność i clickstream",
+    "Zaprojektujesz ścieżkę „hot” i „cold” dla danych strumieniowych",
+    "Wyjaśnisz, jak działa \"OneLake availability\" dla danych z Eventhouse i jakie ma ograniczenia",
+    "Połączysz dane z Eventhouse z modelem Direct Lake, Lakehouse'em i notebookiem bez kopiowania"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Masz już wszystkie klocki: \"Eventstream\", \"Eventhouse\", KQL, dashboard i \"Activator\". Teraz czas zobaczyć, jak układa się z nich prawdziwe rozwiązania. W projektach real-time powtarzają się trzy wzorce – i w każdym prędzej czy później pada pytanie: „a jak to połączyć z naszym modelem sprzedaży w Power BI?”.\n\nOdpowiedzią jest funkcja, która wygląda niepozornie, a zmienia architekturę: \"OneLake availability\"."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Izba przyjęć i archiwum medyczne",
+     "text": "W szpitalu izba przyjęć (**hot path**) musi reagować w minutach: kto teraz potrzebuje pomocy? Archiwum dokumentacji (**cold path**) odpowiada na inne pytania: jak zmieniała się liczba przyjęć przez ostatnie 5 lat? To ten sam pacjent i te same dane, tylko dwa różne tempa i dwa różne cele.\n\nW Fabric hot path to strumień, Eventhouse, dashboard i Activator. Cold path to tabele Delta w OneLake, Spark, Warehouse i Power BI. \"OneLake availability\" to korytarz między izbą przyjęć a archiwum – bez przepisywania kart pacjenta."
+    },
+    {
+     "type": "heading",
+     "text": "Trzy klasyczne wzorce"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Wzorzec",
+      "Źródła",
+      "Przetwarzanie",
+      "Konsumpcja i działanie"
+     ],
+     "rows": [
+      [
+       "IoT / telemetria",
+       "Azure IoT Hub, Event Hubs, MQTT przez Event Grid",
+       "Filtr szumu, okna czasowe, ostatni stan urządzenia (arg_max)",
+       "Dashboard na hali, alerty progowe i heartbeat, mapy"
+      ],
+      [
+       "Logi / obserwowalność",
+       "Logi aplikacji, Event Hubs, zdarzenia Fabric i capacity",
+       "Parsowanie tekstu i JSON, update policy, retencja 30–365 dni",
+       "Wyszukiwanie `has`, analiza incydentów, alerty na skok błędów"
+      ],
+      [
+       "Clickstream",
+       "Custom endpoint / Kafka z aplikacji web lub mobilnej",
+       "Sesje (session window), lejki, łączenie z wymiarami",
+       "Konwersja na żywo, personalizacja, analityka marketingowa"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Wzorzec 1: IoT i telemetria"
+    },
+    {
+     "type": "text",
+     "text": "Urządzenia wysyłają odczyty co sekundę lub co kilka sekund. \"Eventstream\" odfiltrowuje odczyty testowe i może liczyć agregaty w oknach, zanim zapisze dane do Eventhouse. Tam surowe dane trafiają do tabeli raw, update policy je czyści, a materialized view utrzymuje **ostatni stan każdego urządzenia** i agregaty godzinowe.\n\nNa tej podstawie działa dashboard na hali i reguły w Activator (próg temperatury, brak danych). Dane o lokalizacji urządzeń możesz pokazać na mapie – możesz do tego użyć Fabric Maps, które potrafią korzystać z danych z Eventhouse."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Architektura IoT: hot path i cold path",
+     "caption": "Górny rząd to hot path (sekundy). Dolny – cold path: te same dane jako Delta w OneLake, dostępne dla Direct Lake i Spark bez kopiowania.",
+     "height": 70,
+     "nodes": [
+      {
+       "id": "dev",
+       "label": "Czujniki",
+       "sub": "odczyt co 1 s",
+       "x": 5,
+       "y": 25
+      },
+      {
+       "id": "hub",
+       "label": "Azure IoT Hub",
+       "x": 25,
+       "y": 25
+      },
+      {
+       "id": "es",
+       "label": "Eventstream",
+       "sub": "filtr, okna",
+       "x": 45,
+       "y": 25
+      },
+      {
+       "id": "eh",
+       "label": "Eventhouse",
+       "sub": "raw → clean → MV",
+       "x": 68,
+       "y": 25
+      },
+      {
+       "id": "rtd",
+       "label": "Real-Time Dashboard",
+       "sub": "hala produkcyjna",
+       "x": 92,
+       "y": 10
+      },
+      {
+       "id": "act",
+       "label": "Activator",
+       "sub": "alert > 80°C, heartbeat",
+       "x": 45,
+       "y": 80
+      },
+      {
+       "id": "ol",
+       "label": "OneLake (Delta)",
+       "sub": "OneLake availability",
+       "x": 70,
+       "y": 80
+      },
+      {
+       "id": "sm",
+       "label": "Model Direct Lake",
+       "sub": "analiza historyczna",
+       "x": 93,
+       "y": 60
+      }
+     ],
+     "edges": [
+      {
+       "from": "dev",
+       "to": "hub"
+      },
+      {
+       "from": "hub",
+       "to": "es"
+      },
+      {
+       "from": "es",
+       "to": "eh"
+      },
+      {
+       "from": "eh",
+       "to": "rtd"
+      },
+      {
+       "from": "es",
+       "to": "act"
+      },
+      {
+       "from": "eh",
+       "to": "ol",
+       "label": "logiczna kopia",
+       "dashed": true
+      },
+      {
+       "from": "ol",
+       "to": "sm"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Wzorzec 2: logi i obserwowalność"
+    },
+    {
+     "type": "text",
+     "text": "Logi są półstrukturalne, gadatliwe i potrzebne głównie wtedy, gdy coś się psuje. Eventhouse błyszczy tu dzięki indeksowi tekstu (`has`), typowi `dynamic` i operatorom `parse`. Typowy układ: retencja zgodna z polityką bezpieczeństwa, krótki hot cache, materialized views z liczbą błędów na minutę i reguła Activator na nagły skok błędów.\n\nCiekawostka: sam Fabric korzysta z tego wzorca. **Workspace monitoring** zapisuje logi i metryki elementów (np. zapytania do modeli semantycznych) do bazy KQL w Eventhouse – możesz je odpytywać KQL-em i budować na nich dashboardy. Wrócisz do tego w modułach 10 i 11."
+    },
+    {
+     "type": "heading",
+     "text": "Wzorzec 3: clickstream"
+    },
+    {
+     "type": "text",
+     "text": "Aplikacja web lub mobilna wysyła zdarzenia „widok strony”, „dodanie do koszyka”, „zakup” przez custom endpoint albo Kafkę. Okno **session** grupuje je w sesje, KQL liczy lejki konwersji i porzucone koszyki na żywo, a Activator może uruchomić akcję (np. przepływ marketingowy) dla porzuconego koszyka.\n\nNajcenniejsze pytania pojawiają się jednak dopiero po połączeniu kliknięć z danymi biznesowymi: produkt, kategoria, segment klienta, marża. Te wymiary mieszkają zwykle w warstwie gold Lakehouse'a – i tu wkracza \"OneLake availability\"."
+    },
+    {
+     "type": "heading",
+     "text": "OneLake availability: most do świata Delta"
+    },
+    {
+     "type": "text",
+     "text": "Po włączeniu **OneLake availability** dla bazy KQL lub pojedynczej tabeli Eventhouse tworzy **logiczną kopię** danych w OneLake w formacie **Delta Lake**. Od tej chwili te same dane mogą czytać inne silniki Fabric: Spark w notebooku, \"SQL analytics endpoint\", Warehouse, Lakehouse (przez shortcut) i Power BI w trybie Direct Lake. Według dokumentacji włączenie tej funkcji **nie generuje dodatkowych kosztów przechowywania**, a nowo przyjęte dane pojawiają się w OneLake niemal w czasie rzeczywistym – silnik w tle łączy małe pliki Parquet w większe.\n\nWłączenie na poziomie bazy obejmuje nowe tabele, a opcja „Apply to existing tables” dociąga też historię. Polityka retencji bazy obowiązuje również kopię w OneLake: dane usunięte z Eventhouse znikają też z OneLake."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Od zdarzenia do modelu Direct Lake bez kopiowania",
+     "caption": "Jedno włączenie przełącznika zamienia tabelę KQL w tabelę Delta widoczną dla całego Fabric.",
+     "items": [
+      {
+       "label": "Tabela w Eventhouse",
+       "sub": "zdarzenia przyjmowane na żywo"
+      },
+      {
+       "label": "OneLake availability",
+       "sub": "przełącznik na bazie lub tabeli"
+      },
+      {
+       "label": "Delta w OneLake",
+       "sub": "logiczna kopia, bez dopłat za storage"
+      },
+      {
+       "label": "Shortcut w Lakehouse",
+       "sub": "obok wymiarów z gold"
+      },
+      {
+       "label": "Direct Lake, Spark, SQL",
+       "sub": "analiza i łączenie z biznesem"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Ograniczenia, o których trzeba pamiętać",
+     "text": "Dopóki \"OneLake availability\" jest włączone, **nie możesz**: zmienić nazwy tabeli, zmienić typu kolumny (dodawanie i usuwanie kolumn jest dozwolone), nałożyć RLS na tabelę ani usuwać, obcinać lub czyścić danych (*delete, truncate, purge*). Żeby to zrobić, trzeba funkcję wyłączyć, wykonać zmianę i włączyć ją ponownie – a wyłączenie usuwa kopię z OneLake (soft delete), która po ponownym włączeniu jest odbudowywana. Planuj schemat tabeli z wyprzedzeniem."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Most działa w obie strony",
+     "text": "Eventhouse potrafi też czytać dane z OneLake przez **shortcut** (z opcjonalnym przyspieszeniem zapytań), więc w KQL możesz złączyć strumień kliknięć z tabelą produktów z Lakehouse'a bez kopiowania jej do bazy KQL. W ten sposób analityk KQL i developer Power BI pracują na tych samych danych, każdy w swoim ulubionym silniku."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f07-l6-c1",
+      "type": "single",
+      "question": "Włączyłeś OneLake availability dla tabeli zdarzeń. Tydzień później biznes prosi o zmianę typu kolumny Amount z int na decimal. Co musisz zrobić?",
+      "options": [
+       "Nic szczególnego – po prostu zmienić typ kolumny",
+       "Wyłączyć OneLake availability, zmienić typ i włączyć funkcję ponownie (kopia w OneLake zostanie odbudowana)",
+       "Usunąć Eventhouse i utworzyć go od nowa",
+       "Zmienić typ w modelu Direct Lake – to wystarczy"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Przy włączonej \"OneLake availability\" zmiana typu kolumny jest zablokowana. Trzeba wyłączyć funkcję (kopia w OneLake zostaje usunięta), wykonać zmianę i włączyć ją ponownie – historia zostanie odbudowana. Usuwanie Eventhouse to przesada, a zmiana w modelu nie zmienia tabeli źródłowej."
+     }
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Ścieżka",
+      "Typowe opóźnienie od zdarzenia",
+      "Do czego"
+     ],
+     "rows": [
+      [
+       "Eventstream → Activator",
+       "poniżej sekundy do sekund",
+       "Alerty i automatyczne akcje"
+      ],
+      [
+       "Eventhouse → Real-Time Dashboard",
+       "sekundy",
+       "Monitoring operacyjny"
+      ],
+      [
+       "Eventhouse → Power BI DirectQuery + APR",
+       "sekundy do minut",
+       "Raport z DAX na świeżych danych"
+      ],
+      [
+       "OneLake availability → Direct Lake",
+       "minuty",
+       "Analiza historyczna z wymiarami z gold"
+      ],
+      [
+       "Pipeline wsadowy → Import",
+       "godziny",
+       "Klasyczne raportowanie okresowe"
+      ]
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Projekt real-time krok po kroku",
+     "prompt": "Ułóż etapy projektowania nowego rozwiązania real-time w sensownej kolejności.",
+     "items": [
+      "Ustal decyzję lub akcję, którą ma przyspieszyć rozwiązanie",
+      "Zidentyfikuj źródło zdarzeń i jego realne opóźnienie",
+      "Zaprojektuj Eventstream: źródło, filtry, okna, cele",
+      "Zaprojektuj tabele w Eventhouse: retencja, cache, update policy",
+      "Dodaj konsumpcję: dashboard, reguły Activator, OneLake availability",
+      "Monitoruj zużycie CU i dostrajaj"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Sieć sklepów chce widzieć sprzedaż z kas (POS) na żywo w centrali i jednocześnie mieć porównanie z budżetem i zeszłym rokiem w Power BI. Naszkicuj architekturę.",
+     "answer": "Szkic: transakcje z kas trafiają strumieniem (np. CDC z bazy POS albo Event Hubs) do \"Eventstream\", który zapisuje je do \"Eventhouse\". **Hot path**: \"Real-Time Dashboard\" z obrotami per sklep w ostatniej godzinie oraz reguła Activator na sklep bez transakcji przez 30 minut w godzinach otwarcia (heartbeat – może padła kasa). **Cold path**: włączona \"OneLake availability\" dla tabeli transakcji, shortcut w Lakehouse'ie gold obok wymiarów produktów, sklepów i kalendarza oraz tabeli budżetu, a na tym model Direct Lake z miarami YoY i vs budżet. Zero kopiowania danych transakcyjnych między silnikami."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "„Hot path idzie przez Eventhouse, cold path przez OneLake” – podział na ścieżkę sekundową i analityczną.\n\n„Włącz *OneLake availability* i zrób shortcut” – udostępnij dane KQL jako Delta zamiast budować kolejny pipeline.\n\n„Mamy *lambdę* w jednym produkcie” – nawiązanie do architektury Lambda (osobne ścieżki batch i streaming).\n\n„Last known value z *arg_max*” – ostatni stan urządzenia.\n\n„Logi capacity wrzuć do Eventhouse i zrób alert” – monitorowanie platformy wzorcem real-time."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Trzy wzorce: IoT/telemetria, logi/obserwowalność, clickstream – te same klocki, inne akcenty.",
+      "Hot path (strumień, Eventhouse, dashboard, Activator) odpowiada na „co teraz?”, cold path (Delta, Spark, Power BI) na „co i dlaczego w czasie?”.",
+      "\"OneLake availability\" tworzy logiczną kopię tabel KQL w formacie Delta – bez dodatkowych kosztów przechowywania, niemal w czasie rzeczywistym.",
+      "Dzięki niej dane zdarzeń trafiają do Direct Lake, Spark, Warehouse i Lakehouse (shortcut) bez pipeline'ów.",
+      "Ograniczenia: brak zmiany nazwy tabeli i typu kolumny, RLS i usuwania danych, dopóki funkcja jest włączona."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "OneLake availability",
+     "definition": "Funkcja Eventhouse tworząca logiczną kopię tabel KQL w OneLake w formacie Delta, dostępną dla innych silników Fabric."
+    },
+    {
+     "term": "Hot path",
+     "definition": "Ścieżka przetwarzania nastawiona na minimalne opóźnienie: strumień, szybki magazyn, alerty i dashboardy na żywo."
+    },
+    {
+     "term": "Cold path",
+     "definition": "Ścieżka analityczna dla danych historycznych: tabele Delta, przetwarzanie wsadowe, modele i raporty."
+    },
+    {
+     "term": "Lambda architecture",
+     "definition": "Wzorzec architektury łączący osobne ścieżki batch i streaming dla tych samych danych."
+    },
+    {
+     "term": "Clickstream",
+     "definition": "Strumień zdarzeń opisujących zachowanie użytkowników w aplikacji lub na stronie: wyświetlenia, kliknięcia, zakupy."
+    },
+    {
+     "term": "Telemetry",
+     "definition": "Dane pomiarowe wysyłane cyklicznie przez urządzenia lub aplikacje, np. temperatura, obciążenie, stan."
+    },
+    {
+     "term": "Workspace monitoring",
+     "definition": "Funkcja Fabric zapisująca logi i metryki elementów workspace do bazy KQL w Eventhouse do analizy KQL-em."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Eventhouse OneLake availability",
+     "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-house-onelake-availability",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Jak włączyć funkcję, jak działa opóźnienie i jakie ma ograniczenia."
+    },
+    {
+     "title": "What is Real-Time Intelligence? (scenarios)",
+     "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Przegląd scenariuszy: IoT, logi, wykrywanie anomalii, telemetria aplikacji AI."
+    },
+    {
+     "title": "Real-Time Intelligence tutorial: introduction",
+     "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/tutorial-introduction",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 60,
+     "note": "Samouczek end-to-end, w którym zbudujesz całą ścieżkę – dobra powtórka modułu."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f07-l6-q1",
+     "type": "single",
+     "question": "Chcesz łączyć zdarzenia z Eventhouse z wymiarami z Lakehouse'a gold w modelu Direct Lake, bez budowania nowego pipeline'u. Co włączysz?",
+     "options": [
+      "Mirroring Eventhouse",
+      "OneLake availability dla bazy lub tabel KQL",
+      "Automatic page refresh",
+      "Update policy"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "\"OneLake availability\" udostępnia tabele KQL jako Delta w OneLake, więc możesz zrobić shortcut w Lakehouse'ie i użyć ich w Direct Lake. Automatic page refresh dotyczy raportu, update policy przekształca dane wewnątrz Eventhouse, a „Mirroring Eventhouse” nie jest właściwym mechanizmem w tym scenariuszu."
+    },
+    {
+     "id": "f07-l6-q2",
+     "type": "multi",
+     "question": "Których operacji nie wykonasz na tabeli, dopóki OneLake availability jest włączona? (zaznacz wszystkie poprawne)",
+     "options": [
+      "Zmiana nazwy tabeli",
+      "Zmiana typu kolumny",
+      "Dodanie nowej kolumny",
+      "Usunięcie lub wyczyszczenie danych (delete, purge)"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Zablokowane są: zmiana nazwy tabeli, zmiana typu kolumny, RLS oraz usuwanie, obcinanie i czyszczenie danych. Dodawanie i usuwanie kolumn jest dozwolone."
+    },
+    {
+     "id": "f07-l6-q3",
+     "type": "truefalse",
+     "question": "Polityka retencji bazy KQL dotyczy także kopii danych udostępnionej w OneLake przez OneLake availability.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Dane usunięte z bazy KQL po upływie okresu retencji znikają również z OneLake."
+    },
+    {
+     "id": "f07-l6-q4",
+     "type": "single",
+     "question": "W którym wzorcu najbardziej przyda się okno typu session?",
+     "options": [
+      "IoT – średnia temperatura co 5 minut",
+      "Logi – liczba błędów na minutę",
+      "Clickstream – sesje użytkowników w sklepie internetowym",
+      "Raport miesięczny w Power BI"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Okno session grupuje zdarzenia przerywane okresami ciszy, więc naturalnie odwzorowuje sesje użytkowników. Średnie co 5 minut i błędy na minutę to zadania dla okien tumbling, a raport miesięczny nie korzysta z okien strumieniowych."
+    },
+    {
+     "id": "f07-l6-q5",
+     "type": "single",
+     "question": "Twój zespół chce analizować zapytania wysyłane do modeli semantycznych w workspace KQL-em. Co wykorzystasz?",
+     "options": [
+      "Workspace monitoring, który zapisuje logi do bazy KQL w Eventhouse",
+      "Eksport z Performance Analyzer do Excela",
+      "Dataflow Gen1",
+      "Real-Time hub bez żadnej konfiguracji"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Workspace monitoring zapisuje logi i metryki elementów workspace (m.in. zapytania do modeli semantycznych) do bazy KQL, którą odpytujesz KQL-em. Performance Analyzer działa lokalnie dla jednej sesji, Dataflow Gen1 nie ma tu zastosowania, a Real-Time hub nie zbiera tych logów sam z siebie."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Real-Time Intelligence",
+  "description": "Sprawdź, czy potrafisz zaprojektować ścieżkę od zdarzenia do decyzji w Fabric.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "f07-cp-q1",
+    "type": "single",
+    "question": "Która sytuacja najlepiej uzasadnia użycie Real-Time Intelligence zamiast modelu Import?",
+    "options": [
+     "Raport kwartalny dla zarządu",
+     "Alert dla serwisu w ciągu kilku sekund od awarii maszyny",
+     "Analiza sprzedaży rok do roku",
+     "Budżetowanie na przyszły rok"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "RTI ma sens, gdy szybsza informacja zmienia działanie – jak natychmiastowa reakcja serwisu. Raporty okresowe i analizy historyczne dobrze obsługuje Import lub Direct Lake."
+   },
+   {
+    "id": "f07-cp-q2",
+    "type": "truefalse",
+    "question": "Real-Time hub trzeba ręcznie utworzyć w każdym workspace, zanim zobaczysz w nim strumienie.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Fałsz. Real-Time hub jest tworzony automatycznie, jeden na tenant, i pokazuje strumienie, tabele KQL i zdarzenia, do których masz dostęp."
+   },
+   {
+    "id": "f07-cp-q3",
+    "type": "single",
+    "question": "Do którego elementu Fabric najlepiej pasuje opis: „przechwytuje zdarzenia z wielu źródeł, filtruje je i agreguje w oknach, a potem rozsyła do wielu celów, bez kodu”?",
+    "options": [
+     "Eventhouse",
+     "Eventstream",
+     "Activator",
+     "KQL queryset"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "To definicja \"Eventstream\". Eventhouse przechowuje i odpytuje dane, Activator wykrywa warunki i działa, a KQL queryset jest edytorem zapytań."
+   },
+   {
+    "id": "f07-cp-q4",
+    "type": "single",
+    "question": "Potrzebujesz liczby transakcji co 5 minut, bez nakładających się przedziałów. Jakie okno ustawisz w Group by?",
+    "options": [
+     "Hopping",
+     "Tumbling",
+     "Session",
+     "Sliding"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Tumbling to okna stałej długości, które się nie nakładają. Hopping się nakłada, session zależy od przerw w aktywności, a sliding daje wynik przy każdej zmianie zawartości okna."
+   },
+   {
+    "id": "f07-cp-q5",
+    "type": "multi",
+    "question": "Które źródła może obsłużyć Eventstream? (zaznacz wszystkie poprawne)",
+    "options": [
+     "Azure Event Hubs",
+     "CDC z Azure SQL Database",
+     "Apache Kafka",
+     "Plik PBIX"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Eventstream obsługuje m.in. Event Hubs, IoT Hub, CDC z wielu baz, Kafkę, Kinesis, Google Pub/Sub i zdarzenia Fabric. Plik PBIX nie jest źródłem strumienia."
+   },
+   {
+    "id": "f07-cp-q6",
+    "type": "single",
+    "question": "Co określa polityka cache (caching policy) w bazie KQL?",
+    "options": [
+     "Jak długo dane są przechowywane, zanim zostaną usunięte",
+     "Jaki okres najnowszych danych jest trzymany w szybkim magazynie (hot cache)",
+     "Kto ma dostęp do tabeli",
+     "Jak często Eventstream wysyła dane"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Polityka cache decyduje o hot cache, czyli szybkości zapytań o najnowsze dane. Czas przechowywania to polityka retencji, dostęp to uprawnienia, a częstotliwość wysyłki zależy od źródła."
+   },
+   {
+    "id": "f07-cp-q7",
+    "type": "single",
+    "question": "Surowe zdarzenia JSON trafiają do tabeli RawEvents. Każda nowa porcja ma być automatycznie parsowana i dopisywana do tabeli Events. Czego użyjesz?",
+    "options": [
+     "Materialized view",
+     "Update policy",
+     "Database shortcut",
+     "Retention policy"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "\"Update policy\" przekształca dane przy przyjęciu i zapisuje wynik do innej tabeli. Materialized view utrzymuje agregaty, shortcut daje dostęp do danych z innego miejsca, a retencja określa czas ich życia."
+   },
+   {
+    "id": "f07-cp-q8",
+    "type": "single",
+    "question": "Które zapytanie KQL zwraca ostatni odczyt każdego urządzenia?",
+    "options": [
+     "Telemetry | take 1 by DeviceId",
+     "Telemetry | summarize arg_max(Timestamp, *) by DeviceId",
+     "Telemetry | order by Timestamp | take 1",
+     "Telemetry | distinct DeviceId"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "`arg_max(Timestamp, *)` zwraca cały wiersz z najnowszym czasem dla każdej grupy. `take 1 by` nie istnieje w tej formie, trzecia opcja zwraca jeden wiersz dla całej tabeli, a `distinct` – tylko listę urządzeń."
+   },
+   {
+    "id": "f07-cp-q9",
+    "type": "single",
+    "question": "Kolega pisze w KQL `join` bez podania `kind` i dziwi się, że brakuje mu wierszy. Co jest najbardziej prawdopodobną przyczyną?",
+    "options": [
+     "KQL nie obsługuje złączeń",
+     "Domyślny typ złączenia to innerunique, który deduplikuje klucze po lewej stronie",
+     "join zawsze działa jak left outer",
+     "join wymaga materialized view"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Domyślny `join` w KQL to `innerunique` – deduplikuje klucze lewej tabeli, co często zaskakuje osoby znające SQL. Dlatego zawsze warto pisać `kind=inner` lub `kind=leftouter` jawnie."
+   },
+   {
+    "id": "f07-cp-q10",
+    "type": "single",
+    "question": "Co robi `bin(Timestamp, 15m)` w zapytaniu z `summarize`?",
+    "options": [
+     "Filtruje dane z ostatnich 15 minut",
+     "Zaokrągla czas w dół do 15-minutowych przedziałów, tworząc kubełki do grupowania",
+     "Usuwa duplikaty co 15 minut",
+     "Ustawia odświeżanie dashboardu co 15 minut"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "`bin()` zaokrągla wartości do przedziałów, więc grupowanie po nim daje kubełki czasowe. Filtr okresu to `ago()`, a odświeżanie dashboardu ustawia się w samym dashboardzie."
+   },
+   {
+    "id": "f07-cp-q11",
+    "type": "single",
+    "question": "Ekran na hali ma pokazywać stan 40 maszyn odświeżany co 10 sekund. Użytkownicy nie potrzebują DAX ani drillów. Co wybierzesz?",
+    "options": [
+     "Raport Power BI w trybie Import",
+     "Real-Time Dashboard na bazie KQL",
+     "Subskrypcję e-mail",
+     "Notebook Spark"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "\"Real-Time Dashboard\" odpytuje bazę KQL z każdego kafelka i odświeża się automatycznie – idealny do monitoringu operacyjnego. Import nie zapewni takiej świeżości, a subskrypcja i notebook nie są narzędziami do ekranu na żywo."
+   },
+   {
+    "id": "f07-cp-q12",
+    "type": "multi",
+    "question": "Które pojęcia należą do modelu działania Activator? (zaznacz wszystkie poprawne)",
+    "options": [
+     "Obiekty grupowane po identyfikatorze",
+     "Reguły z warunkami, np. BECOMES lub heartbeat",
+     "Akcje: Teams, e-mail, Power Automate, elementy Fabric",
+     "Partycje incremental refresh"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Activator grupuje zdarzenia w obiekty, ocenia reguły i uruchamia akcje. Partycje incremental refresh dotyczą modeli Import w Power BI."
+   },
+   {
+    "id": "f07-cp-q13",
+    "type": "single",
+    "question": "Reguła Activator wysyła dziesiątki alertów na godzinę, bo temperatura oscyluje wokół progu. Co pomoże najbardziej?",
+    "options": [
+     "Zwiększenie capacity",
+     "Warunek trwania (np. powyżej progu przez 5 minut) i reagowanie na zmianę stanu",
+     "Wyłączenie retencji w Eventhouse",
+     "Zamiana Teams na e-mail"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "„Flapowanie” rozwiązuje warunek trwania i reguły oparte na przejściu przez próg. Większa capacity, zmiana retencji czy kanału powiadomień nie zmniejszą liczby alertów."
+   },
+   {
+    "id": "f07-cp-q14",
+    "type": "truefalse",
+    "question": "Po włączeniu OneLake availability tabele z bazy KQL można wykorzystać w modelu Power BI w trybie Direct Lake.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Prawda. OneLake availability udostępnia dane jako tabele Delta w OneLake, a Direct Lake on OneLake obsługuje bazy KQL jako źródło."
+   },
+   {
+    "id": "f07-cp-q15",
+    "type": "single",
+    "question": "Firma chce w jednym rozwiązaniu: alert o awarii w sekundach oraz analizę trendów awarii z danymi o maszynach z Lakehouse'a gold. Jaki układ jest najlepszy?",
+    "options": [
+     "Tylko model Import odświeżany co godzinę",
+     "Hot path: Eventstream → Eventhouse → Activator; cold path: OneLake availability → shortcut w gold → model Direct Lake",
+     "Tylko Real-Time Dashboard",
+     "Kopiowanie danych z Eventhouse do Excela raz dziennie"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Połączenie hot path (reakcja w sekundach) i cold path (analiza historyczna z wymiarami) bez kopiowania danych to wzorcowa architektura. Sam Import nie da alertów w sekundach, sam dashboard nie zapewni analizy z modelem, a Excel to nie architektura."
+   }
+  ]
+ }
+}

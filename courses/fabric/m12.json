@@ -1,0 +1,2895 @@
+{
+ "id": "f12",
+ "number": 12,
+ "title": "AI, architektura i dyplom",
+ "subtitle": "Copilot, data agenci, wzorce architektury i obrona projektu",
+ "description": "Poznasz Copilota w całym Fabric, Fabric data agentów, AI functions i podstawy Data Science z MLflow. Złożysz wszystkie klocki kursu w sprawdzone architektury referencyjne, zaplanujesz migracje z Premium, Synapse i Dataflow Gen1, a na koniec obronisz kompletny projekt dla sieci handlowej i wybierzesz ścieżkę certyfikacji DP-600 lub DP-700.",
+ "icon": "🏆",
+ "color": "#EC4899",
+ "lessons": [
+  {
+   "id": "f12-l1",
+   "title": "Copilot w całym Fabric: co potrafi, a czego nie",
+   "subtitle": "Od raportu Power BI po notebook i Warehouse: asystent AI, który jest tak dobry, jak twój model danych.",
+   "minutes": 30,
+   "objectives": [
+    "Wymienisz doświadczenia Copilota w Power BI, Data Factory, Data Engineering/Science, Warehouse i Real-Time Intelligence",
+    "Opiszesz wymagania: capacity F2+ (nie trial), ustawienia tenantu, Fabric Copilot capacity, przetwarzanie danych",
+    "Przygotujesz semantic model pod Copilota za pomocą \"Prep data for AI\"",
+    "Ocenisz, gdzie Copilot przyspiesza pracę, a gdzie wymaga weryfikacji"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Pierwsze demo Copilota w Power BI zwykle robi wrażenie: „zbuduj stronę raportu z analizą sprzedaży wg regionów” i po kilkunastu sekundach są wizualizacje. Drugie demo, już na twoim prawdziwym modelu z kolumnami `Kol1`, `Measure 23` i tabelą `FactTable_v2_final`, bywa rozczarowujące.\n\nTo nie przypadek. Copilot w Fabric to **asystent oparty na dużym modelu językowym**, który pracuje na metadanych i danych, do których masz dostęp. Jeśli twój model jest nieczytelny dla człowieka, będzie nieczytelny i dla AI."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Nowy, bardzo szybki stażysta",
+     "text": "Copilot to stażysta, który zna SQL, DAX, PySpark i KQL lepiej niż większość ludzi i pisze w sekundę. Ale **nie zna twojej firmy**: nie wie, że „przychód” to netto bez zwrotów ani że `Region` w tabeli klientów to coś innego niż w tabeli sklepów. Im lepiej go wdrożysz (opisy, synonimy, instrukcje), tym lepiej pracuje. I zawsze sprawdzasz jego pracę przed wysłaniem do zarządu."
+    },
+    {
+     "type": "heading",
+     "text": "Gdzie jest Copilot"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Workload",
+      "Co robi Copilot",
+      "Status (XII 2026)"
+     ],
+     "rows": [
+      [
+       "Power BI – raport",
+       "Podsumowania, odpowiedzi na pytania o raport, tworzenie stron, opisy w narracji",
+       "Panel Copilota w raporcie: GA"
+      ],
+      [
+       "Power BI – modelowanie",
+       "Pisanie i wyjaśnianie zapytań w DAX query view, opisy miar",
+       "Część funkcji w preview"
+      ],
+      [
+       "Data Factory",
+       "Generowanie kroków Power Query w Dataflow Gen2, pomoc przy pipeline",
+       "Preview"
+      ],
+      [
+       "Data Engineering / Science",
+       "Czat i uzupełnianie kodu w notebookach, wyjaśnianie i naprawa błędów",
+       "Preview"
+      ],
+      [
+       "Data Warehouse / SQL",
+       "NL → T-SQL, uzupełnianie kodu, wyjaśnianie i naprawa zapytań",
+       "Preview"
+      ],
+      [
+       "Real-Time Intelligence",
+       "NL → KQL w queryset i dashboardach",
+       "Preview"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Status się zmienia",
+     "text": "Microsoft rozwija Copilota co miesiąc. Na grudzień 2026 dokumentacja podaje, że **panel Copilota w raporcie Power BI jest GA**, a doświadczenia Copilota w Data Factory, Data Engineering, Data Science, Data Warehouse i Real-Time Intelligence są w preview. „Standalone Copilot” w Power BI oraz Copilot w aplikacjach są wycofywane na rzecz nowego, ogólnego Copilota dla Power BI i Fabric. Zanim obiecasz coś biznesowi, sprawdź stronę statusu funkcji AI."
+    },
+    {
+     "type": "heading",
+     "text": "Wymagania i rozliczenie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Capacity F2 lub wyższa (albo P SKU)** – od 2025 roku Copilot nie wymaga już F64. **Nie działa na capacity trial.**",
+      "**Ustawienia tenantu** – Copilot jest domyślnie włączony na płatnych capacity, ale administrator może go ograniczyć do grup użytkowników lub workspace'ów.",
+      "**Region i przetwarzanie danych** – usługa Azure OpenAI dla Copilota działa w wybranych regionach USA i w EU Data Boundary. Dla capacity poza nimi prompty mogą być przetwarzane w innym regionie, co wymaga zgody administratora.",
+      "**Zużycie CU** – operacje Copilota zużywają CU capacity (głównie jako background). Można je też rozliczać na osobnej **Fabric Copilot capacity (FCC)** albo przez on-demand billing."
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Fabric Copilot capacity",
+     "text": "FCC to capacity, na którą administrator kieruje zużycie Copilota wybranych użytkowników. Dzięki temu np. analityk, którego raporty leżą na Pro lub na małej capacity, może korzystać z Copilota w Power BI Desktop, a koszt AI nie podnosi tła produkcyjnej capacity z raportami. To łączy się z lekcją 6 modułu 11 o strategii wielu capacity."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Jak Copilot odpowiada na pytanie w raporcie",
+     "caption": "Copilot nie „widzi” całej bazy. Dostaje metadane i wyniki zapytań, do których ty masz dostęp – RLS nadal działa.",
+     "items": [
+      {
+       "label": "Twoje pytanie",
+       "sub": "w panelu Copilota"
+      },
+      {
+       "label": "Kontekst",
+       "sub": "metadane modelu, instrukcje AI"
+      },
+      {
+       "label": "LLM",
+       "sub": "Azure OpenAI w Fabric"
+      },
+      {
+       "label": "Zapytanie DAX",
+       "sub": "z twoimi uprawnieniami i RLS"
+      },
+      {
+       "label": "Odpowiedź",
+       "sub": "tekst, wizual, do weryfikacji"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Prep data for AI: przygotuj model"
+    },
+    {
+     "type": "text",
+     "text": "Power BI ma zestaw narzędzi **\"Prep data for AI\"** (w preview), dostępny w usłudze i w Power BI Desktop. To trzy elementy, które mówią Copilotowi, jak rozumieć twój model:"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**AI data schema** – wybierasz podzbiór tabel, kolumn i miar, które Copilot ma brać pod uwagę. Mniej szumu = lepsze odpowiedzi.",
+      "**Verified answers** – zatwierdzone odpowiedzi (wizualizacje) na typowe pytania; Copilot pokaże je, gdy użytkownik zada podobne pytanie.",
+      "**AI instructions** – instrukcje w języku naturalnym: definicje biznesowe, preferencje, reguły („przychód zawsze netto”, „rok fiskalny zaczyna się w lipcu”)."
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Do tego dochodzą klasyczne dobre praktyki, które znasz z modelowania: **czytelne nazwy** tabel, kolumn i miar, **opisy**, **synonimy** (z czasów Q&A), **ukryte kolumny techniczne**, porządny **star schema**. Model można oznaczyć jako zatwierdzony dla Copilota („Approved for Copilot”)."
+    },
+    {
+     "type": "code",
+     "language": "dax",
+     "title": "Przykład: Copilot w DAX query view",
+     "code": "-- Prompt: \"Pokaż sprzedaż i marżę wg roku i kategorii, tylko 2025-2026\"\nEVALUATE\nSUMMARIZECOLUMNS (\n    'Date'[Year],\n    'Product'[Category],\n    TREATAS ( { 2025, 2026 }, 'Date'[Year] ),\n    \"Sales\", [Total Sales],\n    \"Margin %\", [Margin %]\n)\nORDER BY 'Date'[Year], 'Product'[Category]",
+     "caption": "Tak może wyglądać zapytanie zaproponowane przez Copilota. Działa dobrze, bo model ma czytelne nazwy (`Total Sales`, `Margin %`). Twoja rola: sprawdzić filtry, kontekst i czy użyto właściwych miar, a nie „surowych” kolumn."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f12-l1-c1",
+      "type": "single",
+      "question": "Firma ma tylko capacity trial i Pro dla wszystkich. Kierownik chce „włączyć Copilota w raportach”. Co jest potrzebne?",
+      "options": [
+       "Płatna capacity Fabric F2+ (lub P SKU), np. jako Fabric Copilot capacity",
+       "Wystarczy licencja Pro",
+       "Trial w zupełności wystarczy",
+       "F64 to minimum"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Copilot wymaga płatnej capacity F2+ lub P SKU i nie działa na trialu. Od 2025 roku nie trzeba F64. Sama licencja Pro nie daje dostępu do Copilota."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Co Copilot robi dobrze, a co źle"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Dobrze",
+      "points": [
+       "Szkic kodu SQL, DAX, PySpark, KQL i M na podstawie opisu",
+       "Wyjaśnianie cudzego kodu i komunikatów błędów",
+       "Pierwsza wersja strony raportu i podsumowania narracyjne",
+       "Szybkie pytania ad hoc na dobrze opisanym modelu"
+      ]
+     },
+     "right": {
+      "title": "Słabo lub ryzykownie",
+      "points": [
+       "Niejasne pojęcia biznesowe bez instrukcji",
+       "Model z technicznymi nazwami i bez opisów",
+       "Złożona logika (np. time intelligence z niestandardowym kalendarzem) bez weryfikacji",
+       "Decyzje, których nikt nie sprawdził – odpowiedź może brzmieć pewnie i być błędna"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Zasada czterech oczu dla AI",
+     "text": "Traktuj wynik Copilota jak pull request od nowej osoby w zespole: czytasz, testujesz, porównujesz z liczbami, które znasz. W szczególności sprawdzaj **filtry i kontekst** (czy miara liczy to, co myślisz) oraz **źródło danych** (czy Copilot nie użył kolumny zamiast miary)."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj workload do zadania Copilota",
+     "pairs": [
+      {
+       "left": "Power BI",
+       "right": "podsumowanie strony raportu"
+      },
+      {
+       "left": "Dataflow Gen2",
+       "right": "kroki Power Query z opisu"
+      },
+      {
+       "left": "Notebook",
+       "right": "kod PySpark i naprawa błędu"
+      },
+      {
+       "left": "Warehouse",
+       "right": "T-SQL z pytania w języku naturalnym"
+      },
+      {
+       "left": "KQL queryset",
+       "right": "zapytanie KQL o zdarzenia"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "W praktyce usłyszysz",
+     "text": "„Zrób model Copilot-ready” – nazwy, opisy, AI data schema i instrukcje. „Daj to na FCC” – rozlicz Copilota na Fabric Copilot capacity. „Copilot halucynuje miarę” – wymyślił logikę lub użył złej kolumny. „Dodaj verified answer na to pytanie” – zatwierdzona odpowiedź. „Copilot zjada CU” – zużycie AI widoczne w Capacity Metrics."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twój model sprzedaży ma 40 tabel, w tym 15 technicznych, i miary w stylu `m_SalesAmt_v3`. Zarząd chce pytać Copilota o wyniki. Jakie trzy rzeczy zrobisz, zanim go udostępnisz?",
+     "answer": "1) Uporządkuję model: czytelne nazwy miar i kolumn, opisy, ukrycie tabel i kolumn technicznych, synonimy. 2) Skonfiguruję Prep data for AI: AI data schema ograniczony do potrzebnych tabel i miar, AI instructions z definicjami biznesowymi (np. przychód netto, rok fiskalny) oraz verified answers dla 10–20 najczęstszych pytań zarządu. 3) Przetestuję typowe pytania, sprawdzę wyniki z istniejącymi raportami i ustalę, na której capacity (lub FCC) liczy się zużycie Copilota."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Copilot jest w Power BI, Data Factory, notebookach, Warehouse/SQL i Real-Time Intelligence; panel Copilota w raporcie jest GA, wiele innych doświadczeń jest w preview.",
+      "Wymaga płatnej capacity F2+ lub P SKU (nie trial), zużywa CU i może być rozliczany na Fabric Copilot capacity.",
+      "Działa z uprawnieniami użytkownika – RLS i uprawnienia nadal obowiązują.",
+      "\"Prep data for AI\": AI data schema, verified answers i AI instructions, plus klasyczne dobre praktyki modelowania.",
+      "Wynik Copilota zawsze weryfikujesz – to szybki stażysta, nie wyrocznia."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Copilot in Fabric",
+     "definition": "Asystent oparty na dużym modelu językowym, wbudowany w workloady Fabric i Power BI, pomagający pisać kod, budować raporty i odpowiadać na pytania."
+    },
+    {
+     "term": "Fabric Copilot capacity (FCC)",
+     "definition": "Capacity, na którą administrator kieruje rozliczenie zużycia Copilota wybranych użytkowników, niezależnie od capacity z treściami."
+    },
+    {
+     "term": "Prep data for AI",
+     "definition": "Zestaw narzędzi Power BI (preview) do przygotowania semantic model dla Copilota: AI data schema, verified answers, AI instructions."
+    },
+    {
+     "term": "AI data schema",
+     "definition": "Wybrany podzbiór tabel, kolumn i miar modelu, które Copilot bierze pod uwagę przy odpowiedziach."
+    },
+    {
+     "term": "Verified answers",
+     "definition": "Zatwierdzone przez autora odpowiedzi (wizualizacje) na typowe pytania, pokazywane przez Copilota przy podobnych pytaniach."
+    },
+    {
+     "term": "AI instructions",
+     "definition": "Instrukcje w języku naturalnym z kontekstem biznesowym i regułami, które Copilot uwzględnia przy odpowiedziach."
+    },
+    {
+     "term": "Hallucination",
+     "definition": "Sytuacja, w której model AI generuje pewnie brzmiącą, ale błędną odpowiedź lub logikę."
+    },
+    {
+     "term": "EU Data Boundary",
+     "definition": "Zobowiązanie Microsoftu do przetwarzania i przechowywania danych klientów z UE w obrębie UE, istotne dla miejsca działania Copilota."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Overview of Copilot in Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/copilot-fabric-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Wszystkie doświadczenia Copilota w Fabric, wymagania i regiony."
+    },
+    {
+     "title": "Overview of Copilot for Power BI",
+     "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-introduction",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Możliwości Copilota w Power BI, status GA/preview i wymagania."
+    },
+    {
+     "title": "Prepare your data for AI",
+     "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-prepare-data-ai",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "AI data schema, verified answers i AI instructions krok po kroku."
+    },
+    {
+     "title": "Copilot and AI feature state",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/copilot-ai-feature-state",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 5,
+     "note": "Aktualny status (GA/preview) poszczególnych funkcji AI – sprawdzaj przed obietnicami."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f12-l1-q1",
+     "type": "single",
+     "question": "Copilot w raporcie daje błędne wyniki dla „przychodu”, bo model ma trzy miary: `Rev`, `Revenue_gross`, `Rev_net_final`. Co pomoże najbardziej?",
+     "options": [
+      "Uporządkować nazwy i opisy miar oraz dodać AI instructions z definicją przychodu",
+      "Przenieść model na większą capacity",
+      "Wyłączyć RLS",
+      "Przełączyć model na DirectQuery"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Copilot opiera się na metadanych i kontekście. Czytelne nazwy, opisy i instrukcje biznesowe usuwają niejednoznaczność. Większa capacity ani tryb przechowywania nie zmienią rozumienia pojęć, a wyłączanie RLS to błąd bezpieczeństwa."
+    },
+    {
+     "id": "f12-l1-q2",
+     "type": "truefalse",
+     "question": "Copilot w Power BI może pokazać użytkownikowi dane, których nie widzi on w raporcie z powodu RLS.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Copilot wykonuje zapytania z uprawnieniami użytkownika, więc RLS i inne zabezpieczenia nadal działają."
+    },
+    {
+     "id": "f12-l1-q3",
+     "type": "multi",
+     "question": "Które stwierdzenia o wymaganiach Copilota w Fabric są prawdziwe? Zaznacz wszystkie poprawne.",
+     "options": [
+      "Wymaga płatnej capacity F2+ lub P SKU",
+      "Nie działa na capacity trial",
+      "Zużywa CU, które widać w Capacity Metrics",
+      "Wymaga co najmniej F64"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Od 2025 roku wystarczy F2+ (lub P SKU), trial nie jest obsługiwany, a zużycie Copilota obciąża capacity (lub FCC). Wymóg F64 został zniesiony."
+    },
+    {
+     "id": "f12-l1-q4",
+     "type": "single",
+     "question": "Dyrektor finansowy chce, by Copilot zawsze pokazywał tę samą, zatwierdzoną wizualizację na pytanie „jaka jest marża w tym kwartale?”. Której funkcji użyjesz?",
+     "options": [
+      "Verified answers",
+      "AI data schema",
+      "Row-level security",
+      "Deployment pipelines"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Verified answers to zatwierdzone odpowiedzi na typowe pytania. AI data schema ogranicza zakres modelu, RLS filtruje dane, a deployment pipelines służą do wdrożeń."
+    },
+    {
+     "id": "f12-l1-q5",
+     "type": "single",
+     "question": "Zespół chce używać Copilota w notebookach, ale nie chce, by jego zużycie podnosiło obciążenie produkcyjnej capacity z raportami. Jakie rozwiązanie zaproponujesz?",
+     "options": [
+      "Rozliczanie Copilota na osobnej Fabric Copilot capacity lub przez on-demand billing",
+      "Wyłączenie smoothingu",
+      "Uruchamianie Copilota tylko w nocy",
+      "Przeniesienie notebooków do trialu"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "FCC lub on-demand billing oddzielają koszt Copilota od capacity z raportami. Smoothingu nie da się wyłączyć, pora dnia nie zmienia przynależności do capacity, a trial nie obsługuje Copilota."
+    }
+   ]
+  },
+  {
+   "id": "f12-l2",
+   "title": "Fabric data agents i AI functions",
+   "subtitle": "Rozmowa z danymi w języku naturalnym i LLM jako kolejna kolumna w twoim ETL.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, czym jest \"Fabric data agent\" i czym różni się od Copilota",
+    "Skonfigurujesz agenta: źródła danych, tabele, instrukcje i przykładowe zapytania",
+    "Opiszesz grounding, bezpieczeństwo i ograniczenia agentów (tylko odczyt, uprawnienia, regiony)",
+    "Użyjesz AI functions do wzbogacania danych w notebooku i wskażesz ryzyka kosztowe"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Copilot z poprzedniej lekcji pomaga **tobie** – twórcy – w pracy w Fabric. Ale biznes chce czegoś innego: „chcę zapytać na Teams, ile sprzedaliśmy w Krakowie w zeszłym tygodniu, i dostać odpowiedź”. Do tego służy **\"Fabric data agent\"** (dawniej „AI skill”) – konfigurowalny, współdzielony agent konwersacyjny, który odpowiada na pytania o dane w OneLake.\n\nDruga część lekcji to **AI functions** – sposób, by użyć modelu językowego jak zwykłej funkcji w transformacji: sklasyfikować opinie klientów, wyciągnąć dane z opisów, przetłumaczyć teksty."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Bibliotekarz z kartą dostępu",
+     "text": "Data agent to bibliotekarz, któremu przydzieliłeś kilka regałów (źródła danych), dałeś regulamin (instrukcje) i ściągawkę z typowymi pytaniami (przykładowe zapytania). Kiedy czytelnik pyta, bibliotekarz wybiera właściwy regał i szuka odpowiedzi – ale **zawsze z kartą dostępu czytelnika**. Jeśli czytelnik nie ma prawa wejść do archiwum, bibliotekarz też go tam nie wpuści. I nigdy niczego w książkach nie poprawia: tylko czyta."
+    },
+    {
+     "type": "heading",
+     "text": "Data agent vs Copilot"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Copilot w Fabric",
+      "points": [
+       "Asystent wbudowany w narzędzia (notebook, raport, Warehouse)",
+       "Pomaga twórcy pisać kod i budować treści",
+       "Kontekst: element, nad którym pracujesz",
+       "Nie jest osobnym itemem do udostępniania"
+      ]
+     },
+     "right": {
+      "title": "Fabric data agent",
+      "points": [
+       "Osobny item w workspace, konfigurowany i udostępniany",
+       "Odpowiada na pytania biznesowe użytkowników",
+       "Kontekst: wybrane źródła, tabele, instrukcje, przykłady",
+       "Dostępny też w Microsoft 365 Copilot, Copilot Studio, Teams, Azure AI Foundry"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Jak działa data agent"
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Od pytania do odpowiedzi",
+     "caption": "Agent wybiera źródło, generuje zapytanie tylko do odczytu, wykonuje je z uprawnieniami użytkownika i formatuje wynik.",
+     "items": [
+      {
+       "label": "Pytanie",
+       "sub": "„sprzedaż w Krakowie w tyg. 48?”"
+      },
+      {
+       "label": "Wybór źródła",
+       "sub": "na podstawie instrukcji i schematu"
+      },
+      {
+       "label": "Generowanie zapytania",
+       "sub": "NL2SQL, NL2DAX lub NL2KQL"
+      },
+      {
+       "label": "Wykonanie",
+       "sub": "uprawnienia użytkownika, RLS"
+      },
+      {
+       "label": "Odpowiedź",
+       "sub": "tabela, podsumowanie"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Agent obsługuje do **pięciu źródeł danych** w dowolnej kombinacji: \"Lakehouse\", \"Warehouse\", Power BI \"semantic model\", baza KQL (Eventhouse), \"mirrored database\", a także ontologia z **Fabric IQ** (w preview) i Microsoft Graph. Dla każdego źródła wybierasz konkretne tabele. Dla relacyjnych źródeł agent generuje SQL, dla modeli semantycznych DAX, dla Eventhouse KQL.\n\nNa grudzień 2026 data agent jest funkcją **GA**, a jego integracja z Copilot Studio również jest GA. Niektóre elementy, np. przykładowe zapytania dla modeli semantycznych czy integracje z Purview, są w preview."
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "Gdzie użytkownicy spotkają data agenta",
+     "caption": "Ten sam agent, skonfigurowany raz w workspace, może być używany w wielu kanałach – zawsze z uprawnieniami pytającego.",
+     "center": "Fabric data agent",
+     "items": [
+      {
+       "label": "Fabric",
+       "sub": "czat w itemie agenta"
+      },
+      {
+       "label": "Microsoft 365 Copilot",
+       "sub": "pytania w aplikacjach M365"
+      },
+      {
+       "label": "Copilot Studio",
+       "sub": "własne agenty, publikacja w Teams"
+      },
+      {
+       "label": "Azure AI Foundry",
+       "sub": "agenci i aplikacje AI"
+      },
+      {
+       "label": "API / SDK",
+       "sub": "integracje programistyczne"
+      }
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "Konfiguracja dobrego agenta",
+     "steps": [
+      {
+       "title": "Wybierz źródła",
+       "text": "Najlepiej gold: dobrze opisany semantic model lub tabele z czytelnymi nazwami. Nie dawaj agentowi bronze."
+      },
+      {
+       "title": "Wybierz tabele",
+       "text": "Tylko te, które są potrzebne do typowych pytań. Mniej tabel = mniej pomyłek."
+      },
+      {
+       "title": "Napisz instrukcje agenta",
+       "text": "Kiedy użyć którego źródła, definicje biznesowe, format odpowiedzi, język."
+      },
+      {
+       "title": "Dodaj przykładowe zapytania",
+       "text": "Pary pytanie–zapytanie dla najczęstszych pytań (do 100 na źródło). Uczą agenta twojego stylu."
+      },
+      {
+       "title": "Testuj i diagnozuj",
+       "text": "Zadawaj trudne pytania, oglądaj wygenerowane zapytania w diagnostyce, poprawiaj instrukcje."
+      },
+      {
+       "title": "Publikuj i udostępnij",
+       "text": "Udostępnij agenta, podłącz do Copilot Studio lub Microsoft 365 Copilot; wersjonuj w Git."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Grounding: odpowiedź z twoich danych, nie z „wiedzy” modelu",
+     "text": "**Grounding** oznacza, że odpowiedź opiera się na wyniku zapytania do twoich danych, a nie na ogólnej wiedzy modelu językowego. Data agent jest „ugruntowany” przez zapytanie, które wykonuje. Dlatego jakość odpowiedzi zależy od jakości danych, nazw i instrukcji – i dlatego warto oglądać wygenerowane zapytanie, a nie tylko tekst odpowiedzi."
+    },
+    {
+     "type": "heading",
+     "text": "Bezpieczeństwo i ograniczenia"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Tylko odczyt** – agent generuje wyłącznie zapytania odczytujące; nie zmienia danych i nie uruchamia notebooków ani zadań.",
+      "**Uprawnienia użytkownika** – zapytania idą z tożsamością pytającego; RLS i CLS działają. Udostępnienie agenta **nie daje** dostępu do danych źródłowych.",
+      "**Purview** – zasady DLP i ograniczenia dostępu na źródłach mogą zablokować zapytanie lub dać niepełną odpowiedź.",
+      "**Regiony** – agent nie wykona zapytania, jeśli capacity źródła jest w innym regionie niż capacity agenta.",
+      "**Pliki w Lakehouse** – agent czyta tabele, nie luźne pliki CSV/JSON w sekcji Files."
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f12-l2-c1",
+      "type": "single",
+      "question": "Udostępniłeś agenta handlowcom. Jeden z nich nie ma uprawnień do modelu „Finance”, który jest źródłem agenta. Co się stanie, gdy zapyta o marżę?",
+      "options": [
+       "Agent nie odczyta danych z tego modelu dla tego użytkownika – działa z jego uprawnieniami",
+       "Agent odpowie, bo udostępnienie agenta daje dostęp do źródeł",
+       "Agent skopiuje dane do lakehouse'a handlowca",
+       "Agent poprosi administratora o zgodę"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Data agent wykonuje zapytania z tożsamością użytkownika. Udostępnienie agenta nie nadaje uprawnień do jego źródeł danych. Agent niczego nie kopiuje i nie zarządza uprawnieniami."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "AI functions: LLM jako kolumna"
+    },
+    {
+     "type": "text",
+     "text": "**AI functions** to gotowe funkcje, które wywołują model językowy na każdym wierszu danych – w notebooku (pandas i PySpark), a w części także w \"Dataflow Gen2\" i w T-SQL w \"Warehouse\". Dostępne są m.in.: `ai.analyze_sentiment`, `ai.classify`, `ai.extract`, `ai.summarize`, `ai.translate`, `ai.fix_grammar`, `ai.similarity`, `ai.embed` i `ai.generate_response`. Działają w Fabric Runtime 1.3 i nowszych, a domyślnie korzystają z modelu z rodziny GPT dostarczanego przez Fabric – bez własnego klucza Azure OpenAI."
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "Klasyfikacja i sentyment opinii klientów (pandas)",
+     "code": "import synapse.ml.aifunc as aifunc\nimport pandas as pd\n\ndf = spark.read.table(\"silver.customer_reviews\") \\\n          .limit(1000).toPandas()\n\n# Sentyment: positive / negative / mixed / neutral\ndf[\"sentiment\"] = df[\"review_text\"].ai.analyze_sentiment()\n\n# Własne kategorie biznesowe\ndf[\"topic\"] = df[\"review_text\"].ai.classify(\n    \"dostawa\", \"jakość\", \"cena\", \"obsługa\", \"inne\")\n\ndisplay(df[[\"review_text\", \"sentiment\", \"topic\"]])",
+     "caption": "Każde wywołanie to zapytanie do modelu językowego dla każdego wiersza. Zwróć uwagę na `.limit(1000)` – zacznij od próbki, sprawdź jakość i koszt, a dopiero potem uruchamiaj na całej tabeli. Wynik zapisz do tabeli silver/gold, żeby nie liczyć go ponownie."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Koszt rośnie z liczbą wierszy",
+     "text": "AI functions zużywają CU (w Capacity Metrics widać je jako osobną grupę operacji) proporcjonalnie do liczby i długości przetwarzanych tekstów. Klasyfikacja 50 milionów opinii przy każdym nocnym ładowaniu to przepis na throttling. Przetwarzaj **przyrostowo** (tylko nowe wiersze), zapisuj wyniki i rozważ on-demand billing dla kategorii AI."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj funkcję do zadania",
+     "pairs": [
+      {
+       "left": "ai.classify",
+       "right": "przypisz opinię do kategorii"
+      },
+      {
+       "left": "ai.extract",
+       "right": "wyciągnij numer zamówienia z e-maila"
+      },
+      {
+       "left": "ai.translate",
+       "right": "przetłumacz opisy produktów"
+      },
+      {
+       "left": "ai.summarize",
+       "right": "streść długą notatkę serwisową"
+      },
+      {
+       "left": "ai.analyze_sentiment",
+       "right": "oceń nastrój recenzji"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "Od „AI skill” do Fabric IQ",
+     "text": "Data agent zadebiutował w 2024 roku jako „AI skill”. W 2025 roku zmienił nazwę na \"Fabric data agent\", a na Ignite 2025 Microsoft ogłosił **Fabric IQ** z nowym itemem **ontology** (w preview) – formalnym modelem biznesu (encje, relacje, reguły), z którego agenci mogą korzystać zamiast surowych schematów. Kierunek jest jasny: im lepiej opisany semantycznie jest twój świat danych, tym lepiej działa AI."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "W praktyce usłyszysz",
+     "text": "„Postawmy data agenta na modelu sprzedaży” – agent z semantic model jako źródłem. „Dodaj few-shoty” – przykładowe pary pytanie–zapytanie. „Agent jest ugruntowany na goldzie” – źródłem są tabele gold. „Przepuśćmy opinie przez ai.classify” – AI function w notebooku. „Wystaw agenta w Copilot Studio” – integracja z Teams i Microsoft 365 Copilot."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Dział obsługi klienta chce: (1) pytać w Teams o liczbę zgłoszeń wg kategorii i (2) mieć automatyczną kategoryzację nowych zgłoszeń z treści e-maili. Które narzędzia wybierzesz i jak je połączysz?",
+     "answer": "Najpierw AI functions w notebooku (np. `ai.classify` i `ai.extract`) uruchamianym przyrostowo w pipeline: nowe zgłoszenia z silver dostają kategorię i wyciągnięte pola, wynik ląduje w tabeli gold. Na tej tabeli (lub na semantic model zbudowanym na niej) konfigurujesz Fabric data agenta z instrukcjami i przykładowymi zapytaniami, a następnie publikujesz go przez Copilot Studio w Teams. Dzięki temu AI liczy kategorię raz, a agent tylko czyta gotowe dane z uprawnieniami użytkownika."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"Fabric data agent\" to współdzielony, konfigurowalny agent Q&A nad danymi w OneLake (GA), dostępny też w Copilot Studio, Microsoft 365 Copilot i Teams.",
+      "Do 5 źródeł: Lakehouse, Warehouse, semantic model, KQL database, mirrored database, ontology; generuje SQL, DAX lub KQL.",
+      "Jakość = dobre źródła (gold), wybrane tabele, instrukcje i przykładowe zapytania; grounding na wyniku zapytania.",
+      "Tylko odczyt, z uprawnieniami użytkownika; RLS/CLS i Purview obowiązują; źródło i agent muszą być w tym samym regionie.",
+      "AI functions (ai.classify, ai.extract, ai.summarize…) to LLM w transformacjach; licz przyrostowo i pilnuj zużycia CU."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Fabric data agent",
+     "definition": "Konfigurowalny item Fabric (dawniej AI skill), który odpowiada na pytania w języku naturalnym, generując zapytania tylko do odczytu do wybranych źródeł danych."
+    },
+    {
+     "term": "Grounding",
+     "definition": "Opieranie odpowiedzi AI na konkretnych danych (np. wyniku zapytania), a nie na ogólnej wiedzy modelu językowego."
+    },
+    {
+     "term": "NL2SQL / NL2DAX / NL2KQL",
+     "definition": "Zamiana pytania w języku naturalnym na zapytanie SQL, DAX lub KQL przez agenta."
+    },
+    {
+     "term": "Example queries",
+     "definition": "Przykładowe pary pytanie–zapytanie, które podpowiadają agentowi, jak odpowiadać na typowe pytania."
+    },
+    {
+     "term": "Agent instructions",
+     "definition": "Instrukcje opisujące agentowi, kiedy używać którego źródła, definicje biznesowe i format odpowiedzi."
+    },
+    {
+     "term": "AI functions",
+     "definition": "Funkcje w Fabric (pandas, PySpark, częściowo Dataflow Gen2 i T-SQL) wywołujące model językowy na każdym wierszu danych."
+    },
+    {
+     "term": "Fabric IQ",
+     "definition": "Warstwa semantyczna Fabric ogłoszona na Ignite 2025, z itemem ontology (preview) opisującym encje i relacje biznesowe dla agentów."
+    },
+    {
+     "term": "Copilot Studio",
+     "definition": "Narzędzie Microsoftu do budowy i publikacji agentów, np. w Teams i Microsoft 365 Copilot; może używać Fabric data agentów."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Fabric data agent concepts",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-science/concept-data-agent",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Jak działa agent, źródła danych, bezpieczeństwo i ograniczenia."
+    },
+    {
+     "title": "Create a Fabric data agent",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-science/how-to-create-data-agent",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Instrukcja krok po kroku: źródła, tabele, instrukcje, przykłady."
+    },
+    {
+     "title": "AI functions overview",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-science/ai-functions/overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Lista funkcji, wymagania runtime i przykłady dla pandas, PySpark i T-SQL."
+    },
+    {
+     "title": "What is Fabric IQ?",
+     "url": "https://learn.microsoft.com/en-us/fabric/iq/overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Ontology i semantyczny fundament dla agentów AI."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f12-l2-q1",
+     "type": "single",
+     "question": "Użytkownik pyta agenta: „usuń duplikaty klientów z tabeli”. Jak zareaguje data agent?",
+     "options": [
+      "Odmówi lub nie wykona zmiany – agent generuje tylko zapytania odczytujące",
+      "Wykona DELETE na tabeli",
+      "Uruchomi notebook czyszczący dane",
+      "Utworzy kopię tabeli bez duplikatów"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Fabric data agent jest wyłącznie do odczytu: nie modyfikuje danych i nie uruchamia notebooków ani zadań."
+    },
+    {
+     "id": "f12-l2-q2",
+     "type": "multi",
+     "question": "Które elementy poprawiają trafność odpowiedzi data agenta? Zaznacz wszystkie poprawne.",
+     "options": [
+      "Instrukcje agenta z definicjami biznesowymi",
+      "Przykładowe pary pytanie–zapytanie",
+      "Ograniczenie tabel do potrzebnych",
+      "Dodanie wszystkich tabel bronze jako źródeł"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Instrukcje, przykłady i wąski zakres tabel pomagają agentowi wybrać właściwe źródło i zapytanie. Surowe tabele bronze zwiększają szum i ryzyko błędów."
+    },
+    {
+     "id": "f12-l2-q3",
+     "type": "truefalse",
+     "question": "Udostępnienie Fabric data agenta użytkownikowi automatycznie daje mu uprawnienia do odczytu źródeł danych agenta.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Agent działa z tożsamością użytkownika, a jego udostępnienie nie nadaje uprawnień do źródeł. Uprawnienia do danych trzeba nadać osobno."
+    },
+    {
+     "id": "f12-l2-q4",
+     "type": "single",
+     "question": "Notebook co noc uruchamia ai.classify na całej tabeli 40 mln opinii, a capacity jest rano throttlowana. Co zmienisz najpierw?",
+     "options": [
+      "Klasyfikować tylko nowe wiersze i zapisywać wynik w tabeli",
+      "Zamienić ai.classify na ai.summarize",
+      "Przenieść notebook na godzinę 23:00",
+      "Wyłączyć V-Order"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Przetwarzanie przyrostowe drastycznie zmniejsza liczbę wywołań modelu i zużycie CU. Inna funkcja nie zmniejszy kosztu, przesunięcie w czasie niewiele daje przy 24-godzinnym smoothingu, a V-Order nie ma tu znaczenia."
+    },
+    {
+     "id": "f12-l2-q5",
+     "type": "single",
+     "question": "Data agent w workspace na capacity w North Europe ma źródło – lakehouse na capacity w France Central. Zapytania kończą się błędem. Dlaczego?",
+     "options": [
+      "Agent nie wykonuje zapytań do źródeł na capacity w innym regionie niż jego własna capacity",
+      "Lakehouse nie może być źródłem agenta",
+      "Brakuje licencji Copilot Studio",
+      "Agent wymaga F64"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "To udokumentowane ograniczenie: capacity źródła i agenta muszą być w tym samym regionie. Lakehouse jest obsługiwanym źródłem, a do samego agenta nie trzeba Copilot Studio ani F64."
+    }
+   ]
+  },
+  {
+   "id": "f12-l3",
+   "title": "Data Science w Fabric w pigułce",
+   "subtitle": "Eksperymenty, modele, MLflow i scoring – tyle, ile musi wiedzieć architekt BI, by rozmawiać z data scientistami.",
+   "minutes": 30,
+   "objectives": [
+    "Opiszesz cykl życia modelu ML w Fabric: dane, eksperyment, model, scoring, raport",
+    "Wyjaśnisz rolę MLflow, itemów \"Experiment\" i \"ML model\" oraz autologowania",
+    "Pokażesz, jak wyniki modelu trafiają do tabel gold i raportów Power BI (PREDICT, semantic link)",
+    "Wskażesz, kiedy użyć Fabric Data Science, a kiedy usług Azure AI Foundry"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Twoja firma chce w raporcie „ryzyko odejścia klienta” obok sprzedaży. Data scientist mówi: „wytrenuję model w notebooku, zalogujemy go w MLflow i zrobimy batch scoring do golda”. Nie musisz umieć trenować modeli, ale musisz rozumieć, **gdzie w twojej architekturze pojawiają się eksperymenty, modele i ich wyniki** – bo na końcu i tak trafią do twojego modelu semantycznego."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Kuchnia testowa i karta dań",
+     "text": "**Experiment** to kuchnia testowa: kucharz próbuje wielu przepisów (runów), notując składniki (parametry) i oceny degustatorów (metryki). **ML model** to przepis, który trafił do karty dań, w kolejnych wersjach. **Scoring** to gotowanie z tego przepisu dla gości, czyli liczenie predykcji na nowych danych. A raport Power BI to sala, gdzie goście w końcu jedzą."
+    },
+    {
+     "type": "heading",
+     "text": "Cykl życia modelu w Fabric"
+    },
+    {
+     "type": "diagram",
+     "kind": "cycle",
+     "title": "ML w Fabric",
+     "caption": "Wszystko dzieje się na danych w OneLake. Wyniki wracają do tabel Delta, które czyta Power BI.",
+     "center": "OneLake",
+     "items": [
+      {
+       "label": "Dane",
+       "sub": "tabele silver/gold w Lakehouse"
+      },
+      {
+       "label": "Eksploracja",
+       "sub": "notebook, Data Wrangler"
+      },
+      {
+       "label": "Trening",
+       "sub": "eksperyment, runy MLflow"
+      },
+      {
+       "label": "Rejestracja",
+       "sub": "ML model z wersjami"
+      },
+      {
+       "label": "Scoring",
+       "sub": "PREDICT, batch do tabeli"
+      },
+      {
+       "label": "Raport",
+       "sub": "Power BI, Direct Lake"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Fabric ma do tego workload **Data Science** z dwoma itemami: **\"Experiment\"** (zbiór runów treningowych z parametrami, metrykami i artefaktami) oraz **\"ML model\"** (zarejestrowany model w kolejnych wersjach). Pod spodem działa **MLflow** – otwarty standard śledzenia eksperymentów, ten sam, który znają ludzie z Databricks czy Azure Machine Learning. Kod piszesz w notebookach Sparka lub Pythona (moduł 6)."
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "Trening z autologowaniem MLflow",
+     "code": "import mlflow\nfrom sklearn.ensemble import RandomForestClassifier\n\nmlflow.set_experiment(\"churn-experiment\")\nmlflow.autolog()   # parametry, metryki i model zapisują się same\n\nwith mlflow.start_run():\n    model = RandomForestClassifier(n_estimators=200, max_depth=8)\n    model.fit(X_train, y_train)\n    mlflow.log_metric(\"test_accuracy\", model.score(X_test, y_test))",
+     "caption": "Ten kod tworzy (lub używa) item Experiment „churn-experiment” i zapisuje run. Autologowanie w Fabric jest domyślnie włączone dla popularnych bibliotek. Najlepszy run można zarejestrować jako ML model z wersją."
+    },
+    {
+     "type": "heading",
+     "text": "Od modelu do raportu"
+    },
+    {
+     "type": "text",
+     "text": "Model sam w sobie nie daje wartości biznesowej – musi policzyć predykcje dla klientów. W Fabric robisz to zwykle **wsadowo (batch scoring)**: funkcja **PREDICT** (np. przez `MLFlowTransformer` z SynapseML) stosuje zarejestrowaną wersję modelu do tabeli Delta i zapisuje wynik do nowej tabeli. Ta tabela trafia do warstwy gold, a stamtąd do modelu semantycznego przez Direct Lake. Raport po prostu pokazuje kolumnę „ryzyko odejścia”."
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "Batch scoring do tabeli gold",
+     "code": "from synapse.ml.predict import MLFlowTransformer\n\nscorer = MLFlowTransformer(\n    inputCols=feature_cols,\n    outputCol=\"churn_score\",\n    modelName=\"churn-model\",\n    modelVersion=3)\n\ncustomers = spark.read.table(\"silver.customer_features\")\nscorer.transform(customers) \\\n      .write.mode(\"overwrite\").saveAsTable(\"gold.customer_churn\")",
+     "caption": "PREDICT stosuje wersję 3 modelu „churn-model” do cech klientów i zapisuje wynik w gold. Ten notebook możesz uruchamiać w pipeline po nocnym ładowaniu, jak każdy inny krok ETL (moduł 5)."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Semantic link: most w drugą stronę",
+     "text": "Z modułu 6 pamiętasz **semantic link (SemPy)** – bibliotekę, która pozwala w notebooku czytać tabele i miary z semantic model. Data scientist może dzięki temu trenować model na **tych samych definicjach biznesowych**, które widzi zarząd w raportach (np. miarze `Net Revenue`), zamiast odtwarzać logikę od zera w Pythonie. To jedna z najbardziej niedocenianych zalet Fabric dla zespołów BI."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Narzędzie",
+      "Do czego",
+      "Dla kogo"
+     ],
+     "rows": [
+      [
+       "Notebook + MLflow",
+       "Pełna kontrola nad treningiem i eksperymentami",
+       "Data scientist"
+      ],
+      [
+       "AutoML / low-code",
+       "Szybkie modele bazowe bez pisania wszystkiego ręcznie",
+       "Analityk, citizen data scientist"
+      ],
+      [
+       "Data Wrangler",
+       "Eksploracja i czyszczenie danych z generowaniem kodu pandas",
+       "Analityk, data scientist"
+      ],
+      [
+       "AI functions",
+       "Gotowe zadania LLM na tekstach (lekcja 2)",
+       "Inżynier danych, analityk"
+      ],
+      [
+       "Azure AI Foundry / Azure ML",
+       "Wdrożenia czasu rzeczywistego, zaawansowane MLOps, własne LLM",
+       "Zespół ML/AI"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Fabric a Azure AI Foundry"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Fabric Data Science",
+      "points": [
+       "Modele trenowane blisko danych w OneLake",
+       "Batch scoring do tabel Delta",
+       "Wspólna capacity, governance i lineage z BI",
+       "Idealne dla predykcji w raportach i procesach wsadowych"
+      ]
+     },
+     "right": {
+      "title": "Azure AI Foundry / Azure ML",
+      "points": [
+       "Endpointy czasu rzeczywistego dla aplikacji",
+       "Zaawansowane MLOps i GPU do dużych modeli",
+       "Budowa własnych agentów i aplikacji AI",
+       "Integruje się z Fabric (np. data agenci, dane w OneLake)"
+      ]
+     }
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f12-l3-c1",
+      "type": "single",
+      "question": "Biznes chce w raporcie Power BI kolumnę „prawdopodobieństwo odejścia” aktualizowaną raz dziennie. Który wzorzec jest najprostszy w Fabric?",
+      "options": [
+       "Batch scoring (PREDICT) w notebooku po nocnym ładowaniu, wynik do tabeli gold czytanej przez Direct Lake",
+       "Endpoint czasu rzeczywistego wywoływany z każdej wizualizacji",
+       "Kolumna wyliczana DAX z formułą regresji wpisaną ręcznie",
+       "Eksport danych do Excela i model w VBA"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Przy odświeżaniu raz dziennie batch scoring do Delta jest najprostszy i najtańszy. Endpoint czasu rzeczywistego to nadmiarowa złożoność, a ręczne formuły w DAX czy VBA są nieutrzymywalne."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Połącz pojęcie z rolą",
+     "pairs": [
+      {
+       "left": "Experiment",
+       "right": "zbiór runów treningowych"
+      },
+      {
+       "left": "Run",
+       "right": "jedna próba treningu z parametrami i metrykami"
+      },
+      {
+       "left": "ML model",
+       "right": "zarejestrowany model w wersjach"
+      },
+      {
+       "left": "PREDICT",
+       "right": "batch scoring na tabeli Delta"
+      },
+      {
+       "left": "Semantic link",
+       "right": "czytanie miar modelu w notebooku"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Twoja rola jako architekta BI",
+     "text": "Nie musisz dobierać hiperparametrów. Ale zadbaj o: **(1)** dobre tabele cech w silver/gold, **(2)** to, by scoring był krokiem w orkiestracji z monitoringiem, **(3)** wersję modelu zapisaną obok wyniku (kolumna `model_version`), **(4)** opis kolumny predykcji w modelu semantycznym, żeby nikt nie pomylił prawdopodobieństwa z pewnością."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "W praktyce usłyszysz",
+     "text": "„Zalogowałem run w MLflow” – zapis treningu w eksperymencie. „Zarejestruj model i podbij wersję” – nowa wersja ML model. „Zrób batch scoring do golda” – PREDICT na tabeli i zapis wyniku. „Feature table w silverze” – tabela cech do trenowania. „To pójdzie przez semantic link” – notebook czyta miary z modelu semantycznego."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Data scientist chce trenować model churn na danych wyeksportowanych do CSV z twojego raportu. Jaką lepszą drogę zaproponujesz w Fabric?",
+     "answer": "Zamiast eksportu do CSV: model trenowany w notebooku Fabric bezpośrednio na tabelach silver/gold w OneLake (te same dane, bez kopii), a tam, gdzie potrzebne są definicje biznesowe, czytane przez semantic link z modelu semantycznego. Eksperymenty logowane w MLflow, model rejestrowany jako ML model, wynik scoringu zapisywany do tabeli gold i dołączany do modelu semantycznego przez Direct Lake. Całość w pipeline z monitoringiem i wersją modelu w danych."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Workload Data Science w Fabric to notebooki plus itemy \"Experiment\" i \"ML model\", oparte na MLflow.",
+      "Autologowanie MLflow zapisuje parametry, metryki i model; najlepszy run rejestrujesz jako wersję ML model.",
+      "Batch scoring (PREDICT, MLFlowTransformer) zapisuje predykcje do tabel Delta, które trafiają do gold i raportów.",
+      "Semantic link pozwala trenować na tych samych definicjach, które widzi biznes w Power BI.",
+      "Endpointy czasu rzeczywistego i zaawansowane MLOps to domena Azure AI Foundry / Azure ML, zintegrowanych z Fabric."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "MLflow",
+     "definition": "Otwarty standard i biblioteka do śledzenia eksperymentów, parametrów, metryk i wersji modeli ML; używany natywnie w Fabric."
+    },
+    {
+     "term": "Experiment",
+     "definition": "Item Fabric grupujący runy treningowe modelu wraz z ich parametrami, metrykami i artefaktami."
+    },
+    {
+     "term": "Run",
+     "definition": "Pojedyncze uruchomienie treningu modelu zapisane w eksperymencie."
+    },
+    {
+     "term": "ML model",
+     "definition": "Item Fabric przechowujący zarejestrowany model w kolejnych wersjach."
+    },
+    {
+     "term": "Autologging",
+     "definition": "Automatyczne zapisywanie parametrów, metryk i modelu przez MLflow podczas treningu."
+    },
+    {
+     "term": "PREDICT",
+     "definition": "Funkcja Fabric do wsadowego stosowania zarejestrowanego modelu do danych w tabelach Delta."
+    },
+    {
+     "term": "Batch scoring",
+     "definition": "Liczenie predykcji modelu dla wielu rekordów naraz, np. raz dziennie, z zapisem wyniku do tabeli."
+    },
+    {
+     "term": "Azure AI Foundry",
+     "definition": "Platforma Azure do budowy, wdrażania i zarządzania aplikacjami i agentami AI oraz modelami."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Data Science in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-science/data-science-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Przegląd workloadu i cyklu życia modelu w Fabric."
+    },
+    {
+     "title": "Machine learning experiments in Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-science/machine-learning-experiment",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Jak działają itemy Experiment i runy MLflow."
+    },
+    {
+     "title": "Autologging in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-science/mlflow-autologging",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Co i jak zapisuje się automatycznie podczas treningu."
+    },
+    {
+     "title": "Model scoring with PREDICT",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-science/model-scoring-predict",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Batch scoring zarejestrowanych modeli na tabelach Delta."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f12-l3-q1",
+     "type": "single",
+     "question": "Gdzie w Fabric zobaczysz porównanie metryk z 20 prób treningu tego samego modelu?",
+     "options": [
+      "W itemie Experiment (runy MLflow)",
+      "W aplikacji Capacity Metrics",
+      "W Deployment pipelines",
+      "W OneLake catalog jako endorsement"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Experiment grupuje runy z parametrami i metrykami, co pozwala je porównać. Capacity Metrics pokazuje zużycie CU, a pozostałe opcje dotyczą wdrożeń i governance."
+    },
+    {
+     "id": "f12-l3-q2",
+     "type": "truefalse",
+     "question": "W Fabric wyniki batch scoringu najczęściej zapisuje się do tabel Delta, które mogą trafić do modelu semantycznego przez Direct Lake.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Predykcje zapisane jako tabela Delta w warstwie gold są dostępne dla Direct Lake jak każda inna tabela."
+    },
+    {
+     "id": "f12-l3-q3",
+     "type": "single",
+     "question": "Aplikacja mobilna potrzebuje predykcji w milisekundach dla każdego kliknięcia użytkownika. Co zaproponujesz?",
+     "options": [
+      "Endpoint czasu rzeczywistego w Azure AI Foundry / Azure ML, z danymi z OneLake",
+      "Batch scoring w Fabric raz dziennie",
+      "Kolumnę wyliczaną w modelu Import",
+      "Data agenta"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Predykcje w czasie rzeczywistym dla aplikacji to scenariusz dla endpointów w Azure AI Foundry/Azure ML. Batch scoring jest za wolny, kolumna wyliczana nie jest modelem ML, a data agent odpowiada na pytania, nie serwuje predykcji."
+    },
+    {
+     "id": "f12-l3-q4",
+     "type": "multi",
+     "question": "Które praktyki pomagają utrzymać predykcje w raportach wiarygodne? Zaznacz wszystkie poprawne.",
+     "options": [
+      "Zapis wersji modelu obok wyniku",
+      "Scoring jako krok pipeline z monitoringiem",
+      "Opis kolumny predykcji w modelu semantycznym",
+      "Ręczne kopiowanie wyników do Excela co tydzień"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Wersjonowanie, orkiestracja z monitoringiem i dobra dokumentacja w modelu budują zaufanie. Ręczne kopiowanie to źródło błędów."
+    },
+    {
+     "id": "f12-l3-q5",
+     "type": "single",
+     "question": "Dlaczego semantic link jest wartościowy dla data scientistów w organizacji BI?",
+     "options": [
+      "Pozwala używać w notebooku tych samych miar i definicji, które są w modelu semantycznym",
+      "Zastępuje MLflow",
+      "Przyspiesza trening na GPU",
+      "Automatycznie publikuje modele do Power BI"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Semantic link daje dostęp do tabel i miar modeli semantycznych z notebooka, dzięki czemu logika biznesowa jest spójna. Nie zastępuje MLflow ani nie zarządza GPU czy publikacją modeli."
+    }
+   ]
+  },
+  {
+   "id": "f12-l4",
+   "title": "Architektury referencyjne: od nowoczesnego BI do hybryd",
+   "subtitle": "Trzy sprawdzone kształty rozwiązań na Fabric i jak wpiąć w nie Databricks albo Snowflake.",
+   "minutes": 30,
+   "objectives": [
+    "Narysujesz referencyjną architekturę nowoczesnego BI na Fabric od źródeł do raportu",
+    "Porównasz podejście lakehouse-centric i warehouse-centric oraz wskażesz, kiedy wybrać które",
+    "Zaprojektujesz hybrydę z Databricks lub Snowflake bez kopiowania danych",
+    "Uzasadnisz decyzje architektoniczne za pomocą prostego decision logu"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Przez jedenaście modułów zebrałeś klocki: OneLake, shortcut, Mirroring, Lakehouse, Warehouse, pipeline, notebook, Eventhouse, Direct Lake, Git, Purview, capacity. Ta lekcja układa je w **kształty**, które powtarzają się w prawdziwych projektach. Dzięki nim, słysząc wymagania klienta, nie zaczynasz od pustej kartki, tylko od wzorca, który modyfikujesz."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Projekty typowe w architekturze",
+     "text": "Architekt domów nie projektuje każdego budynku od zera. Ma kilka sprawdzonych układów: parterówka, piętrowy z poddaszem, bliźniak. Do każdego dobiera materiały i dopasowuje do działki. Architektury referencyjne Fabric to takie projekty typowe: **„nowoczesne BI na medalionie”**, **„warehouse-centric dla zespołu SQL”**, **„hybryda z istniejącą platformą”**."
+    },
+    {
+     "type": "heading",
+     "text": "Wzorzec 1: nowoczesne BI na Fabric"
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Nowoczesne BI na Fabric",
+     "caption": "Dane wchodzą bez kopiowania tam, gdzie się da (Mirroring, shortcut), przechodzą przez medalion i trafiają do Direct Lake. Governance i CI/CD obejmują całość.",
+     "height": 80,
+     "nodes": [
+      {
+       "id": "src",
+       "label": "Źródła",
+       "sub": "SQL, SaaS, pliki, zdarzenia",
+       "x": 8,
+       "y": 45
+      },
+      {
+       "id": "ing",
+       "label": "Ingestia",
+       "sub": "Mirroring, Copy job, pipeline",
+       "x": 28,
+       "y": 45
+      },
+      {
+       "id": "br",
+       "label": "Bronze",
+       "sub": "Lakehouse, surowe dane",
+       "x": 48,
+       "y": 15
+      },
+      {
+       "id": "si",
+       "label": "Silver",
+       "sub": "Lakehouse, oczyszczone",
+       "x": 48,
+       "y": 45
+      },
+      {
+       "id": "go",
+       "label": "Gold",
+       "sub": "Lakehouse/Warehouse, star schema",
+       "x": 48,
+       "y": 78
+      },
+      {
+       "id": "sm",
+       "label": "Semantic model",
+       "sub": "Direct Lake",
+       "x": 70,
+       "y": 78
+      },
+      {
+       "id": "use",
+       "label": "Konsumpcja",
+       "sub": "raporty, aplikacje, data agent",
+       "x": 92,
+       "y": 78
+      },
+      {
+       "id": "gov",
+       "label": "Governance i CI/CD",
+       "sub": "Purview, domeny, Git",
+       "x": 80,
+       "y": 20
+      }
+     ],
+     "edges": [
+      {
+       "from": "src",
+       "to": "ing"
+      },
+      {
+       "from": "ing",
+       "to": "br"
+      },
+      {
+       "from": "br",
+       "to": "si",
+       "label": "notebook/dataflow"
+      },
+      {
+       "from": "si",
+       "to": "go"
+      },
+      {
+       "from": "go",
+       "to": "sm"
+      },
+      {
+       "from": "sm",
+       "to": "use"
+      },
+      {
+       "from": "gov",
+       "to": "sm",
+       "dashed": true
+      },
+      {
+       "from": "gov",
+       "to": "si",
+       "dashed": true
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "To domyślny wzorzec dla większości firm przechodzących z Power BI. Kluczowe decyzje: **ingestia bez kopiowania**, gdzie się da (Mirroring baz operacyjnych, shortcuty do istniejących lake'ów), **medalion** z jasnym podziałem odpowiedzialności (moduł 3), **gold jako star schema** i **semantic model w Direct Lake** (moduł 8). Do tego workspace'y per domena i środowisko (moduł 9), domeny i endorsement (moduł 10) oraz rozdzielone capacity (moduł 11)."
+    },
+    {
+     "type": "heading",
+     "text": "Wzorzec 2: lakehouse-centric vs warehouse-centric"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Kryterium",
+      "Lakehouse-centric",
+      "Warehouse-centric"
+     ],
+     "rows": [
+      [
+       "Główne umiejętności zespołu",
+       "PySpark, Spark SQL, Python",
+       "T-SQL, procedury składowane"
+      ],
+      [
+       "Transformacje",
+       "Notebooki, Spark job definitions",
+       "Procedury, CTAS, INSERT…SELECT"
+      ],
+      [
+       "Dane częściowo ustrukturyzowane",
+       "Naturalnie (pliki, JSON, Files)",
+       "Raczej po wstępnej obróbce"
+      ],
+      [
+       "Transakcje wielotabelowe",
+       "Ograniczone (per tabela Delta)",
+       "Tak, pełne transakcje T-SQL"
+      ],
+      [
+       "Bezpieczeństwo na poziomie SQL",
+       "Przez SQL analytics endpoint / OneLake security",
+       "Pełne: RLS, CLS, OLS, maskowanie w Warehouse"
+      ],
+      [
+       "Typowy klient",
+       "Zespół data engineering, duże wolumeny",
+       "Zespół BI/SQL po migracji z SQL Server lub Synapse"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "W praktyce najczęściej spotkasz **mieszankę**: bronze i silver w Lakehouse (Spark lub Dataflow Gen2), a gold w Warehouse, gdy finanse chcą T-SQL, procedur i transakcji. Dzięki OneLake i nazwom trzyczęściowym (moduł 4) Warehouse może czytać tabele Lakehouse bez kopiowania."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Gold w Warehouse czyta silver z Lakehouse",
+     "code": "-- W Warehouse WH_Gold: widok na tabelę z Lakehouse LH_Silver\nCREATE VIEW dbo.vw_sales_clean AS\nSELECT s.order_id, s.order_date, s.store_id, s.net_amount\nFROM LH_Silver.dbo.sales AS s\nWHERE s.is_valid = 1;\n\n-- Ładowanie faktów hurtowo, bez kopiowania plików między itemami\nINSERT INTO dbo.fact_sales (order_id, date_key, store_key, net_amount)\nSELECT order_id, CONVERT(int, CONVERT(char(8), order_date, 112)), store_id, net_amount\nFROM dbo.vw_sales_clean;",
+     "caption": "Zapytanie cross-database z nazwą trzyczęściową działa, gdy oba itemy są w tym samym workspace. To typowe połączenie wzorców: silver w Lakehouse, gold w Warehouse dla zespołu SQL."
+    },
+    {
+     "type": "heading",
+     "text": "Wzorzec 3: hybryda z Databricks lub Snowflake"
+    },
+    {
+     "type": "text",
+     "text": "Wiele firm ma już platformę danych. Fabric nie musi jej zastępować – może być **warstwą BI i konsumpcji** nad nią. Dzięki otwartemu formatowi (Delta, a przez wirtualizację metadanych także Iceberg) da się to zrobić bez kopiowania."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Hybryda z Azure Databricks",
+      "points": [
+       "Databricks zostaje silnikiem inżynierii danych",
+       "Fabric czyta tabele przez Mirroring katalogu Unity Catalog lub shortcut do ADLS",
+       "Gold konsumowany przez Direct Lake w Power BI",
+       "Uwaga na podwójne governance: Unity Catalog i Purview/OneLake"
+      ]
+     },
+     "right": {
+      "title": "Hybryda ze Snowflake",
+      "points": [
+       "Snowflake zostaje hurtownią",
+       "Fabric replikuje dane przez Mirroring Snowflake w niemal czasie rzeczywistym",
+       "Alternatywa: tabele Iceberg w OneLake czytane przez obie platformy",
+       "Uwaga na koszty obliczeń po stronie Snowflake przy replikacji"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Fabric jako warstwa konsumpcji",
+     "text": "Najczęstsza droga dużych organizacji to nie „wszystko do Fabric w rok”, tylko **ewolucja**: najpierw Power BI na Fabric capacity, potem Direct Lake na danych z istniejącej platformy przez shortcut lub Mirroring, potem nowe projekty natywnie w Fabric. Dzięki temu wartość pojawia się szybko, a migracja nie jest projektem „big bang”."
+    },
+    {
+     "type": "heading",
+     "text": "Wzorzec 4: real-time obok batch"
+    },
+    {
+     "type": "text",
+     "text": "Gdy biznes potrzebuje danych „na teraz” (stany magazynowe, IoT, kliknięcia), dokładasz ścieżkę **Real-Time Intelligence** z modułu 7: \"Eventstream\" → \"Eventhouse\" (KQL) → \"Real-Time Dashboard\" i \"Activator\" dla alertów. Dzięki **OneLake availability** dane z Eventhouse są też dostępne jako tabele Delta, więc model semantyczny może łączyć historię z batcha z najświeższymi zdarzeniami."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f12-l4-c1",
+      "type": "single",
+      "question": "Klient ma dojrzałą platformę Databricks z Unity Catalog i chce raportów Power BI bez kopiowania danych i bez DirectQuery do klastra. Co zaproponujesz?",
+      "options": [
+       "Mirroring katalogu Azure Databricks (lub shortcuty do tabel) w Fabric i modele Direct Lake na gold",
+       "Eksport tabel do CSV i import do Lakehouse co noc",
+       "Przepisanie wszystkich notebooków do Fabric w pierwszym kroku",
+       "Modele Import odświeżane co 15 minut z klastra Databricks"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Mirroring Unity Catalog lub shortcuty pozwalają czytać tabele Delta bez kopii, a Direct Lake daje wydajność bez stałego obciążania klastra. Eksport CSV i pełna migracja to niepotrzebna praca, a częste refreshe Import są kosztowne."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj wymaganie do wzorca",
+     "pairs": [
+      {
+       "left": "Zespół zna tylko T-SQL",
+       "right": "Warehouse-centric"
+      },
+      {
+       "left": "Duże wolumeny JSON i Python",
+       "right": "Lakehouse-centric"
+      },
+      {
+       "left": "Istniejąca platforma Databricks",
+       "right": "Hybryda z Mirroringiem/shortcutami"
+      },
+      {
+       "left": "Alerty o stanach magazynowych",
+       "right": "Real-Time Intelligence"
+      },
+      {
+       "left": "Migracja z Power BI, szybka wartość",
+       "right": "Nowoczesne BI na medalionie"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Decision log: zapisuj, dlaczego"
+    },
+    {
+     "type": "text",
+     "text": "Najlepsze zespoły architektoniczne prowadzą **decision log** (Architecture Decision Records): krótki zapis każdej ważnej decyzji – kontekst, opcje, wybór, konsekwencje. W Fabric typowe decyzje to: Lakehouse czy Warehouse dla gold, Direct Lake czy Import, ile capacity i jakich, jak dzielić workspace'y, gdzie egzekwować RLS. Za rok nikt nie będzie pamiętał, dlaczego tak – a log to pamięta."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "W praktyce usłyszysz",
+     "text": "„Robimy klasyczny medalion na lakehouse'ach, gold w warehousie” – wzorzec mieszany. „Fabric jako warstwa konsumpcji nad Databricksem” – hybryda. „Zmirrorujmy Snowflake’a” – replikacja przez Mirroring. „Dodajmy ścieżkę hot path przez Eventhouse” – real-time obok batcha. „Zapisz to w ADR” – decision log."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Firma: zespół 5 osób znających T-SQL, dane w Azure SQL i SharePoint, potrzeba raportów finansowych z RLS i dokładnymi liczbami. Który wzorzec wybierzesz i jakie są trzy kluczowe decyzje?",
+     "answer": "Warehouse-centric z elementami nowoczesnego BI: (1) Mirroring Azure SQL do Fabric zamiast własnych pipeline'ów ładowania, a pliki z SharePoint przez Dataflow Gen2 lub Copy job do Lakehouse bronze; (2) transformacje i gold w Warehouse (T-SQL, procedury, transakcje), bo zespół zna SQL, a finanse potrzebują dokładności; (3) semantic model w Direct Lake na gold z RLS w modelu (lub w Warehouse, świadomie, z ryzykiem fallbacku przy Direct Lake on SQL). Do tego osobne workspace'y dev/prod z Git i deployment pipelines."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Nowoczesne BI na Fabric: ingestia bez kopii (Mirroring, shortcut) → medalion → gold jako star schema → Direct Lake → raporty, aplikacje, data agenci.",
+      "Lakehouse-centric dla zespołów Spark/Python i dużych wolumenów; warehouse-centric dla zespołów T-SQL i wymagań transakcyjnych; często mieszanka.",
+      "Hybrydy: Databricks (Mirroring Unity Catalog, shortcut) i Snowflake (Mirroring, Iceberg) – Fabric jako warstwa konsumpcji.",
+      "Real-time dokładasz ścieżką Eventstream → Eventhouse → dashboard/Activator, z OneLake availability.",
+      "Każdą ważną decyzję zapisuj w decision logu."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Reference architecture",
+     "definition": "Sprawdzony wzorzec rozwiązania, od którego zaczyna się projekt i który dopasowuje się do wymagań."
+    },
+    {
+     "term": "Lakehouse-centric",
+     "definition": "Architektura, w której transformacje i warstwy danych opierają się głównie na Lakehouse i Sparku."
+    },
+    {
+     "term": "Warehouse-centric",
+     "definition": "Architektura, w której transformacje i warstwa gold opierają się głównie na Warehouse i T-SQL."
+    },
+    {
+     "term": "Hybrid architecture",
+     "definition": "Połączenie Fabric z inną platformą danych (np. Databricks, Snowflake), zwykle bez kopiowania danych."
+    },
+    {
+     "term": "Mirrored Azure Databricks catalog",
+     "definition": "Odzwierciedlenie katalogu Unity Catalog w Fabric, pozwalające czytać tabele Databricks bez kopiowania."
+    },
+    {
+     "term": "Apache Iceberg",
+     "definition": "Otwarty format tabel, alternatywny dla Delta; OneLake potrafi udostępniać tabele w obu formatach przez wirtualizację metadanych."
+    },
+    {
+     "term": "Architecture Decision Record (ADR)",
+     "definition": "Krótki zapis decyzji architektonicznej: kontekst, rozważane opcje, wybór i konsekwencje."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Fabric decision guide: choose a data store",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-data-store",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Porównanie Lakehouse, Warehouse, Eventhouse i baz danych w Fabric."
+    },
+    {
+     "title": "Implement medallion lakehouse architecture in Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/onelake/onelake-medallion-lakehouse-architecture",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Oficjalne wskazówki dla wzorca medalionu."
+    },
+    {
+     "title": "Data Mozart",
+     "url": "https://data-mozart.com/",
+     "kind": "article",
+     "source": "Nikola Ilic",
+     "minutes": 20,
+     "note": "Praktyczne artykuły o architekturze Fabric i Power BI, m.in. Lakehouse vs Warehouse."
+    },
+    {
+     "title": "Direct Lake overview",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Warstwa konsumpcji wspólna dla wszystkich wzorców."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f12-l4-q1",
+     "type": "single",
+     "question": "Zespół zna wyłącznie T-SQL, a finanse wymagają transakcji obejmujących kilka tabel. Gdzie umieścisz warstwę gold?",
+     "options": [
+      "W Warehouse",
+      "W Lakehouse z notebookami PySpark",
+      "W Eventhouse",
+      "W pliku CSV w sekcji Files"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Warehouse daje pełny T-SQL i transakcje wielotabelowe, co pasuje do umiejętności zespołu i wymagań finansów. Lakehouse wymagałby Sparka, a Eventhouse służy do danych zdarzeniowych."
+    },
+    {
+     "id": "f12-l4-q2",
+     "type": "multi",
+     "question": "Które elementy pozwalają w hybrydzie czytać dane z innej platformy bez kopiowania ich ręcznie? Zaznacz wszystkie poprawne.",
+     "options": [
+      "Shortcut do ADLS Gen2 z tabelami Delta",
+      "Mirroring katalogu Azure Databricks",
+      "Mirroring Snowflake",
+      "Eksport do Excela"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Shortcuty i Mirroring to mechanizmy Fabric do pracy z danymi z innych platform bez ręcznego kopiowania (Mirroring replikuje automatycznie). Eksport do Excela to ręczna kopia."
+    },
+    {
+     "id": "f12-l4-q3",
+     "type": "truefalse",
+     "question": "Warehouse może odczytać tabelę z Lakehouse w tym samym workspace za pomocą nazwy trzyczęściowej bez kopiowania danych.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Zapytania cross-database z nazwami trzyczęściowymi pozwalają łączyć dane Lakehouse i Warehouse bez kopiowania plików."
+    },
+    {
+     "id": "f12-l4-q4",
+     "type": "single",
+     "question": "Biznes potrzebuje alertu, gdy stan towaru w sklepie spadnie poniżej progu, w ciągu minuty od sprzedaży. Jaki element dodasz do architektury?",
+     "options": [
+      "Eventstream → Eventhouse i Activator",
+      "Codzienny refresh modelu Import",
+      "Dataflow Gen2 co godzinę",
+      "Deployment pipeline"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Wymaganie minutowe wymaga ścieżki real-time: Eventstream przyjmuje zdarzenia, Eventhouse je przechowuje, a Activator reaguje na warunki. Batch jest za wolny, a deployment pipeline nie przetwarza danych."
+    },
+    {
+     "id": "f12-l4-q5",
+     "type": "single",
+     "question": "Po co prowadzić decision log (ADR) w projekcie Fabric?",
+     "options": [
+      "Żeby zapisać kontekst i powody decyzji, np. Lakehouse vs Warehouse, na przyszłość",
+      "Bo jest wymagany przez licencję Fabric",
+      "Żeby Fabric automatycznie skonfigurował capacity",
+      "Żeby zastąpić Git"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "ADR dokumentuje, dlaczego wybrano dane rozwiązanie, co pomaga przy zmianach i wdrażaniu nowych osób. Nie jest wymogiem licencyjnym ani nie zastępuje kontroli wersji."
+    }
+   ]
+  },
+  {
+   "id": "f12-l5",
+   "title": "Historie migracji: Premium, Synapse i Dataflow Gen1",
+   "subtitle": "Jak przejść do Fabric bez pożaru: co jest automatyczne, co ręczne i gdzie najczęściej boli.",
+   "minutes": 30,
+   "objectives": [
+    "Zaplanujesz przejście z Power BI Premium (P SKU) na F SKU, uwzględniając terminy i region",
+    "Opiszesz ścieżki migracji z Azure Synapse: dedykowane pule SQL, Spark i pipeline'y",
+    "Przeniesiesz Dataflow Gen1 do Dataflow Gen2 i wskażesz, co trzeba zmienić u konsumentów",
+    "Unikniesz najczęstszych błędów migracyjnych"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Prawie każdy projekt Fabric zaczyna się od migracji czegoś, co już działa: capacity Power BI Premium, hurtowni w Synapse, dziesiątek dataflowów Gen1. Dobra wiadomość: dla każdej z tych ścieżek Microsoft ma narzędzia i przewodniki. Zła: **żadna nie jest w 100% automatyczna**, a najwięcej problemów robią nie technikalia, tylko planowanie."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Przeprowadzka",
+     "text": "Migracja to przeprowadzka. Część rzeczy wystarczy przenieść (workspace'y na nową capacity), część trzeba rozkręcić i złożyć na nowo (pipeline'y, Spark), a część warto przy okazji wyrzucić lub wymienić (stare dataflowy Gen1, raporty, których nikt nie otwiera). Najgorsze przeprowadzki to te, w których pakujesz wszystko jak leci w ostatnim tygodniu umowy najmu."
+    },
+    {
+     "type": "heading",
+     "text": "Historia 1: Power BI Premium → Fabric"
+    },
+    {
+     "type": "text",
+     "text": "Microsoft wycofuje Power BI Premium per capacity (**P SKU**). Nowych P SKU już się nie kupuje, a każda subskrypcja kończy się z końcem obecnego okresu umowy. Wg dokumentacji po wygaśnięciu jest **30 dni karencji**, od 31. dnia operacje interactive są opóźniane (throttling), a od 91. dnia wszystkie operacje są odrzucane – dane zostają zachowane, ale niedostępne. **Pro, PPU oraz Embedded (EM, A) nie są objęte tą zmianą.**"
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Oś czasu po wygaśnięciu P SKU",
+     "caption": "Według dokumentacji Microsoft (stan na XII 2026). Daty liczone od końca subskrypcji P SKU; dane są zachowane, ale od 91. dnia niedostępne.",
+     "items": [
+      {
+       "label": "Koniec umowy P",
+       "sub": "Microsoft nie sprzedaje nowych P"
+      },
+      {
+       "label": "Dni 1–30",
+       "sub": "karencja, wszystko działa"
+      },
+      {
+       "label": "Od dnia 31",
+       "sub": "operacje interactive opóźniane"
+      },
+      {
+       "label": "Od dnia 91",
+       "sub": "wszystkie operacje odrzucane"
+      },
+      {
+       "label": "Przepięcie na F",
+       "sub": "przywraca dostęp"
+      }
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "Plan przejścia P → F",
+     "steps": [
+      {
+       "title": "Inwentaryzacja",
+       "text": "Lista capacity, workspace'ów, największych modeli, zależności (gateway, embed, Autoscale) i właścicieli."
+      },
+      {
+       "title": "Dobór rozmiaru",
+       "text": "P1 ≈ F64, P2 ≈ F128, P3 ≈ F256. Zweryfikuj w Capacity Metrics, czy obecne P nie jest przewymiarowane lub za małe."
+      },
+      {
+       "title": "Zakup F SKU w Azure",
+       "text": "W tym samym regionie co obecna capacity – workspace'ów z itemami Fabric nie przeniesiesz między regionami."
+      },
+      {
+       "title": "Przypisanie workspace'ów",
+       "text": "Ręczne przepięcie workspace'ów z P na F (portal lub API/skrypty); najpierw pilotaż na kilku workspace'ach."
+      },
+      {
+       "title": "Nowe mechanizmy",
+       "text": "Zamiast Autoscale z P: skalowanie, capacity overage, surge protection. Ustal pause/rezerwację."
+      },
+      {
+       "title": "Wyłączenie P",
+       "text": "Fabric nie wyłączy P SKU za ciebie – anuluj je świadomie po weryfikacji."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Koszt to nie tylko cena za CU",
+     "text": "F SKU na pay-as-you-go jest zazwyczaj droższe od odpowiadającego mu P SKU – oszczędność daje **rezerwacja** dla stabilnej capacity i **pauza** dla tych, które naprawdę mogą być wyłączane. Przez pierwsze tygodnie śledź koszty codziennie w Azure Cost Management. Pamiętaj też o rachunku za storage OneLake, którego w Premium nie widziałeś jako osobnej pozycji."
+    },
+    {
+     "type": "heading",
+     "text": "Historia 2: Azure Synapse → Fabric"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Element Synapse",
+      "Cel w Fabric",
+      "Narzędzie / uwagi"
+     ],
+     "rows": [
+      [
+       "Dedicated SQL pool",
+       "Warehouse",
+       "Migration Assistant: DACPAC lub połączenie ze źródłem (preview), AI pomaga poprawiać błędy; nie wszystko przechodzi (np. skalarne UDF)"
+      ],
+      [
+       "Serverless SQL pool",
+       "Lakehouse + SQL analytics endpoint, shortcuty",
+       "Dane w ADLS zostają, dostęp przez shortcut"
+      ],
+      [
+       "Spark pools i notebooki",
+       "Spark w Fabric: notebooki, environments, Spark job definitions",
+       "Przewodniki migracji pul, bibliotek i metastore"
+      ],
+      [
+       "Pipelines (Synapse/ADF)",
+       "Pipelines w Data Factory w Fabric",
+       "Większość aktywności jest podobna; część wymaga zmian"
+      ],
+      [
+       "Synapse Link",
+       "Mirroring",
+       "Replikacja niemal w czasie rzeczywistym bez własnych pipeline'ów"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Migracja to okazja do uproszczenia",
+     "text": "Hurtownia z Synapse ma często warstwy obejść: tabele stagingowe tylko po to, by obejść limity, procedury ładujące z plików w ADLS, ręczne replikacje baz. W Fabric część z nich znika dzięki Mirroringowi i shortcutom. Zamiast przenosić 1:1, zadaj pytanie: **„czy ten krok nadal jest potrzebny?”**"
+    },
+    {
+     "type": "heading",
+     "text": "Historia 3: Dataflow Gen1 → Dataflow Gen2"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Save as Dataflow Gen2** – istniejący dataflow możesz jednym ruchem zapisać jako nowy Dataflow Gen2 (CI/CD); wymaga workspace'a na capacity Fabric (F2+ lub trial).",
+      "**Power Query templates** – eksport/import zapytań jako szablon to alternatywa dla wielu dataflowów naraz.",
+      "**Nowe możliwości** – w Gen2 ustawiasz **data destination** (Lakehouse, Warehouse i inne), korzystasz ze stagingu, Fast Copy i integracji z pipeline'ami i Git.",
+      "**Zmiana u konsumentów** – Gen1 często był czytany przez konektor dataflow w modelach Power BI. W Gen2 lepiej, by model czytał **tabelę w destynacji** (np. Lakehouse, Direct Lake), a nie dataflow.",
+      "**Brakujące funkcje** – np. DirectQuery do dataflowu z Gen1 nie ma odpowiednika w Gen2; sprawdź tabelę porównawczą w dokumentacji."
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Kolejność bezpiecznej migracji dataflowu",
+     "prompt": "Ułóż kroki migracji krytycznego Dataflow Gen1 używanego przez 10 raportów.",
+     "items": [
+      "Zinwentaryzuj konsumentów dataflowu",
+      "Zapisz dataflow jako Dataflow Gen2 (Save as)",
+      "Ustaw data destination do Lakehouse",
+      "Uruchom równolegle i porównaj wyniki z Gen1",
+      "Przepnij modele na tabele w Lakehouse",
+      "Wyłącz harmonogram i usuń Gen1"
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f12-l5-c1",
+      "type": "single",
+      "question": "Subskrypcja P1 kończy się 31 marca. Workspace'y wciąż są na P1. Co stanie się 15 kwietnia, wg dokumentacji Microsoft?",
+      "options": [
+       "Capacity jest w 30-dniowym okresie karencji – działa, ale trzeba pilnie przepiąć workspace'y na F SKU",
+       "Wszystkie dane zostają usunięte",
+       "Workspace'y są automatycznie przeniesione na F64",
+       "Operacje są odrzucane od pierwszego dnia"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Po końcu subskrypcji jest 30 dni karencji; od 31. dnia interactive jest opóźniane, od 91. wszystko odrzucane, a dane są zachowane. Przeniesienie na F SKU nie jest automatyczne."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Najczęstsze błędy migracyjne"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Migracja „lift and shift” wszystkiego** – przenoszenie nieużywanych raportów i obejść zamiast sprzątania.",
+      "**Zły region** – nowa capacity F w innym regionie niż dane i gateway'e; potem nie da się przenieść workspace'ów z itemami Fabric.",
+      "**Jedna capacity dla wszystkiego** – nowe workloady (Spark, pipeline) na tej samej capacity co raporty zarządu, bez surge protection.",
+      "**Brak pomiaru** – dobór SKU „na oko” zamiast tygodni obserwacji w Capacity Metrics.",
+      "**Zapomniani konsumenci** – modele i arkusze Excel czytające stare dataflowy lub hurtownię, które przestają działać po wyłączeniu źródła.",
+      "**Ostatni tydzień** – start migracji tuż przed końcem umowy, bez pilotażu i bez planu wycofania."
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj źródło do celu migracji",
+     "pairs": [
+      {
+       "left": "P SKU",
+       "right": "F SKU (P1 ≈ F64)"
+      },
+      {
+       "left": "Dedicated SQL pool",
+       "right": "Warehouse (Migration Assistant)"
+      },
+      {
+       "left": "Synapse Link",
+       "right": "Mirroring"
+      },
+      {
+       "left": "Dataflow Gen1",
+       "right": "Dataflow Gen2 (Save as)"
+      },
+      {
+       "left": "Serverless SQL nad ADLS",
+       "right": "Shortcut + SQL analytics endpoint"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "W praktyce usłyszysz",
+     "text": "„Przepinamy workspace'y z P1 na F64” – przypisanie do nowej capacity. „Puść migration assistanta na DACPAC-u” – migracja Synapse dedicated pool. „Zrób Save as Gen2” – konwersja dataflowu. „Grace period się kończy” – zbliża się koniec karencji P SKU. „Najpierw pilotaż na trzech workspace'ach” – migracja falami."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Masz P2 z 120 workspace'ami, 60 dataflowami Gen1 i dedykowaną pulą Synapse, z której korzysta 15 modeli. Umowa na P2 kończy się za 6 miesięcy. Zaproponuj plan w trzech falach.",
+     "answer": "Fala 1 (miesiąc 1–2): inwentaryzacja i sprzątanie (usunięcie nieużywanych raportów), zakup F128 w tym samym regionie (pay-as-you-go na start), pilotaż przepięcia 10 workspace'ów, pomiar w Capacity Metrics, decyzja o rezerwacji i podziale na capacity. Fala 2 (miesiąc 2–4): przepięcie pozostałych workspace'ów, migracja dataflowów Gen1 przez Save as Gen2 z destynacją Lakehouse, równoległe działanie i porównania, przepięcie modeli. Fala 3 (miesiąc 4–6): Synapse dedicated pool → Warehouse przez Migration Assistant, przepięcie 15 modeli (docelowo Direct Lake), wyłączenie starych komponentów, anulowanie P2 po weryfikacji. Zapas czasowy przed końcem umowy na wypadek problemów."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "P SKU są wycofywane: subskrypcja kończy się z końcem umowy, potem 30 dni karencji, od 31. dnia opóźnienia, od 91. odrzucenia; Pro, PPU i Embedded bez zmian.",
+      "P → F: inwentaryzacja, dobór (P1 ≈ F64), zakup w tym samym regionie, ręczne przepięcie workspace'ów, nowe mechanizmy (overage, surge protection), świadome wyłączenie P.",
+      "Synapse → Fabric: Migration Assistant dla dedicated pool, shortcuty zamiast serverless, Spark i pipeline'y według przewodników, Mirroring zamiast Synapse Link.",
+      "Dataflow Gen1 → Gen2: Save as Dataflow Gen2, data destinations, przepięcie konsumentów na tabele.",
+      "Migruj falami, z pilotażem, pomiarem i zapasem czasu – i sprzątaj po drodze."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "P SKU retirement",
+     "definition": "Wycofanie Power BI Premium per capacity; istniejące subskrypcje kończą się z końcem umowy, a obciążenia przenosi się na F SKU."
+    },
+    {
+     "term": "Grace period",
+     "definition": "30-dniowy okres po wygaśnięciu P SKU, w którym capacity nadal działa; potem następuje throttling i odrzucanie operacji."
+    },
+    {
+     "term": "Workspace reassignment",
+     "definition": "Przepięcie workspace'a na inną capacity w ustawieniach lub przez API, bez fizycznego przenoszenia danych w tym samym regionie."
+    },
+    {
+     "term": "Migration Assistant",
+     "definition": "Narzędzie Fabric do migracji dedykowanych pul SQL Synapse (i innych źródeł SQL) do Warehouse, z pomocą AI przy błędach."
+    },
+    {
+     "term": "DACPAC",
+     "definition": "Plik pakietu bazy danych SQL zawierający schemat, używany m.in. jako wejście do Migration Assistant."
+    },
+    {
+     "term": "Save as Dataflow Gen2",
+     "definition": "Funkcja zapisująca istniejący dataflow jako nowy Dataflow Gen2 (CI/CD)."
+    },
+    {
+     "term": "Lift and shift",
+     "definition": "Przeniesienie rozwiązania 1:1 bez zmian i bez uproszczeń, często z przeniesieniem starych obejść."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Power BI Premium to Fabric migration overview",
+     "url": "https://learn.microsoft.com/en-us/power-bi/support/premium-migration-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Terminy, okres karencji i kroki przejścia z P SKU na F SKU."
+    },
+    {
+     "title": "Migration Assistant for Fabric Data Warehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/migration-assistant",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Jak przenieść dedykowaną pulę Synapse do Warehouse."
+    },
+    {
+     "title": "Migrate from Azure Synapse Spark to Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/migrate-synapse-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Pule Spark, notebooki, biblioteki i metastore."
+    },
+    {
+     "title": "Migrate from Dataflow Gen1 to Dataflow Gen2",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-migrate-from-dataflow-gen1",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Porównanie funkcji i scenariusze migracji dataflowów."
+    },
+    {
+     "title": "Migrate to Dataflow Gen2 (CI/CD) using Save As",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/migrate-to-dataflow-gen2-using-save-as",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 5,
+     "note": "Konwersja dataflowu jednym gestem."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f12-l5-q1",
+     "type": "single",
+     "question": "Klient pyta, czy po wygaśnięciu P1 Microsoft automatycznie przeniesie jego workspace'y na F64. Co odpowiesz?",
+     "options": [
+      "Nie – trzeba kupić F SKU w Azure i ręcznie przepiąć workspace'y przed końcem karencji",
+      "Tak, przeniesienie jest automatyczne",
+      "Tak, ale tylko w tym samym regionie",
+      "Nie, bo workspace'ów z P nie da się przenieść na F"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Migracja nie jest automatyczna: kupujesz F SKU i przepinasz workspace'y. Da się to zrobić bez przenoszenia danych w tym samym regionie."
+    },
+    {
+     "id": "f12-l5-q2",
+     "type": "multi",
+     "question": "Które licencje NIE są objęte wycofaniem P SKU? Zaznacz wszystkie poprawne.",
+     "options": [
+      "Power BI Pro",
+      "Power BI Premium Per User (PPU)",
+      "Embedded (EM, A)",
+      "Power BI Premium P1"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Wycofanie dotyczy wyłącznie Premium per capacity (P SKU). Pro, PPU i Embedded zostają bez zmian."
+    },
+    {
+     "id": "f12-l5-q3",
+     "type": "single",
+     "question": "Zespół chce przenieść dedykowaną pulę SQL z Synapse do Fabric z jak najmniejszym ręcznym przepisywaniem. Od czego zacznie?",
+     "options": [
+      "Od Migration Assistant dla Fabric Data Warehouse (np. z pliku DACPAC)",
+      "Od przepisania wszystkiego na PySpark",
+      "Od Dataflow Gen2",
+      "Od eksportu tabel do Excela"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Migration Assistant przenosi metadane i dane do Warehouse, pomagając naprawiać niekompatybilne obiekty. Przepisywanie na PySpark czy Dataflow to niepotrzebna zmiana technologii."
+    },
+    {
+     "id": "f12-l5-q4",
+     "type": "truefalse",
+     "question": "Po migracji Dataflow Gen1 do Gen2 z destynacją Lakehouse najlepiej, by modele semantyczne czytały tabele z Lakehouse zamiast łączyć się z dataflowem.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Gen2 zapisuje wynik do destynacji, więc modele (np. w Direct Lake) powinny czytać te tabele. To prostsze, szybsze i lepiej skalowalne niż konektor dataflow."
+    },
+    {
+     "id": "f12-l5-q5",
+     "type": "single",
+     "question": "Który błąd migracyjny jest najtrudniejszy do odwrócenia?",
+     "options": [
+      "Utworzenie nowej capacity F w innym regionie niż dane i przepięcie tam workspace'ów z itemami Fabric",
+      "Za mały SKU na start",
+      "Brak rezerwacji w pierwszym miesiącu",
+      "Pozostawienie kilku nieużywanych raportów"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Workspace'ów z itemami Fabric nie przeniesiesz między regionami, więc zły region wymaga odtworzenia itemów. Rozmiar SKU zmienia się w minutę, rezerwację kupuje się później, a nieużywane raporty można usunąć w każdej chwili."
+    }
+   ]
+  },
+  {
+   "id": "f12-l6",
+   "title": "Dyplom: przegląd projektu dla sieci handlowej i mapa certyfikacji",
+   "subtitle": "Łączysz wszystkie 12 modułów w jednym projekcie, sprawdzasz się w design review i planujesz DP-600 lub DP-700.",
+   "minutes": 30,
+   "objectives": [
+    "Zaprojektujesz kompletne rozwiązanie Fabric dla sieci handlowej i obronisz każdą decyzję",
+    "Przeprowadzisz design review według listy kontrolnej obejmującej wszystkie moduły kursu",
+    "Dobierzesz ścieżkę certyfikacji: DP-600 (Fabric Analytics Engineer) lub DP-700 (Fabric Data Engineer)",
+    "Posłużysz się pełną mapą żargonu Fabric w rozmowie z zespołem"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Dotarłeś do ostatniej lekcji. Zaczynałeś jako programista Power BI, który znał Import, DirectQuery, RLS i dataflowy Gen1. Teraz poznałeś OneLake, Delta, medalion, Warehouse, Data Factory, Sparka, Real-Time Intelligence, Direct Lake, CI/CD, governance, capacity i AI.\n\nTa lekcja to **egzamin praktyczny**: dostajesz opis firmy, projektujesz rozwiązanie i przechodzisz **design review** – tak jak na prawdziwym spotkaniu z architektem i klientem. Na końcu mapa certyfikacji i pełna mapa żargonu."
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Klient: sieć Sklepy Nadwiślańskie",
+     "text": "Fikcyjna sieć: **150 sklepów + e-commerce**. Systemy: kasy (POS) na **SQL Server on-premises**, sklep internetowy na **Azure SQL Database**, CRM w **Dynamics 365 (Dataverse)**, cenniki dostawców jako pliki w **Amazon S3**, kliknięcia ze strony jako **strumień zdarzeń**. Wymagania: **2000 kierowników sklepów** ogląda raporty (darmowe licencje), każdy widzi tylko swój sklep; finanse chcą dokładnych liczb i T-SQL; logistyka chce **alertów o brakach towaru w ciągu minut**; zarząd chce pytać o dane w Teams; budżet jest ograniczony, a obecnie firma ma P1, którego umowa kończy się za 5 miesięcy."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Obrona projektu jak obrona pracy dyplomowej",
+     "text": "Na obronie nikt nie pyta „czy znasz definicję shortcutu”, tylko „**dlaczego** użyłeś shortcutu, a nie kopii?”. Tak samo w design review: każda strzałka na diagramie musi mieć uzasadnienie, alternatywę, którą odrzuciłeś, i koszt, który akceptujesz."
+    },
+    {
+     "type": "heading",
+     "text": "Architektura rozwiązania"
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Sklepy Nadwiślańskie na Fabric",
+     "caption": "Ingestia bez kopii tam, gdzie to możliwe, medalion w Lakehouse, gold dla finansów w Warehouse, Direct Lake dla raportów, ścieżka real-time dla stanów magazynowych.",
+     "height": 95,
+     "nodes": [
+      {
+       "id": "pos",
+       "label": "POS (SQL Server)",
+       "sub": "gateway + Copy job",
+       "x": 8,
+       "y": 8
+      },
+      {
+       "id": "web",
+       "label": "E-commerce (Azure SQL)",
+       "sub": "Mirroring",
+       "x": 8,
+       "y": 30
+      },
+      {
+       "id": "crm",
+       "label": "CRM (Dataverse)",
+       "sub": "Link to Fabric / shortcut",
+       "x": 8,
+       "y": 52
+      },
+      {
+       "id": "s3",
+       "label": "Cenniki (S3)",
+       "sub": "shortcut",
+       "x": 8,
+       "y": 74
+      },
+      {
+       "id": "clk",
+       "label": "Kliknięcia, stany",
+       "sub": "Eventstream",
+       "x": 8,
+       "y": 95
+      },
+      {
+       "id": "brz",
+       "label": "LH Bronze",
+       "sub": "surowe dane",
+       "x": 34,
+       "y": 30
+      },
+      {
+       "id": "slv",
+       "label": "LH Silver",
+       "sub": "notebooki, przyrostowo",
+       "x": 34,
+       "y": 60
+      },
+      {
+       "id": "eh",
+       "label": "Eventhouse",
+       "sub": "KQL, OneLake availability",
+       "x": 34,
+       "y": 92
+      },
+      {
+       "id": "gld",
+       "label": "WH Gold",
+       "sub": "star schema, T-SQL",
+       "x": 60,
+       "y": 45
+      },
+      {
+       "id": "sm",
+       "label": "Semantic model",
+       "sub": "Direct Lake, RLS per sklep",
+       "x": 84,
+       "y": 30
+      },
+      {
+       "id": "act",
+       "label": "Activator",
+       "sub": "alert o brakach",
+       "x": 60,
+       "y": 88
+      },
+      {
+       "id": "ag",
+       "label": "Data agent",
+       "sub": "zarząd w Teams",
+       "x": 84,
+       "y": 62
+      }
+     ],
+     "edges": [
+      {
+       "from": "pos",
+       "to": "brz"
+      },
+      {
+       "from": "web",
+       "to": "brz"
+      },
+      {
+       "from": "crm",
+       "to": "brz"
+      },
+      {
+       "from": "s3",
+       "to": "slv",
+       "dashed": true
+      },
+      {
+       "from": "brz",
+       "to": "slv"
+      },
+      {
+       "from": "slv",
+       "to": "gld"
+      },
+      {
+       "from": "clk",
+       "to": "eh"
+      },
+      {
+       "from": "eh",
+       "to": "act"
+      },
+      {
+       "from": "gld",
+       "to": "sm"
+      },
+      {
+       "from": "sm",
+       "to": "ag"
+      },
+      {
+       "from": "eh",
+       "to": "gld",
+       "dashed": true
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Design review: lista kontrolna"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Obszar (moduł)",
+      "Decyzja",
+      "Dlaczego"
+     ],
+     "rows": [
+      [
+       "Organizacja (1, 9)",
+       "Workspace'y per domena (Sprzedaż, Finanse, Logistyka) i środowisko (dev/test/prod)",
+       "Jasna odpowiedzialność, izolacja zmian, deployment pipelines"
+      ],
+      [
+       "OneLake (2)",
+       "Shortcut do S3, Mirroring Azure SQL, Dataverse przez Link to Fabric",
+       "Zero lub minimum kopiowania, świeże dane"
+      ],
+      [
+       "Lakehouse (3)",
+       "Bronze i silver w Lakehouse, tabele Delta, OPTIMIZE i VACUUM w harmonogramie",
+       "Skala, elastyczność, tańsze utrzymanie"
+      ],
+      [
+       "Warehouse (4)",
+       "Gold w Warehouse czytający silver nazwami trzyczęściowymi",
+       "Finanse: T-SQL, procedury, transakcje"
+      ],
+      [
+       "Data Factory (5)",
+       "Copy job przez on-premises gateway dla POS, pipeline orkiestrujący, alerty o błędach",
+       "POS jest on-prem; jedno miejsce orkiestracji"
+      ],
+      [
+       "Spark (6)",
+       "Notebooki silver z ładowaniem przyrostowym i MERGE",
+       "Koszt CU i czas ładowania"
+      ],
+      [
+       "Real-Time (7)",
+       "Eventstream → Eventhouse → Activator dla braków towaru",
+       "Wymaganie minutowe"
+      ],
+      [
+       "Power BI (8)",
+       "Semantic model w Direct Lake na gold, RLS per sklep w modelu",
+       "Wydajność bez Import, 2000 odbiorców"
+      ],
+      [
+       "Bezpieczeństwo (10)",
+       "RLS w modelu, etykiety Purview, domeny, endorsement Certified",
+       "Kierownik widzi tylko swój sklep, zaufane dane"
+      ],
+      [
+       "Capacity (11)",
+       "F64 raporty (rezerwacja) + capacity Data Engineering (PAYG) + mała dev (pauza)",
+       "Darmowi odbiorcy, izolacja, koszt"
+      ],
+      [
+       "AI (12)",
+       "Prep data for AI na modelu, data agent w Teams przez Copilot Studio",
+       "Zarząd pyta w języku naturalnym, odpowiedzi ugruntowane"
+      ]
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f12-l6-c1",
+      "type": "single",
+      "question": "Recenzent pyta: „Dlaczego RLS per sklep jest w semantic model, a nie tylko w Warehouse?”. Która odpowiedź jest najlepsza?",
+      "options": [
+       "Kierownicy oglądają raporty przez model Direct Lake; RLS w modelu działa bez ryzyka fallbacku do DirectQuery, które pojawia się przy RLS w SQL dla Direct Lake on SQL",
+       "Bo Warehouse nie obsługuje RLS",
+       "Bo RLS w modelu jest szybszy do napisania",
+       "Bo RLS w Warehouse działa tylko dla administratorów"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Warehouse obsługuje RLS, ale dla raportów Direct Lake bezpieczeństwo w modelu jest naturalne i unika fallbacku do DirectQuery związanego z RLS na poziomie SQL. Liczy się spójność ścieżki dostępu użytkowników (moduły 8 i 10)."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Recenzent pyta: „POS jest on-premises. Dlaczego Copy job przez gateway, a nie Mirroring?”. Przygotuj odpowiedź, uwzględniając alternatywy.",
+     "answer": "Przykładowa odpowiedź: Mirroring jest świetny dla obsługiwanych źródeł chmurowych (tu Azure SQL dla e-commerce), ale dla SQL Server on-premises trzeba sprawdzić aktualne wsparcie i wymagania (wersja SQL Server, gateway, uprawnienia, CDC). Jeśli Mirroring dla naszej wersji jest dostępny i stabilny, to on byłby pierwszym wyborem. W przeciwnym razie Copy job w trybie przyrostowym przez on-premises data gateway daje prosty, monitorowany i tani w utrzymaniu załadunek, bez pisania własnej logiki watermarków. Odrzuciłem pełne kopiowanie co godzinę ze względu na koszt CU i obciążenie bazy kas."
+    },
+    {
+     "type": "heading",
+     "text": "Najtrudniejsze pytania recenzenta"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**„Co się stanie w poniedziałek o 10?”** – pokaż podział capacity, surge protection i plan monitoringu w Capacity Metrics.",
+      "**„Ile to będzie kosztować?”** – rozbij na compute (rezerwacja vs PAYG), storage, BCDR, Copilota; pokaż plan pomiaru przed zakupem rezerwacji.",
+      "**„Jak wdrożycie zmianę w modelu bez psucia raportów?”** – Git, feature branch, PR, deployment pipeline, reguły wdrożeń, rollback.",
+      "**„Skąd wiecie, że liczby się zgadzają?”** – testy porównawcze w okresie równoległym z P1, certyfikowany model, lineage w Purview.",
+      "**„Co, jeśli Direct Lake spadnie do DirectQuery?”** – monitoring fallbacku, guardrails F64, utrzymanie tabel gold."
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Kolejność wdrożenia projektu",
+     "prompt": "Ułóż fale wdrożenia dla Sklepów Nadwiślańskich, mając 5 miesięcy do końca umowy P1.",
+     "items": [
+      "Kupno F64 w tym samym regionie i przepięcie istniejących workspace'ów z P1",
+      "Ingestia: Mirroring e-commerce, Copy job POS, shortcut S3",
+      "Medalion i gold w Warehouse z testami porównawczymi",
+      "Semantic model Direct Lake z RLS i certyfikacją",
+      "Ścieżka real-time i Activator dla logistyki",
+      "Prep data for AI i data agent dla zarządu"
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Mapa certyfikacji"
+    },
+    {
+     "type": "text",
+     "text": "Dwa egzaminy Microsoftu są stworzone dokładnie dla absolwentów tego kursu. Wagi poniżej pochodzą ze study guide'ów w wersji obowiązującej od października 2026 – przed egzaminem zawsze sprawdź aktualną wersję."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "",
+      "DP-600",
+      "DP-700"
+     ],
+     "rows": [
+      [
+       "Certyfikat",
+       "Fabric Analytics Engineer Associate",
+       "Fabric Data Engineer Associate"
+      ],
+      [
+       "Dla kogo",
+       "Programista BI / analytics engineer – najbliżej twojego profilu",
+       "Inżynier danych budujący ingestię i transformacje"
+      ],
+      [
+       "Obszar 1",
+       "Maintain a data analytics solution (25–30%)",
+       "Implement and manage an analytics solution (30–35%)"
+      ],
+      [
+       "Obszar 2",
+       "Prepare data (45–50%)",
+       "Ingest and transform data (30–35%)"
+      ],
+      [
+       "Obszar 3",
+       "Implement and manage semantic models (25–30%)",
+       "Monitor and optimize an analytics solution (30–35%)"
+      ],
+      [
+       "Moduły kursu",
+       "1–5, 8–10 (szczególnie 3, 4, 8)",
+       "1–7, 9–11 (szczególnie 5, 6, 7, 11)"
+      ]
+     ]
+    },
+    {
+     "type": "barchart",
+     "title": "Wagi obszarów DP-600 (środek przedziału)",
+     "caption": "Na podstawie study guide DP-600 (wersja z października 2026). „Prepare data” to prawie połowa egzaminu – nie tylko modelowanie!",
+     "bars": [
+      {
+       "label": "Maintain a data analytics solution",
+       "value": 27.5
+      },
+      {
+       "label": "Prepare data",
+       "value": 47.5
+      },
+      {
+       "label": "Implement and manage semantic models",
+       "value": 27.5
+      }
+     ],
+     "unit": "%"
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Jak się przygotować",
+     "text": "Przejdź ścieżki nauki dla wybranego egzaminu na Microsoft Learn, zrób **praktyczny projekt** (choćby ten z dzisiejszej lekcji, na trialu Fabric), skorzystaj z bezpłatnego **practice assessment** na stronie certyfikatu i wróć do checkpointów tego kursu. Dla DP-600 jako programista Power BI masz przewagę w części semantic models – inwestuj czas w „Prepare data”: Lakehouse, Warehouse, T-SQL, Dataflow Gen2."
+    },
+    {
+     "type": "heading",
+     "text": "Pełna mapa żargonu"
+    },
+    {
+     "type": "flashcards",
+     "title": "Mapa żargonu Fabric: 12 modułów w 12 kartach",
+     "cards": [
+      {
+       "front": "Capacity / CU",
+       "back": "Pula mocy obliczeniowej i jej waluta; F64 = 64 CU ≈ P1 (moduły 1, 11)."
+      },
+      {
+       "front": "OneLake / shortcut",
+       "back": "Jeden lake na tenant; shortcut to odnośnik do danych bez kopiowania (moduł 2)."
+      },
+      {
+       "front": "Mirroring",
+       "back": "Niemal bieżąca replika bazy w OneLake jako Delta (moduł 2)."
+      },
+      {
+       "front": "Lakehouse / SQL analytics endpoint",
+       "back": "Pliki i tabele Delta + automatyczny endpoint T-SQL tylko do odczytu (moduł 3)."
+      },
+      {
+       "front": "Medalion",
+       "back": "Warstwy bronze, silver, gold od surowych do biznesowych danych (moduł 3)."
+      },
+      {
+       "front": "Warehouse",
+       "back": "Hurtownia T-SQL z zapisem, transakcjami i bezpieczeństwem SQL (moduł 4)."
+      },
+      {
+       "front": "Dataflow Gen2 / pipeline / Copy job",
+       "back": "Power Query z destynacjami, orkiestracja i proste kopiowanie (moduł 5)."
+      },
+      {
+       "front": "Notebook / Spark",
+       "back": "Kod PySpark i Spark SQL do dużych transformacji (moduł 6)."
+      },
+      {
+       "front": "Eventstream / Eventhouse / Activator",
+       "back": "Strumień zdarzeń, baza KQL i reakcje na warunki (moduł 7)."
+      },
+      {
+       "front": "Direct Lake / fallback",
+       "back": "Model czytający Delta bez importu; spadek do DirectQuery to fallback (moduł 8)."
+      },
+      {
+       "front": "Git integration / deployment pipeline",
+       "back": "Wersjonowanie itemów i wdrożenia dev → test → prod (moduł 9)."
+      },
+      {
+       "front": "Domains / endorsement / Purview",
+       "back": "Podział na domeny, oznaczenie zaufanych danych i governance (moduł 10)."
+      },
+      {
+       "front": "Throttling / smoothing",
+       "back": "Ograniczanie przeciążonej capacity i rozkładanie kosztów w czasie (moduł 11)."
+      },
+      {
+       "front": "Copilot / data agent",
+       "back": "Asystent twórcy i agent Q&A dla biznesu (moduł 12)."
+      }
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Szybki test żargonu",
+     "pairs": [
+      {
+       "left": "„Zrób shortcut zamiast kopiować”",
+       "right": "Odnośnik w OneLake"
+      },
+      {
+       "left": "„Direct Lake spadł do DirectQuery”",
+       "right": "Fallback"
+      },
+      {
+       "left": "„Capacity jest throttlowana”",
+       "right": "Przeciążenie i ograniczenia"
+      },
+      {
+       "left": "„Gold w warehousie”",
+       "right": "Warstwa biznesowa w Warehouse"
+      },
+      {
+       "left": "„Przepnij workspace na F64”",
+       "right": "Zmiana capacity"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "W praktyce usłyszysz – wersja absolwencka",
+     "text": "„Medalion na lakehouse'ach, gold w warehousie, Direct Lake na wierzchu, mirroring z Azure SQL i shortcut do S3 – a capacity rozdzielamy, żeby data engineering nie throttlował raportów.” Jeśli rozumiesz każde słowo tego zdania i umiesz bronić każdej decyzji – właśnie skończyłeś kurs."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Napisz trzy zdania „elevator pitch”, w których wyjaśniasz dyrektorowi, dlaczego firma przechodząca z Power BI Premium powinna wykorzystać Fabric szerzej niż tylko jako nową capacity dla raportów.",
+     "answer": "Przykład: „Fabric pozwala nam trzymać wszystkie dane w jednym miejscu, OneLake, w otwartym formacie, bez kopiowania ich między narzędziami – Mirroring i shortcuty dostarczają dane z naszych systemów niemal na bieżąco. Te same dane obsługują raporty (Direct Lake, bez nocnych importów), finanse (T-SQL w Warehouse), alerty w czasie rzeczywistym i AI, które odpowiada zarządowi na pytania w Teams. Płacimy za jedną pulę mocy, którą mierzymy i kontrolujemy, a nie za pięć osobnych platform.”"
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie kursu"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Fabric to SaaS na jednej capacity i jednym OneLake: dane w Delta, dostępne dla wszystkich silników bez kopiowania.",
+      "Typowe rozwiązanie: ingestia (Mirroring, shortcut, Copy job, pipeline) → medalion w Lakehouse → gold w Lakehouse lub Warehouse → Direct Lake → raporty, aplikacje, data agenci.",
+      "Real-Time Intelligence dokłada ścieżkę zdarzeń i alerty; CI/CD i governance obejmują całość.",
+      "Capacity to wspólna pula CU – mierz w Capacity Metrics, rozdzielaj obciążenia, chroń raporty, kontroluj koszty.",
+      "Następny krok: DP-600 (najbliżej programisty Power BI) lub DP-700 (inżynieria danych) – i własny projekt na trialu Fabric. Gratulacje, bohaterko i bohaterze Fabric!"
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Design review",
+     "definition": "Spotkanie, na którym architektura rozwiązania jest przeglądana i broniona: decyzje, alternatywy, ryzyka i koszty."
+    },
+    {
+     "term": "DP-600",
+     "definition": "Egzamin Microsoft prowadzący do certyfikatu Fabric Analytics Engineer Associate: przygotowanie danych, modele semantyczne, utrzymanie rozwiązania."
+    },
+    {
+     "term": "DP-700",
+     "definition": "Egzamin Microsoft prowadzący do certyfikatu Fabric Data Engineer Associate: wdrażanie rozwiązań, ingestia i transformacje, monitoring i optymalizacja."
+    },
+    {
+     "term": "Practice assessment",
+     "definition": "Bezpłatny test próbny na stronie certyfikatu Microsoft Learn, pomagający ocenić gotowość do egzaminu."
+    },
+    {
+     "term": "Study guide",
+     "definition": "Oficjalny dokument opisujący zakres egzaminu i wagi obszarów umiejętności, aktualizowany przez Microsoft."
+    },
+    {
+     "term": "Link to Fabric (Dataverse)",
+     "definition": "Mechanizm udostępniający dane z Dataverse (np. Dynamics 365) w Fabric bez budowy własnych pipeline'ów."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Microsoft Certified: Fabric Analytics Engineer Associate (DP-600)",
+     "url": "https://learn.microsoft.com/en-us/credentials/certifications/fabric-analytics-engineer-associate/",
+     "kind": "course",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Strona certyfikatu z darmowymi ścieżkami nauki i practice assessment."
+    },
+    {
+     "title": "Study guide for Exam DP-600",
+     "url": "https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/dp-600",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Dokładny zakres egzaminu i wagi obszarów."
+    },
+    {
+     "title": "Microsoft Certified: Fabric Data Engineer Associate (DP-700)",
+     "url": "https://learn.microsoft.com/en-us/credentials/certifications/fabric-data-engineer-associate/",
+     "kind": "course",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Ścieżka dla tych, którzy chcą iść w stronę inżynierii danych."
+    },
+    {
+     "title": "Study guide for Exam DP-700",
+     "url": "https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/dp-700",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Zakres i wagi obszarów egzaminu DP-700."
+    },
+    {
+     "title": "What's new in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/whats-new",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Fabric zmienia się co miesiąc – ta strona pomoże ci być na bieżąco po kursie."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f12-l6-q1",
+     "type": "single",
+     "question": "W projekcie Sklepów Nadwiślańskich 2000 kierowników z darmowymi licencjami ogląda raporty. Jaki jest minimalny rozmiar capacity, na której leżą te raporty?",
+     "options": [
+      "F64",
+      "F2",
+      "F32",
+      "F2048"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Darmowi odbiorcy z rolą Viewer mogą oglądać treści Power BI tylko na F64 lub większej capacity."
+    },
+    {
+     "id": "f12-l6-q2",
+     "type": "multi",
+     "question": "Które decyzje w projekcie wynikają bezpośrednio z wymagań klienta? Zaznacz wszystkie poprawne.",
+     "options": [
+      "Eventstream, Eventhouse i Activator – bo logistyka chce alertów w ciągu minut",
+      "Gold w Warehouse – bo finanse chcą T-SQL i dokładnych liczb",
+      "RLS per sklep – bo kierownik widzi tylko swój sklep",
+      "Notebooki w R – bo tak jest modniej"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Każda z trzech pierwszych decyzji odpowiada na konkretne wymaganie. Wybór języka bez uzasadnienia w wymaganiach nie przejdzie design review."
+    },
+    {
+     "id": "f12-l6-q3",
+     "type": "single",
+     "question": "Jesteś programistą Power BI, który chce potwierdzić umiejętności w Fabric. Który egzamin jest najbliżej twojego profilu?",
+     "options": [
+      "DP-600 (Fabric Analytics Engineer Associate)",
+      "DP-700 (Fabric Data Engineer Associate)",
+      "AZ-900",
+      "PL-900"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "DP-600 obejmuje przygotowanie danych, modele semantyczne i utrzymanie rozwiązań analitycznych – najbliżej roli BI. DP-700 skupia się na inżynierii danych, a AZ-900 i PL-900 to egzaminy podstawowe innych obszarów."
+    },
+    {
+     "id": "f12-l6-q4",
+     "type": "truefalse",
+     "question": "W egzaminie DP-600 obszar „Prepare data” ma największą wagę, więc warto poświęcić czas na Lakehouse, Warehouse i T-SQL, a nie tylko na modele semantyczne.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Wg study guide z października 2026 „Prepare data” to 45–50% egzaminu – więcej niż modele semantyczne."
+    },
+    {
+     "id": "f12-l6-q5",
+     "type": "single",
+     "question": "Recenzent pyta: „Jak upewnicie się, że w poniedziałek o 10 raporty nie będą throttlowane przez nocne ładowania?”. Najlepsza odpowiedź to:",
+     "options": [
+      "Osobna capacity dla data engineering, ładowania przyrostowe, surge protection i monitoring w Capacity Metrics",
+      "Przesuniemy ładowania na 22:00",
+      "Kupimy F2048",
+      "Wyłączymy smoothing"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Izolacja, mniejsze zużycie CU, ochrona raportów i pomiar to komplet z modułu 11. Przesunięcie w czasie niewiele daje przy 24-godzinnym smoothingu, F2048 to marnotrawstwo, a smoothingu nie da się wyłączyć."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: AI, architektura i dyplom",
+  "description": "15 pytań o Copilota, data agentów, Data Science, architektury, migracje i projekt końcowy.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "f12-cp-q1",
+    "type": "single",
+    "question": "Jaki jest minimalny wymóg capacity dla Copilota w Fabric (stan na 2026)?",
+    "options": [
+     "Płatna capacity F2+ lub P SKU (nie trial)",
+     "F64",
+     "Trial wystarczy",
+     "Licencja Pro bez capacity"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Od 2025 roku Copilot działa na płatnych capacity F2 i wyższych oraz P SKU; trial nie jest obsługiwany."
+   },
+   {
+    "id": "f12-cp-q2",
+    "type": "single",
+    "question": "Który element „Prep data for AI” pozwala opisać Copilotowi, że „przychód oznacza zawsze kwotę netto”?",
+    "options": [
+     "AI instructions",
+     "Verified answers",
+     "AI data schema",
+     "Endorsement"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "AI instructions przekazują kontekst biznesowy w języku naturalnym. Verified answers to zatwierdzone odpowiedzi, a AI data schema ogranicza zakres modelu."
+   },
+   {
+    "id": "f12-cp-q3",
+    "type": "truefalse",
+    "question": "Copilot w Fabric wykonuje zapytania z uprawnieniami użytkownika, więc RLS nadal obowiązuje.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Prawda. Copilot nie omija zabezpieczeń – działa w kontekście uprawnień użytkownika."
+   },
+   {
+    "id": "f12-cp-q4",
+    "type": "single",
+    "question": "Czym Fabric data agent różni się od Copilota w notebooku?",
+    "options": [
+     "Jest osobnym, udostępnianym itemem odpowiadającym na pytania biznesowe o dane z wybranych źródeł",
+     "Potrafi modyfikować dane w Lakehouse",
+     "Działa tylko w Power BI Desktop",
+     "Nie wymaga żadnej capacity"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Data agent to konfigurowalny item Q&A dla użytkowników biznesowych, działający tylko do odczytu. Copilot w notebooku pomaga twórcy pisać kod."
+   },
+   {
+    "id": "f12-cp-q5",
+    "type": "multi",
+    "question": "Które źródła może obsługiwać Fabric data agent? Zaznacz wszystkie poprawne.",
+    "options": [
+     "Power BI semantic model",
+     "Lakehouse",
+     "Baza KQL (Eventhouse)",
+     "Pliki CSV w sekcji Files bez tabel"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Agent obsługuje m.in. semantic model, Lakehouse, Warehouse, bazy KQL, mirrored database i ontologię – ale czyta tabele, nie luźne pliki w Files."
+   },
+   {
+    "id": "f12-cp-q6",
+    "type": "single",
+    "question": "Chcesz przypisać kategorię tematyczną do miliona opinii klientów w notebooku. Czego użyjesz?",
+    "options": [
+     "AI functions, np. ai.classify, uruchamianej przyrostowo",
+     "Fabric data agenta",
+     "Copilota w raporcie",
+     "Activatora"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "AI functions służą do wzbogacania danych wiersz po wierszu w transformacjach. Data agent i Copilot odpowiadają na pytania, a Activator reaguje na zdarzenia."
+   },
+   {
+    "id": "f12-cp-q7",
+    "type": "single",
+    "question": "Gdzie w Fabric zapisują się parametry i metryki prób treningu modelu ML?",
+    "options": [
+     "W itemie Experiment, przez MLflow",
+     "W Capacity Metrics",
+     "W OneLake catalog",
+     "W deployment pipeline"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "MLflow zapisuje runy w itemie Experiment, a zarejestrowane modele trafiają do itemu ML model."
+   },
+   {
+    "id": "f12-cp-q8",
+    "type": "single",
+    "question": "Raport ma pokazywać prognozę odejścia klientów odświeżaną raz dziennie. Jaki wzorzec wybierzesz?",
+    "options": [
+     "Batch scoring PREDICT do tabeli gold, czytanej przez Direct Lake",
+     "Endpoint czasu rzeczywistego dla każdej wizualizacji",
+     "Ręczne wpisywanie prognoz w Excelu",
+     "Data agent generujący prognozy"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Przy dziennym odświeżaniu batch scoring do Delta jest najprostszy i najtańszy."
+   },
+   {
+    "id": "f12-cp-q9",
+    "type": "single",
+    "question": "Zespół zna Python i przetwarza duże ilości JSON. Który wzorzec architektury jest naturalny?",
+    "options": [
+     "Lakehouse-centric",
+     "Warehouse-centric",
+     "Tylko modele Import",
+     "Tylko Eventhouse"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Lakehouse i Spark dobrze radzą sobie z danymi częściowo ustrukturyzowanymi i pasują do zespołu Python."
+   },
+   {
+    "id": "f12-cp-q10",
+    "type": "multi",
+    "question": "Firma ma Snowflake i chce raportów Power BI w Fabric bez ręcznych eksportów. Co możesz zaproponować? Zaznacz wszystkie poprawne.",
+    "options": [
+     "Mirroring Snowflake do OneLake",
+     "Tabele Iceberg w OneLake dostępne dla obu platform",
+     "Direct Lake na zreplikowanych tabelach",
+     "Codzienny eksport do CSV na SharePoint"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Mirroring, wspólne tabele Iceberg i Direct Lake to mechanizmy hybrydy bez ręcznego kopiowania. Eksport CSV jest dokładnie tym, czego chcemy uniknąć."
+   },
+   {
+    "id": "f12-cp-q11",
+    "type": "single",
+    "question": "Co dzieje się wg dokumentacji Microsoft od 91. dnia po wygaśnięciu subskrypcji P SKU, jeśli workspace'y nie zostały przeniesione?",
+    "options": [
+     "Wszystkie operacje są odrzucane, ale dane są zachowane",
+     "Dane są usuwane",
+     "Nic, capacity działa dalej",
+     "Workspace'y przechodzą automatycznie na F64"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Po 30 dniach karencji następuje throttling, a od 91. dnia odrzucanie wszystkich operacji; dane zostają, ale są niedostępne do czasu przeniesienia."
+   },
+   {
+    "id": "f12-cp-q12",
+    "type": "single",
+    "question": "Najprostsza ścieżka migracji dedykowanej puli SQL z Synapse do Fabric to:",
+    "options": [
+     "Migration Assistant dla Fabric Data Warehouse",
+     "Dataflow Gen2",
+     "Eventstream",
+     "Ręczne przepisanie na KQL"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Migration Assistant przenosi metadane i dane z dedykowanej puli do Warehouse z pomocą przy niekompatybilnościach."
+   },
+   {
+    "id": "f12-cp-q13",
+    "type": "truefalse",
+    "question": "Funkcja Save as Dataflow Gen2 pozwala zapisać istniejący dataflow jako nowy Dataflow Gen2 (CI/CD).",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Prawda. To najszybsza ścieżka migracji pojedynczego dataflowu; potem ustawiasz destynację i przepinasz konsumentów."
+   },
+   {
+    "id": "f12-cp-q14",
+    "type": "single",
+    "question": "W design review recenzent pyta, dlaczego e-commerce na Azure SQL trafia do Fabric przez Mirroring. Najlepsza odpowiedź:",
+    "options": [
+     "Mirroring daje niemal bieżącą replikę w Delta bez budowania i utrzymywania pipeline'ów ładowania",
+     "Bo Mirroring jest jedynym sposobem podłączenia Azure SQL",
+     "Bo Mirroring nie zużywa żadnych zasobów",
+     "Bo Mirroring zastępuje semantic model"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Mirroring upraszcza ingestię i daje świeże dane. Nie jest jedynym sposobem (są pipeline'y, Copy job), zużywa pewne zasoby i nie zastępuje modelu semantycznego."
+   },
+   {
+    "id": "f12-cp-q15",
+    "type": "single",
+    "question": "Który obszar ma największą wagę w egzaminie DP-600 (study guide z października 2026)?",
+    "options": [
+     "Prepare data",
+     "Implement and manage semantic models",
+     "Maintain a data analytics solution",
+     "Monitor and optimize an analytics solution"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "„Prepare data” to 45–50% DP-600. „Monitor and optimize an analytics solution” to obszar egzaminu DP-700."
+   }
+  ]
+ }
+}

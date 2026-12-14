@@ -1,0 +1,2950 @@
+{
+ "id": "f05",
+ "number": 5,
+ "title": "Data Factory: jak wprowadzić dane",
+ "subtitle": "Pipeline'y, Dataflow Gen2, Copy job i bramki – od źródła do OneLake",
+ "description": "Po tym module wybierzesz właściwe narzędzie Data Factory do każdego scenariusza: \"Mirroring\", \"Copy job\", \"Dataflow Gen2\" albo \"pipeline\". Zbudujesz ładowanie przyrostowe i orkiestrację warstw medalionu, skonfigurujesz bramki i połączenia oraz będziesz monitorować i naprawiać przebiegi jak zawodowiec.",
+ "icon": "🏭",
+ "color": "#F59E0B",
+ "lessons": [
+  {
+   "id": "f05-l1",
+   "title": "Data Factory w Fabric: mapa decyzji",
+   "subtitle": "\"Pipeline\", \"Dataflow Gen2\", \"Copy job\", \"Mirroring\" – pięć drzwi do OneLake i jak wybrać właściwe.",
+   "minutes": 30,
+   "objectives": [
+    "Wymienisz narzędzia do ładowania danych w Fabric i powiesz, do czego służy każde z nich",
+    "Dobierzesz narzędzie do scenariusza, korzystając z oficjalnego \"decision guide\" Microsoftu",
+    "Odróżnisz ruch danych (kopiowanie), transformację (Power Query) i orkiestrację (sterowanie kolejnością)",
+    "Wyjaśnisz, dlaczego \"Mirroring\" i \"shortcut\" często są lepsze niż jakiekolwiek ETL"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "W Power BI Desktop droga danych była prosta: \"Get data\", Power Query, \"Close & Apply\". W serwisie dochodził Dataflow Gen1 i bramka. Koniec listy.\n\nW Fabric otwierasz \"New item\" w obszarze \"workspace\" i widzisz… \"Pipeline\", \"Copy job\", \"Dataflow Gen2\", \"Mirrored database\", \"Eventstream\", \"Apache Airflow job\", do tego \"shortcut\" w Lakehouse i \"notebook\". Pierwsza reakcja większości osób z Power BI: *które z tego jest „moje”?* Ta lekcja daje Ci mapę, dzięki której przez resztę modułu będziesz wiedzieć, gdzie jesteś."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Firma logistyczna, nie jedna ciężarówka",
+     "text": "Wyobraź sobie, że Data Factory to firma logistyczna obsługująca Twój magazyn (OneLake).\n\n\"Mirroring\" to **taśmociąg** z fabryki klienta: raz zamontowany, sam dowozi każdą zmianę. \"Copy job\" to **kurier z subskrypcją**: wozi paczki według harmonogramu i pamięta, co już dostarczył. \"Dataflow Gen2\" to **kuchnia** – tu dane się kroi, czyści i przyprawia (Power Query). \"Pipeline\" to **dyspozytor**: sam nic nie wozi, ale mówi, kto, kiedy i w jakiej kolejności jedzie, i co zrobić, gdy coś pójdzie nie tak. A \"shortcut\" to sytuacja, w której w ogóle nie przewozisz towaru – po prostu dostajesz klucz do cudzego magazynu."
+    },
+    {
+     "type": "heading",
+     "text": "Trzy różne zadania: przenieś, przekształć, zorkiestruj"
+    },
+    {
+     "type": "text",
+     "text": "Zanim wybierzesz narzędzie, nazwij zadanie. W integracji danych są trzy różne czynności, które w Power BI były sklejone w jednym kroku odświeżania:\n\n**Ruch danych** (data movement) – skopiowanie danych ze źródła do OneLake, najlepiej szybko i przyrostowo. **Transformacja** – czyszczenie, łączenie, zmiana kształtu (to, co robisz w Power Query). **Orkiestracja** – ustalenie kolejności, zależności, ponowień, powiadomień i harmonogramu. Każde narzędzie w Data Factory jest mocne w innej z tych rzeczy."
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "Rodzina Data Factory w Fabric",
+     "caption": "Wszystkie drogi prowadzą do OneLake. \"Shortcut\" (moduł 2) to jedyna, która niczego nie kopiuje.",
+     "center": "OneLake",
+     "items": [
+      {
+       "label": "Mirroring",
+       "sub": "ciągła replika bazy, bez ETL"
+      },
+      {
+       "label": "Copy job",
+       "sub": "kopiowanie pełne / przyrostowe / CDC"
+      },
+      {
+       "label": "Dataflow Gen2",
+       "sub": "Power Query + miejsce docelowe"
+      },
+      {
+       "label": "Pipeline",
+       "sub": "orkiestracja aktywności"
+      },
+      {
+       "label": "Eventstream",
+       "sub": "strumienie zdarzeń (moduł 7)"
+      },
+      {
+       "label": "Shortcut",
+       "sub": "zero-copy: wskaźnik do danych"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Narzędzie",
+      "Główne zadanie",
+      "Kto zwykle buduje",
+      "Odpowiednik w Twoim świecie"
+     ],
+     "rows": [
+      [
+       "Mirroring",
+       "Ciągła replikacja bazy do OneLake",
+       "Każdy, kilka kliknięć",
+       "Brak – w Power BI nie było"
+      ],
+      [
+       "Copy job",
+       "Ruch danych: pełny, przyrostowy, CDC",
+       "Analityk / inżynier",
+       "Copy activity z ADF w wersji „kreator”"
+      ],
+      [
+       "Dataflow Gen2",
+       "Transformacja low-code + zapis do celu",
+       "Ty! (Power Query)",
+       "Dataflow Gen1 na sterydach"
+      ],
+      [
+       "Pipeline",
+       "Orkiestracja, sterowanie przepływem",
+       "Inżynier danych / Ty",
+       "Power Automate + harmonogram odświeżeń"
+      ],
+      [
+       "Notebook",
+       "Transformacja kodem (Spark)",
+       "Inżynier danych",
+       "Brak – moduł 6"
+      ],
+      [
+       "Eventstream",
+       "Dane strumieniowe w czasie rzeczywistym",
+       "Inżynier RTI",
+       "Streaming dataset (wycofywany)"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Co mówi oficjalny \"decision guide\""
+    },
+    {
+     "type": "text",
+     "text": "Microsoft publikuje na Learn przewodnik „Choose a data movement strategy”. Jego szybka rekomendacja jest zaskakująco prosta i oparta na architekturze medalionowej z modułu 3:\n\n**Dane gold** (już przetworzone gdzie indziej, potrzebne do raportów) – użyj \"Mirroring\": jest bezpłatny, wymaga minimum konfiguracji i stale replikuje dane. **Dane bronze** (surowe) – zacznij od \"Copy job\", bo szybko będziesz potrzebować mapowania kolumn, harmonogramu i ładowania przyrostowego. **Złożona orkiestracja** – \"pipeline\". **Strumienie w czasie rzeczywistym** – \"Eventstream\"."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Drzewo decyzji: jak dane trafiają do Fabric",
+     "caption": "Uproszczenie oficjalnego \"decision guide\". Zawsze najpierw zapytaj: czy w ogóle muszę kopiować?",
+     "root": {
+      "label": "Potrzebuję danych",
+      "sub": "w Fabric",
+      "children": [
+       {
+        "label": "Dane już w chmurze?",
+        "sub": "ADLS, S3, GCS, inny workspace",
+        "children": [
+         {
+          "label": "Shortcut",
+          "sub": "zero-copy, moduł 2"
+         }
+        ]
+       },
+       {
+        "label": "Baza operacyjna",
+        "sub": "Azure SQL, Snowflake, Cosmos DB",
+        "children": [
+         {
+          "label": "Mirroring",
+          "sub": "gdy obsługiwane źródło"
+         },
+         {
+          "label": "Copy job (CDC)",
+          "sub": "gdy potrzebujesz kontroli"
+         }
+        ]
+       },
+       {
+        "label": "Trzeba przekształcić",
+        "children": [
+         {
+          "label": "Dataflow Gen2",
+          "sub": "low-code, Power Query"
+         },
+         {
+          "label": "Notebook",
+          "sub": "kod, duże wolumeny"
+         }
+        ]
+       },
+       {
+        "label": "Wiele kroków",
+        "sub": "zależności, warunki, alerty",
+        "children": [
+         {
+          "label": "Pipeline",
+          "sub": "orkiestruje wszystko powyżej"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Najtańsze ETL to brak ETL",
+     "text": "Zanim zbudujesz cokolwiek, sprawdź dwie opcje „bez przenoszenia”. \"Shortcut\" (moduł 2, lekcja 3) daje dostęp do plików w ADLS Gen2, S3 czy innym obszarze \"workspace\" bez kopiowania bajtów. \"Mirroring\" (moduł 2, lekcja 4) utrzymuje repliki baz w formacie Delta prawie w czasie rzeczywistym, a sama replikacja nie zużywa Twojej \"capacity\". Wiele projektów, które w świecie ADF miałyby 40 pipeline'ów, w Fabric ma kilka mirrorów i kilka shortcutów."
+    },
+    {
+     "type": "heading",
+     "text": "\"Copy job\" kontra \"Copy activity\" w \"pipeline\""
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Copy job",
+      "points": [
+       "Osobny element w \"workspace\" z kreatorem",
+       "Wbudowane ładowanie przyrostowe: watermark lub CDC",
+       "Sam pamięta stan ostatniego udanego przebiegu",
+       "Tryby zapisu: Append, Overwrite, Merge, SCD Type 2",
+       "Własny harmonogram, bez budowania pipeline'u"
+      ]
+     },
+     "right": {
+      "title": "Copy activity w pipeline",
+      "points": [
+       "Jedna aktywność wewnątrz \"pipeline\"",
+       "Pełna parametryzacja i wyrażenia",
+       "Stan przyrostu (watermark) śledzisz sam",
+       "Idealna do wzorca metadata-driven (lekcja 5)",
+       "Część większej orkiestracji z warunkami i pętlami"
+      ]
+     }
+    },
+    {
+     "type": "text",
+     "text": "Te dwa światy się nie wykluczają. W \"pipeline\" istnieje aktywność \"Copy job\", która uruchamia istniejący \"Copy job\" jako krok większego procesu. \"Decision guide\" mówi wprost: w pipeline aktywność \"Copy job\" i \"Copy activity\" są równorzędne – wybierasz tę, która lepiej pasuje do Twojego wzorca."
+    },
+    {
+     "type": "barchart",
+     "title": "Ile pracy wymaga utrzymanie (ilustracyjnie)",
+     "caption": "Subiektywna skala 1–10: konfiguracja + utrzymanie dla typowego ładowania 20 tabel z bazy SQL. Im wyżej, tym więcej kontroli, ale i więcej odpowiedzialności.",
+     "bars": [
+      {
+       "label": "Shortcut",
+       "value": 1
+      },
+      {
+       "label": "Mirroring",
+       "value": 2
+      },
+      {
+       "label": "Copy job",
+       "value": 3
+      },
+      {
+       "label": "Dataflow Gen2",
+       "value": 5
+      },
+      {
+       "label": "Pipeline + Copy",
+       "value": 7
+      },
+      {
+       "label": "Notebook",
+       "value": 8
+      }
+     ],
+     "unit": "pkt"
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f05-l1-c1",
+      "type": "single",
+      "question": "Zespół finansów ma już gotowe, przetworzone tabele w Azure SQL Database (ETL robi inny system). Chce ich w Fabric do raportów, możliwie tanio i bez utrzymywania harmonogramów. Co wybierasz?",
+      "options": [
+       "Pipeline z Copy activity uruchamiany co godzinę",
+       "Mirroring",
+       "Dataflow Gen2 z pełnym odświeżaniem",
+       "Notebook PySpark czytający przez JDBC"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "To klasyczny przypadek „gold z zewnątrz”. \"Mirroring\" replikuje bazę ciągle, bez harmonogramu i bez kosztu obliczeń replikacji. Pipeline czy Dataflow zadziałają, ale dokładają pracy i zużycie \"capacity\", a notebook z JDBC to przerost formy."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Gdzie w tym wszystkim jest Power Query?"
+    },
+    {
+     "type": "text",
+     "text": "Twoja największa przewaga to Power Query. W Fabric żyje on w \"Dataflow Gen2\" – i to on będzie Twoim pierwszym narzędziem do transformacji (lekcja 2). Ale uwaga na pułapkę: Dataflow Gen2 **nie jest** dobrym narzędziem do kopiowania 500 milionów wierszy bez transformacji. Do tego są \"Copy job\" i \"Fast Copy\". Zasada kciuka: kopiuj tanim narzędziem do ruchu danych, przekształcaj narzędziem do transformacji, a całość spinaj \"pipeline\"."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "A co z \"Apache Airflow job\"?",
+     "text": "W Data Factory znajdziesz też \"Apache Airflow job\" – zarządzane Apache Airflow do zespołów, które piszą orkiestrację jako kod w Pythonie (DAG-i). Jeśli nie przychodzisz z takiego zespołu, nie musisz się nim teraz zajmować: \"pipeline\" pokrywa zdecydowaną większość potrzeb BI."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj scenariusz do narzędzia",
+     "pairs": [
+      {
+       "left": "Pliki Parquet już leżą w S3 partnera",
+       "right": "Shortcut"
+      },
+      {
+       "left": "Replika Snowflake do raportów, bez kodu",
+       "right": "Mirroring"
+      },
+      {
+       "left": "20 tabel z SQL Server co 4 h, tylko zmiany",
+       "right": "Copy job"
+      },
+      {
+       "left": "Czyszczenie Excela z SharePoint w Power Query",
+       "right": "Dataflow Gen2"
+      },
+      {
+       "left": "Kopiuj, potem notebook, potem odśwież model, a przy błędzie Teams",
+       "right": "Pipeline"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Pomyśl o swoim obecnym środowisku Power BI. Które źródła odświeżasz dziś przez Power Query w modelu lub w Dataflow Gen1? Które z nich w Fabric nadawałyby się do \"Mirroring\" albo \"shortcut\", a które naprawdę wymagają transformacji?",
+     "answer": "Typowy podział: bazy operacyjne (Azure SQL, Snowflake) to kandydaci do \"Mirroring\", pliki w ADLS lub S3 – do \"shortcut\". Arkusze Excel i SharePoint, API i źródła wymagające sporego czyszczenia zostają w Power Query, czyli w \"Dataflow Gen2\". Duże tabele faktów z lokalnego SQL Server, ładowane przyrostowo, to zadanie dla \"Copy job\". Jeśli wszystko dziś robisz w Power Query w modelu, w Fabric prawie na pewno przeniesiesz część logiki „w górę”, do warstwy danych."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "„Nie rób z tego pipeline'u, wystarczy Copy job” – czyli nie buduj orkiestracji tam, gdzie wystarczy kopiowanie z harmonogramem. „Zmirrorujmy to” – zamiast ETL włącz \"Mirroring\". „DF Gen2” albo „dataflow” – Dataflow Gen2. „Orkiestrator” – główny \"pipeline\", który woła inne. „Ingest do bronze” – załaduj surowe dane do warstwy bronze. „ADF w Fabric” – potoczne określenie pipeline'ów, bo wywodzą się z Azure Data Factory."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Data Factory w Fabric to rodzina narzędzi: \"Mirroring\", \"Copy job\", \"Dataflow Gen2\", \"pipeline\", a obok \"Eventstream\" i \"shortcut\".",
+      "Rozdzielaj trzy zadania: ruch danych, transformację i orkiestrację.",
+      "\"Decision guide\": gold z zewnątrz → \"Mirroring\", bronze → \"Copy job\", złożona orkiestracja → \"pipeline\", strumienie → \"Eventstream\".",
+      "Najpierw sprawdź opcje bez kopiowania: \"shortcut\" i \"Mirroring\".",
+      "Power Query żyje w \"Dataflow Gen2\", ale do masowego kopiowania używaj narzędzi do ruchu danych."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Data Factory",
+     "definition": "Obciążenie (workload) Fabric do integracji danych: \"pipeline\", \"Dataflow Gen2\", \"Copy job\", \"Mirroring\" i powiązane elementy."
+    },
+    {
+     "term": "Pipeline",
+     "definition": "Element do orkiestracji: łączy aktywności (kopiowanie, dataflow, notebook, procedury) w przepływ z zależnościami, parametrami i harmonogramem. Wywodzi się z Azure Data Factory."
+    },
+    {
+     "term": "Copy job",
+     "definition": "Element do prostego ruchu danych z wielu źródeł do wielu celów, z wbudowanym kopiowaniem pełnym, przyrostowym (watermark) i CDC, bez budowania pipeline'u."
+    },
+    {
+     "term": "Copy activity",
+     "definition": "Aktywność \"Copy data\" w \"pipeline\", w pełni parametryzowalna; stan ładowania przyrostowego trzeba śledzić samodzielnie."
+    },
+    {
+     "term": "Dataflow Gen2",
+     "definition": "Następca Dataflow Gen1: Power Query online z miejscami docelowymi (np. Lakehouse, Warehouse), stagingiem i szybszymi silnikami."
+    },
+    {
+     "term": "Mirroring",
+     "definition": "Ciągła, niemal rzeczywista replikacja bazy (np. Azure SQL, Snowflake, Cosmos DB) do OneLake w formacie Delta, tylko do odczytu."
+    },
+    {
+     "term": "Data movement",
+     "definition": "Ruch danych: kopiowanie ze źródła do celu bez (lub prawie bez) transformacji."
+    },
+    {
+     "term": "Orchestration",
+     "definition": "Orkiestracja: sterowanie kolejnością, zależnościami, ponowieniami i harmonogramem wielu kroków przetwarzania."
+    },
+    {
+     "term": "Decision guide",
+     "definition": "Oficjalne przewodniki Microsoft Learn pomagające wybrać narzędzie, np. „Choose a data movement strategy”."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Microsoft Fabric decision guide: Choose a data movement strategy",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/decision-guide-data-movement",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Oficjalna szybka rekomendacja i pełna tabela porównawcza Mirroring / Copy job / Copy activity / Eventstreams."
+    },
+    {
+     "title": "What is Data Factory in Microsoft Fabric?",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/data-factory-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Przegląd całej rodziny narzędzi Data Factory."
+    },
+    {
+     "title": "What is Copy job in Data Factory for Microsoft Fabric?",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/what-is-copy-job",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Tryby kopiowania, metody zapisu (Append, Merge, SCD Type 2) i ładowanie przyrostowe."
+    },
+    {
+     "title": "Decision guide: copy activity, dataflow, or Spark",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-pipeline-dataflow-spark",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Porównanie trzech głównych sposobów przetwarzania z perspektywy personas i umiejętności."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f05-l1-q1",
+     "type": "single",
+     "question": "Kolega proponuje zbudowanie pipeline'u z Copy activity, Lookup i procedurą składowaną do przyrostowego kopiowania 15 tabel z on-premises SQL Server do Lakehouse. Nie potrzeba żadnych innych kroków. Co sugerujesz?",
+     "options": [
+      "To dobre podejście, nie ma prostszej opcji",
+      "Copy job z kopiowaniem przyrostowym – sam śledzi stan i nie wymaga budowania pipeline'u",
+      "Dataflow Gen2, bo każde źródło SQL wymaga Power Query",
+      "Shortcut do SQL Server"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "\"Copy job\" natywnie obsługuje kopiowanie przyrostowe (watermark lub CDC) i sam zapamiętuje stan ostatniego udanego przebiegu. Ręczny wzorzec watermark w pipeline ma sens przy złożonej orkiestracji. \"Shortcut\" nie działa na bazach SQL Server – dotyczy magazynów plików i elementów OneLake."
+    },
+    {
+     "id": "f05-l1-q2",
+     "type": "multi",
+     "question": "Które z poniższych to przede wszystkim narzędzia do **ruchu danych** (a nie do transformacji czy orkiestracji)?",
+     "options": [
+      "Copy job",
+      "Mirroring",
+      "Pipeline",
+      "Dataflow Gen2"
+     ],
+     "answer": [
+      0,
+      1
+     ],
+     "explanation": "\"Copy job\" i \"Mirroring\" służą do przenoszenia/replikowania danych. \"Pipeline\" orkiestruje (choć zawiera Copy activity), a \"Dataflow Gen2\" to przede wszystkim transformacja w Power Query."
+    },
+    {
+     "id": "f05-l1-q3",
+     "type": "truefalse",
+     "question": "Według oficjalnego decision guide do ładowania surowych danych bronze Microsoft rekomenduje zacząć od Copy job.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Tak. Szybka rekomendacja: gold z zewnętrznego ETL → \"Mirroring\", bronze (surowe) → \"Copy job\", złożona orkiestracja → \"pipeline\", dane strumieniowe → \"Eventstream\"."
+    },
+    {
+     "id": "f05-l1-q4",
+     "type": "single",
+     "question": "Dane partnera to pliki Parquet w Amazon S3, aktualizowane codziennie. Chcesz je analizować w Lakehouse bez duplikowania. Najlepszy wybór to:",
+     "options": [
+      "Copy job co godzinę",
+      "Mirroring",
+      "Shortcut do S3",
+      "Dataflow Gen2 z Fast Copy"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "\"Shortcut\" to wskaźnik do danych w S3 – zero kopiowania, zawsze aktualne. Pozostałe opcje fizycznie kopiują dane, a \"Mirroring\" dotyczy baz danych, nie plików w S3."
+    },
+    {
+     "id": "f05-l1-q5",
+     "type": "single",
+     "question": "Która rola najlepiej opisuje \"pipeline\" w Fabric?",
+     "options": [
+      "Silnik Power Query w chmurze",
+      "Dyspozytor: łączy i steruje krokami (kopiowanie, dataflow, notebook, odświeżenie modelu) z zależnościami i harmonogramem",
+      "Replika bazy danych w czasie rzeczywistym",
+      "Format przechowywania tabel w OneLake"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "\"Pipeline\" to orkiestrator. Power Query to \"Dataflow Gen2\", replika to \"Mirroring\", a formatem tabel jest Delta."
+    }
+   ]
+  },
+  {
+   "id": "f05-l2",
+   "title": "Dataflow Gen2 dla ekspertów Power Query",
+   "subtitle": "Znasz Power Query na wylot – teraz poznaj miejsca docelowe, staging, Fast Copy i wersje z CI/CD.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, czym Dataflow Gen2 różni się od Dataflow Gen1",
+    "Skonfigurujesz miejsce docelowe (data destination) i dobierzesz metodę aktualizacji",
+    "Zdecydujesz, kiedy włączyć staging, a kiedy Fast Copy",
+    "Opiszesz Dataflow Gen2 z CI/CD, migrację przez \"Save As\" i parametry publiczne"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Dobra wiadomość: w \"Dataflow Gen2\" wszystko, co umiesz, działa. Ten sam edytor Power Query, ten sam język M, te same konektory, ten sam \"Query folding\". Gorsza wiadomość: kilka rzeczy, które w Gen1 były niewidoczne, teraz musisz świadomie ustawić. Gdzie trafiają dane? Kto liczy transformacje? Co się stanie, gdy tabela ma 200 milionów wierszy?\n\nTa lekcja to „różnice dla zaawansowanych” – nie uczymy Power Query, uczymy Fabric wokół niego."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Gen1 to lodówka, Gen2 to kuchnia z dostawami",
+     "text": "Dataflow Gen1 przygotowywał danie i chował je do **własnej lodówki** (wewnętrzny storage, czytany konektorem Dataflows). Każdy, kto chciał zjeść, musiał przyjść do tej lodówki.\n\nDataflow Gen2 to **kuchnia z dostawami**: gotujesz tak samo, ale wynik wysyłasz tam, gdzie jest potrzebny – do Lakehouse, Warehouse, bazy SQL, KQL czy plików. Danie staje się zwykłą tabelą Delta w OneLake, którą czyta Spark, SQL i Direct Lake."
+    },
+    {
+     "type": "heading",
+     "text": "Gen1 kontra Gen2 w pigułce"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Funkcja",
+      "Dataflow Gen1",
+      "Dataflow Gen2"
+     ],
+     "rows": [
+      [
+       "Edytor Power Query",
+       "Tak",
+       "Tak"
+      ],
+      [
+       "Miejsca docelowe (data destinations)",
+       "Nie, tylko własny storage",
+       "Tak, wiele (Lakehouse, Warehouse, SQL, KQL, ADLS…)"
+      ],
+      [
+       "Autozapis i publikacja w tle",
+       "Nie",
+       "Tak"
+      ],
+      [
+       "Wywołanie z pipeline",
+       "Nie",
+       "Tak (aktywność Dataflow)"
+      ],
+      [
+       "Szybkie silniki (staging, Fast Copy)",
+       "Ograniczone (enhanced compute)",
+       "Tak"
+      ],
+      [
+       "Monitoring",
+       "Historia odświeżeń",
+       "Monitor hub + szczegółowa historia"
+      ],
+      [
+       "Git i deployment pipelines",
+       "Nie",
+       "Tak (wersja z CI/CD)"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Ważna zmiana z 2026 roku: od kwietnia 2026 nie da się już utworzyć „klasycznego” Dataflow Gen2 bez CI/CD. Każdy nowy Dataflow Gen2 powstaje z obsługą **Git integration i CI/CD**. Starsze, klasyczne elementy działają dalej, a do ich konwersji (oraz do migracji z Gen1) służy funkcja **Save As**. Uwaga: \"Save As\" nie kopiuje harmonogramów odświeżania – trzeba je ustawić ponownie."
+    },
+    {
+     "type": "heading",
+     "text": "Miejsca docelowe: koniec z „lodówką”"
+    },
+    {
+     "type": "text",
+     "text": "Każde zapytanie w Dataflow Gen2 może mieć własne **data destination**. Ustawiasz je przyciskiem \"Add data destination\" albo w prawym dolnym rogu edytora. Dla Lakehouse i Warehouse wybierasz:\n\n**Update method**: \"Replace\" (nadpisz całą tabelę) albo \"Append\" (dopisz wiersze). **Schema options**: stały schemat albo dynamiczny (tabela przebudowana przy zmianie kolumn). Domyślnie działa \"Use automatic settings\" (managed settings) – Fabric sam mapuje kolumny i typy. Wyłącz je, gdy chcesz kontrolować mapowanie."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Droga danych w Dataflow Gen2",
+     "caption": "Staging i Fast Copy są opcjonalne. Każde zapytanie może mieć inne miejsce docelowe.",
+     "items": [
+      {
+       "label": "Źródło",
+       "sub": "SQL, pliki, API, SharePoint…"
+      },
+      {
+       "label": "Pobranie",
+       "sub": "mashup engine lub Fast Copy"
+      },
+      {
+       "label": "Staging",
+       "sub": "opcjonalnie: ukryty Lakehouse"
+      },
+      {
+       "label": "Transformacje",
+       "sub": "M; po stagingu silnik SQL"
+      },
+      {
+       "label": "Data destination",
+       "sub": "Lakehouse, Warehouse, SQL…"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Zapytanie bez miejsca docelowego to „tylko staging”",
+     "text": "Zapytanie bez \"data destination\" nie znika – jego wynik ląduje w ukrytym, stagingowym storage dataflow i można go czytać konektorem Dataflows, jak w Gen1. Ale w świecie Fabric chcesz zwykle, żeby wynik był tabelą w Lakehouse lub Warehouse. Pomocnicze zapytania (np. parametry, listy) oznacz jako niewłączone do ładowania, żeby nie generowały zbędnej pracy."
+    },
+    {
+     "type": "heading",
+     "text": "Staging: kiedy pomaga, a kiedy szkodzi"
+    },
+    {
+     "type": "text",
+     "text": "Dataflow Gen2 tworzy w Twoim \"workspace\" stagingowe elementy Lakehouse i Warehouse (zobaczysz je jako elementy techniczne). Gdy zapytanie ma włączone **staging**, dane najpierw są zapisywane do stagingowego Lakehouse, a kolejne zapytania, które z niego korzystają, mogą być liczone przez **silnik SQL Warehouse** – z pełnym \"query folding\", nawet jeśli oryginalne źródło (np. plik CSV) w ogóle nie składa zapytań.\n\nTo świetne przy dużych złączeniach i agregacjach. Ale dla małego zapytania, które od razu trafia do celu bez dalszych transformacji, staging to dodatkowy zapis i odczyt, czyli więcej czasu i więcej CU. Dokumentacja dotycząca wydajności wprost zaleca rozważne włączanie stagingu."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Włącz staging, gdy…",
+      "points": [
+       "Źródło nie wspiera \"query folding\" (pliki, API)",
+       "Robisz duże merge / group by na milionach wierszy",
+       "Inne zapytania korzystają z tego samego wyniku",
+       "Chcesz wzorca: szybkie pobranie → transformacja silnikiem SQL"
+      ]
+     },
+     "right": {
+      "title": "Wyłącz staging, gdy…",
+      "points": [
+       "Zapytanie jest małe lub proste",
+       "Wynik idzie wprost do miejsca docelowego",
+       "Źródło i tak dobrze składa zapytania (np. SQL)",
+       "Zależy Ci na najkrótszym czasie odświeżenia"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Fast Copy: Power Query z silnikiem Copy activity"
+    },
+    {
+     "type": "text",
+     "text": "**Fast Copy** (GA) podmienia silnik pobierania danych na backend znany z \"Copy activity\" w pipeline'ach. Po włączeniu dataflow sam przełącza się na szybszy tryb, gdy dane przekraczają próg: dla plików CSV/Parquet w ADLS Gen2 lub Blob – co najmniej 100 MB, dla baz danych – co najmniej 5 milionów wierszy. Opcja \"Require fast copy\" wymusza ten tryb niezależnie od progu.\n\nCena: przy źródłach plikowych Fast Copy obsługuje tylko proste kroki (łączenie plików, wybór i usuwanie kolumn, zmiana typów, zmiana nazw). Wzorzec z dokumentacji: **zapytanie 1** tylko pobiera dane przez Fast Copy do stagingu, **zapytanie 2** odwołuje się do niego i robi ciężkie transformacje silnikiem SQL."
+    },
+    {
+     "type": "linechart",
+     "title": "Czas odświeżenia a wolumen (ilustracyjnie)",
+     "caption": "Kształt krzywych jest poglądowy. Microsoft w swoich benchmarkach pokazuje wielokrotne przyspieszenie Fast Copy względem Gen1 dla dużych wolumenów; przy małych danych różnica jest pomijalna.",
+     "xLabel": "Miliony wierszy",
+     "yLabel": "Minuty",
+     "series": [
+      {
+       "name": "Dataflow Gen1",
+       "points": [
+        [
+         1,
+         1
+        ],
+        [
+         10,
+         6
+        ],
+        [
+         50,
+         28
+        ],
+        [
+         100,
+         55
+        ]
+       ]
+      },
+      {
+       "name": "Gen2 bez Fast Copy",
+       "points": [
+        [
+         1,
+         1
+        ],
+        [
+         10,
+         4
+        ],
+        [
+         50,
+         18
+        ],
+        [
+         100,
+         35
+        ]
+       ]
+      },
+      {
+       "name": "Gen2 z Fast Copy",
+       "points": [
+        [
+         1,
+         1
+        ],
+        [
+         10,
+         1.5
+        ],
+        [
+         50,
+         4
+        ],
+        [
+         100,
+         6
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "m",
+     "title": "Zapytanie 2: transformacja na danych ze stagingu",
+     "code": "let\n    // Źródło: zapytanie 1 (Fast Copy, staging włączony)\n    Source = Sales_Raw,\n    Filtered = Table.SelectRows(Source, each [OrderDate] >= #date(2024, 1, 1)),\n    Grouped = Table.Group(\n        Filtered,\n        {\"CustomerID\", \"OrderMonth\"},\n        {{\"Revenue\", each List.Sum([Amount]), type number},\n         {\"Orders\", each Table.RowCount(_), Int64.Type}}\n    )\nin\n    Grouped",
+     "caption": "Klasyczne M, nic nowego – ale skoro `Sales_Raw` jest w stagingu, filtr i grupowanie są „składane” do silnika SQL Warehouse zamiast liczone w pamięci mashup engine. Wynik zapisujesz do Lakehouse przez \"data destination\" z metodą \"Replace\"."
+    },
+    {
+     "type": "heading",
+     "text": "Silniki i nowości wydajnościowe"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"Modern Evaluator\" – nowy silnik wykonywania zapytań M, domyślnie włączony w nowych Dataflow Gen2 (CI/CD). Można go wyłączyć w ustawieniach, gdy coś działa inaczej niż oczekujesz.",
+      "\"Partitioned compute\" – równoległe przetwarzanie partycji (np. wielu plików). Sprawdź aktualny status w dokumentacji – długo był w preview.",
+      "\"Incremental refresh\" w Dataflow Gen2 – odświeża tylko „kubełki” czasu, w których zmieniły się dane; wymaga kolumny DateTime i źródła składającego filtry. Działa inaczej niż incremental refresh w modelu semantycznym.",
+      "\"Public parameters\" (preview) – parametry dataflow przekazywane przy uruchomieniu, np. z pipeline'u. Nie łączą się z incremental refresh."
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Migracja z Gen1 w praktyce",
+     "text": "Masz Dataflow Gen1 „Sprzedaż – czyszczenie”, z którego korzysta 12 modeli. Ścieżka: \"Save As\" → nowy Dataflow Gen2 (CI/CD) → dodaj \"data destination\" do tabeli `silver_sales` w Lakehouse → ustaw na nowo harmonogram → przepnij modele na Lakehouse (lub Direct Lake, moduł 8) → wyłącz Gen1. Nie rób migracji „jeden do jednego” bez myślenia: to dobry moment, żeby duże kopiowanie przenieść do \"Copy job\", a w dataflow zostawić tylko transformacje."
+    },
+    {
+     "type": "flashcards",
+     "title": "Dataflow Gen2 – fiszki",
+     "cards": [
+      {
+       "front": "Data destination",
+       "back": "Miejsce zapisu wyniku zapytania: Lakehouse, Warehouse, SQL database, KQL database, ADLS Gen2 i inne."
+      },
+      {
+       "front": "Staging",
+       "back": "Pośredni zapis do ukrytego Lakehouse; umożliwia transformacje silnikiem SQL Warehouse."
+      },
+      {
+       "front": "Fast Copy",
+       "back": "Szybki silnik pobierania z backendem Copy activity; progi 100 MB (pliki) / 5 mln wierszy (bazy)."
+      },
+      {
+       "front": "Save As",
+       "back": "Konwersja Gen1 lub klasycznego Gen2 do Dataflow Gen2 z CI/CD; harmonogram trzeba ustawić od nowa."
+      },
+      {
+       "front": "Replace vs Append",
+       "back": "Metody aktualizacji celu: nadpisanie całej tabeli albo dopisanie nowych wierszy."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f05-l2-c1",
+      "type": "single",
+      "question": "Dataflow czyta 300 plików CSV (łącznie 40 GB) z ADLS, potem robi złożone merge i group by. Odświeżenie trwa 3 godziny. Jaka zmiana prawdopodobnie da najwięcej?",
+      "options": [
+       "Wyłączyć staging we wszystkich zapytaniach",
+       "Rozdzielić na zapytanie pobierające z Fast Copy do stagingu i zapytanie transformujące na danych ze stagingu",
+       "Przenieść wszystko do Dataflow Gen1",
+       "Dodać więcej kroków Table.Buffer"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "To dokładnie wzorzec z dokumentacji: Fast Copy przyspiesza pobranie dużych plików, a staging pozwala wykonać merge i group by silnikiem SQL z \"query folding\". Wyłączenie stagingu odebrałoby tę możliwość; Gen1 jest wolniejszy; Table.Buffer tylko zwiększa zużycie pamięci."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Masz w Gen1 dataflow, który pobiera 30 mln wierszy z Azure SQL i robi na nich tylko zmianę nazw kilku kolumn. Jak zaprojektowałbyś to w Fabric?",
+     "answer": "Najprościej: \"Copy job\" albo \"Mirroring\" do Lakehouse (bronze), a zmiana nazw w widoku SQL lub w warstwie silver. Jeśli zostajesz przy Dataflow Gen2 – włącz Fast Copy (30 mln wierszy przekracza próg 5 mln), wyłącz zbędny staging, a cel ustaw na Lakehouse z metodą \"Replace\" albo ładowaniem przyrostowym. Power Query nie jest najtańszym narzędziem do przepychania dużych wolumenów bez transformacji."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "„DF Gen2 z CI/CD” – dzisiejszy standard. „Klasyczny Gen2” – starszy element bez Git. „Staging włączony, więc folduje do Warehouse” – transformacje liczy silnik SQL. „Odpal Fast Copy” – włącz szybkie pobieranie. „Ten dataflow pali CU” – zużywa dużo \"capacity\" (moduł 11). „Zrób Save As z Gen1” – migracja."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Dataflow Gen2 to Power Query, który zapisuje wyniki do wybranych miejsc docelowych w Fabric i poza nim.",
+      "Od kwietnia 2026 każdy nowy Dataflow Gen2 ma CI/CD i Git; konwersja przez \"Save As\" (bez harmonogramów).",
+      "Staging umożliwia transformacje silnikiem SQL, ale dla małych, prostych zapytań bywa zbędnym kosztem.",
+      "Fast Copy (GA) przyspiesza pobieranie dużych wolumenów; wzorzec: pobranie do stagingu + osobne zapytanie transformujące.",
+      "Do masowego kopiowania bez transformacji rozważ \"Copy job\" lub \"Mirroring\"."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Data destination",
+     "definition": "Miejsce docelowe zapytania w Dataflow Gen2 (np. tabela w Lakehouse lub Warehouse) wraz z metodą aktualizacji i ustawieniami schematu."
+    },
+    {
+     "term": "Staging",
+     "definition": "Pośredni zapis wyniku zapytania do stagingowego Lakehouse, który pozwala kolejnym krokom korzystać z silnika SQL Warehouse."
+    },
+    {
+     "term": "Fast Copy",
+     "definition": "Tryb Dataflow Gen2 używający backendu Copy activity do szybkiego pobierania dużych wolumenów danych; funkcja GA."
+    },
+    {
+     "term": "Update method",
+     "definition": "Sposób zapisu do celu: \"Replace\" (nadpisanie) lub \"Append\" (dopisanie)."
+    },
+    {
+     "term": "Query folding",
+     "definition": "Przekładanie kroków Power Query na zapytanie wykonywane przez źródło (lub silnik SQL po stagingu) zamiast w pamięci."
+    },
+    {
+     "term": "Modern Evaluator",
+     "definition": "Nowszy silnik wykonujący zapytania M w Dataflow Gen2, domyślnie włączony w nowych elementach z CI/CD."
+    },
+    {
+     "term": "Dataflow Gen2 (CI/CD)",
+     "definition": "Wersja Dataflow Gen2 z obsługą Git integration i deployment pipelines; od kwietnia 2026 jedyna, którą można utworzyć."
+    },
+    {
+     "term": "Save As",
+     "definition": "Funkcja konwersji Dataflow Gen1 lub klasycznego Gen2 do nowego Dataflow Gen2 z CI/CD."
+    },
+    {
+     "term": "Public parameters",
+     "definition": "Tryb (preview), w którym parametry Dataflow Gen2 przekazuje się przy uruchomieniu, np. z aktywności w pipeline."
+    }
+   ],
+   "resources": [
+    {
+     "title": "What is Dataflow Gen2?",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/dataflows-gen2-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Porównanie Gen1 i Gen2, lista miejsc docelowych i informacja o CI/CD jako domyślnym trybie."
+    },
+    {
+     "title": "Fast copy in Dataflow Gen2",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/dataflows-gen2-fast-copy",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 12,
+     "note": "Progi, obsługiwane konektory i ograniczenia transformacji."
+    },
+    {
+     "title": "Best practices for Dataflow Gen2 performance",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-performance-best-practices",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Kiedy staging, kiedy Fast Copy, jak dzielić zapytania."
+    },
+    {
+     "title": "Migrate to Dataflow Gen2 (CI/CD) using Save As",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/migrate-to-dataflow-gen2-using-save-as",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Krok po kroku: migracja z Gen1 i klasycznego Gen2, co się nie kopiuje."
+    },
+    {
+     "title": "Ingest data with Dataflows Gen2 in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/training/modules/use-dataflow-gen-2-fabric/",
+     "kind": "course",
+     "source": "Microsoft Learn (DP-600/DP-700)",
+     "minutes": 40,
+     "note": "Moduł szkoleniowy z ćwiczeniem w środowisku Fabric."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f05-l2-q1",
+     "type": "single",
+     "question": "Klient pyta: „Gdzie fizycznie są dane z mojego nowego Dataflow Gen2, skoro nie ustawiłem żadnego miejsca docelowego?”",
+     "options": [
+      "Nigdzie – zapytanie bez destination nie jest wykonywane",
+      "W stagingowym storage dataflow, dostępnym m.in. przez konektor Dataflows",
+      "Automatycznie w domyślnym Lakehouse obszaru workspace jako zwykła tabela",
+      "W pamięci modelu semantycznego"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Zapytania bez \"data destination\" zapisują wynik do stagingu dataflow (jak Gen1 do swojej „lodówki”). Nie trafiają automatycznie do Twojego Lakehouse jako zwykła tabela – to trzeba skonfigurować."
+    },
+    {
+     "id": "f05-l2-q2",
+     "type": "single",
+     "question": "Małe zapytanie (5 tys. wierszy z API) idzie prosto do tabeli w Lakehouse bez dalszych transformacji. Staging jest włączony. Co rozważyć?",
+     "options": [
+      "Nic – staging zawsze przyspiesza",
+      "Wyłączyć staging, bo dokłada zbędny zapis i odczyt",
+      "Włączyć Require fast copy",
+      "Zmienić metodę na Append"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Dla małych zapytań kierowanych wprost do celu staging to zbędna praca. Fast Copy przy 5 tys. wierszy z API nie ma sensu (i API nie jest obsługiwanym konektorem Fast Copy)."
+    },
+    {
+     "id": "f05-l2-q3",
+     "type": "truefalse",
+     "question": "Po migracji Dataflow Gen1 do Gen2 przez Save As harmonogram odświeżania jest automatycznie przenoszony i włączony.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Dokumentacja \"Save As\" zaznacza, że harmonogramy odświeżania nie są kopiowane – trzeba je skonfigurować ponownie."
+    },
+    {
+     "id": "f05-l2-q4",
+     "type": "multi",
+     "question": "Które stwierdzenia o Fast Copy są prawdziwe?",
+     "options": [
+      "Włącza się automatycznie po przekroczeniu progu, np. 5 mln wierszy dla baz danych",
+      "Dla plików wspiera dowolne transformacje Power Query",
+      "Używa backendu znanego z Copy activity",
+      "Opcja \"Require fast copy\" wymusza ten tryb niezależnie od progu"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "Fast Copy ma progi (100 MB plików, 5 mln wierszy), używa backendu Copy activity i można go wymusić. Dla plików obsługuje tylko proste kroki (łączenie plików, wybór kolumn, typy, nazwy) – resztę przenieś do osobnego zapytania."
+    },
+    {
+     "id": "f05-l2-q5",
+     "type": "single",
+     "question": "W kwietniu 2027 chcesz utworzyć nowy Dataflow Gen2 bez integracji z Git („klasyczny”). Co się stanie?",
+     "options": [
+      "Utworzysz go jak dawniej",
+      "Nie ma już takiej opcji – nowe Dataflow Gen2 zawsze mają CI/CD i Git",
+      "Musisz utworzyć Gen1 i zrobić Save As",
+      "Musisz poprosić administratora o przełącznik w tenant settings"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Od kwietnia 2026 nowe Dataflow Gen2 powstają tylko w wersji z CI/CD i Git. Istniejące klasyczne elementy nadal działają."
+    }
+   ]
+  },
+  {
+   "id": "f05-l3",
+   "title": "Pipelines: aktywności, parametry, wyrażenia",
+   "subtitle": "Dyspozytor Twojej platformy danych: kopiuj, uruchamiaj, sprawdzaj warunki i reaguj na błędy.",
+   "minutes": 30,
+   "objectives": [
+    "Zbudujesz w głowie pipeline z aktywności i warunków zależności (On success, On fail, On completion, On skip)",
+    "Odróżnisz parametry od zmiennych i napiszesz proste wyrażenie w języku wyrażeń pipeline'ów",
+    "Dobierzesz aktywności do zadań: Copy data, Lookup, ForEach, If condition, Notebook, Semantic model refresh",
+    "Skonfigurujesz harmonogram i wyzwalacz zdarzeniowy"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Ile razy budowałeś w Power Automate przepływ „gdy dataflow skończy się odświeżać, odśwież model, a jeśli się nie uda – wyślij maila”? Albo układałeś harmonogramy odświeżeń z 15-minutowym zapasem, żeby model nie odświeżył się przed dataflow?\n\n\"Pipeline\" w Fabric to narzędzie stworzone dokładnie do tego – tylko porządnie: z zależnościami, warunkami, pętlami, parametrami i historią każdego uruchomienia. Wywodzi się z Azure Data Factory, więc wiedza z ADF przenosi się niemal w całości."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Pipeline to przepis z wykresem Gantta",
+     "text": "Power Query to przepis na jedno danie. \"Pipeline\" to plan pracy całej kuchni: najpierw przyjmij dostawę (Copy data), potem równolegle kroją dwie osoby (dwa notebooki), dopiero gdy obie skończą – wydaj danie (odśwież model), a jeśli ktoś się skaleczy – zadzwoń do szefa (Teams). Pipeline nie gotuje sam – wydaje polecenia innym narzędziom."
+    },
+    {
+     "type": "heading",
+     "text": "Aktywności: klocki pipeline'u"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Kategoria",
+      "Przykładowe aktywności",
+      "Do czego"
+     ],
+     "rows": [
+      [
+       "Ruch danych",
+       "Copy data, Copy job",
+       "Przeniesienie danych ze źródła do celu"
+      ],
+      [
+       "Transformacja",
+       "Dataflow, Notebook, Spark job definition, Stored procedure, Script",
+       "Uruchomienie przetwarzania w innym silniku"
+      ],
+      [
+       "Sterowanie",
+       "If condition, Switch, ForEach, Until, Wait, Fail, Invoke pipeline",
+       "Warunki, pętle, podprocesy, celowe przerwanie"
+      ],
+      [
+       "Dane pomocnicze",
+       "Lookup, Get metadata, Set variable, Filter",
+       "Odczyt konfiguracji, listy plików, zmienne"
+      ],
+      [
+       "Power BI i powiadomienia",
+       "Semantic model refresh, Teams, Office 365 Outlook",
+       "Odświeżenie modelu, wiadomości"
+      ],
+      [
+       "Integracje",
+       "Web, Azure Databricks, Functions, Approval",
+       "Wywołanie API, zewnętrznych usług, akceptacji"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Każda aktywność ma zakładki **General** (nazwa, timeout, liczba ponowień – o tym w lekcji 6), **Settings** (co i gdzie) oraz dla kopiowania **Source**, **Destination** i **Mapping**. Aktywności łączysz strzałkami, a każda strzałka ma **warunek zależności**."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Warunki zależności między aktywnościami",
+     "caption": "Zielona: On success, czerwona: On fail, niebieska: On completion, szara: On skip. Na krawędziach widzisz, która ścieżka się uruchomi.",
+     "nodes": [
+      {
+       "id": "cp",
+       "label": "Copy data",
+       "x": 10,
+       "y": 40,
+       "sub": "bronze_sales"
+      },
+      {
+       "id": "nb",
+       "label": "Notebook",
+       "x": 40,
+       "y": 20,
+       "sub": "silver → gold"
+      },
+      {
+       "id": "tm",
+       "label": "Teams",
+       "x": 40,
+       "y": 70,
+       "sub": "alert o błędzie"
+      },
+      {
+       "id": "rf",
+       "label": "Semantic model refresh",
+       "x": 75,
+       "y": 20,
+       "sub": "Sales model"
+      },
+      {
+       "id": "lg",
+       "label": "Script",
+       "x": 75,
+       "y": 70,
+       "sub": "log do tabeli audytu"
+      }
+     ],
+     "edges": [
+      {
+       "from": "cp",
+       "to": "nb",
+       "label": "On success"
+      },
+      {
+       "from": "cp",
+       "to": "tm",
+       "label": "On fail"
+      },
+      {
+       "from": "nb",
+       "to": "rf",
+       "label": "On success"
+      },
+      {
+       "from": "nb",
+       "to": "lg",
+       "label": "On completion",
+       "dashed": true
+      }
+     ],
+     "height": 60
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Aktywność \"Semantic model refresh\"",
+     "text": "To Twój nowy najlepszy przyjaciel. Zamiast harmonogramu w modelu ustawionego „na oko” po dataflow, dodajesz na końcu pipeline'u aktywność, która odświeża model semantyczny (także wybrane tabele lub partycje), gdy dane są gotowe. Dla modeli Direct Lake często w ogóle nie trzeba odświeżania danych – szczegóły w module 8."
+    },
+    {
+     "type": "heading",
+     "text": "Parametry, zmienne i wyrażenia"
+    },
+    {
+     "type": "text",
+     "text": "**Parametry** to wartości wejściowe ustalane na starcie uruchomienia i niezmienne w jego trakcie (jak parametry w Power Query). **Zmienne** można zmieniać w trakcie przebiegu aktywnością \"Set variable\" lub \"Append variable\". Do tego dochodzą **zmienne systemowe** (np. identyfikator przebiegu i czas wyzwolenia) oraz **wyjścia aktywności** – każda aktywność zwraca JSON, z którego korzystają kolejne kroki."
+    },
+    {
+     "type": "text",
+     "text": "Wszystko spaja **język wyrażeń** z ADF. Wyrażenie zaczyna się od `@`. W środku tekstu używasz interpolacji `@{...}`. Funkcje działają na tekstach, datach, kolekcjach i logice: `concat`, `formatDateTime`, `utcNow`, `addDays`, `equals`, `if`, `length`, `json` i wiele innych. Edytor podpowiada je w oknie \"Pipeline expression builder\"."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Przykładowe wyrażenia w pipeline",
+     "code": "// Parametr pipeline'u\n@pipeline().parameters.TableName\n\n// Ścieżka pliku z datą (interpolacja w tekście)\nbronze/sales/@{formatDateTime(utcNow(), 'yyyy/MM/dd')}/sales.parquet\n\n// Wynik aktywności Lookup (pierwszy wiersz)\n@activity('Get watermark').output.firstRow.LastLoadDate\n\n// Element bieżący w pętli ForEach\n@item().SchemaName\n\n// Identyfikator bieżącego przebiegu (do logów)\n@pipeline().RunId",
+     "caption": "Pięć wzorców, których użyjesz w 90% pipeline'ów: parametr, dynamiczna ścieżka z datą, wynik poprzedniej aktywności, element pętli i identyfikator przebiegu. Przypomina to odwoływanie się do poprzednich kroków w M – tylko składnia jest inna."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Pułapka: typy i cudzysłowy",
+     "text": "Wyrażenia są wrażliwe na typy. `@pipeline().parameters.Days` jako string nie zadziała w `addDays` – użyj `int()`. Teksty w wyrażeniach otaczasz apostrofami, nie cudzysłowami. A wynik Lookup z opcją \"First row only\" czytasz przez `.output.firstRow`, bez niej – przez `.output.value` (tablica)."
+    },
+    {
+     "type": "heading",
+     "text": "Sterowanie przepływem"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"ForEach\" – iteruje po tablicy (np. lista tabel z Lookup); może działać sekwencyjnie lub równolegle z limitem \"Batch count\".",
+      "\"If condition\" i \"Switch\" – rozgałęzienia na podstawie wyrażenia.",
+      "\"Until\" – powtarzaj, aż warunek będzie prawdziwy (np. czekaj na plik), z timeoutem.",
+      "\"Invoke pipeline\" – wywołaj inny pipeline jako podproces; tak buduje się orkiestrator nadrzędny.",
+      "\"Fail\" – celowo zakończ pipeline błędem z własnym komunikatem i kodem.",
+      "\"Approval\" – wstrzymaj przebieg do decyzji wskazanej osoby (zatwierdź / odrzuć)."
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj potrzebę do aktywności",
+     "pairs": [
+      {
+       "left": "Odczytaj listę tabel z tabeli konfiguracyjnej",
+       "right": "Lookup"
+      },
+      {
+       "left": "Dla każdej tabeli wykonaj kopiowanie",
+       "right": "ForEach"
+      },
+      {
+       "left": "Odśwież model po załadowaniu danych",
+       "right": "Semantic model refresh"
+      },
+      {
+       "left": "Uruchom kod PySpark z parametrem daty",
+       "right": "Notebook"
+      },
+      {
+       "left": "Przerwij przebieg z własnym komunikatem",
+       "right": "Fail"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Harmonogramy i wyzwalacze"
+    },
+    {
+     "type": "text",
+     "text": "Pipeline uruchomisz na trzy sposoby: **ręcznie** (\"Run\"), **według harmonogramu** (\"Schedule\") i **zdarzeniowo** (\"Trigger\"). Harmonogramów może być kilka na jeden pipeline (do 20), każdy z innymi parametrami – wartości możesz podać wprost albo pobrać z \"variable library\" (moduł 9). Uwaga praktyczna: harmonogram wymaga daty końca, więc ustawia się ją bardzo daleko w przyszłości. Istnieją też harmonogramy oparte na interwałach (preview).\n\nWyzwalacze zdarzeniowe korzystają z \"Activator\" i zdarzeń Fabric: np. pojawienie się pliku w OneLake lub Azure Blob Storage, zdarzenia zadań (job events) czy zdarzenia \"workspace\". Jeśli znasz storage triggers z ADF – to ich następca."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Od zdarzenia do raportu",
+     "caption": "Typowy przebieg wyzwalany pojawieniem się pliku. Każdy krok zostawia ślad w historii przebiegów.",
+     "items": [
+      {
+       "label": "Plik w OneLake",
+       "sub": "zdarzenie FileCreated"
+      },
+      {
+       "label": "Activator",
+       "sub": "uruchamia pipeline"
+      },
+      {
+       "label": "Copy data",
+       "sub": "do bronze"
+      },
+      {
+       "label": "Notebook",
+       "sub": "silver i gold"
+      },
+      {
+       "label": "Model refresh",
+       "sub": "raport aktualny"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f05-l3-c1",
+      "type": "single",
+      "question": "Aktywność A ma dwie strzałki do B: „On success” oraz „On fail”. Co się stanie z B?",
+      "options": [
+       "B uruchomi się zawsze, bo jedna ze ścieżek zawsze jest spełniona",
+       "B nigdy się nie uruchomi – wiele zależności łączy się logicznym AND, a A nie może jednocześnie się udać i nie udać",
+       "B uruchomi się dwukrotnie",
+       "Pipeline nie pozwoli zapisać takiej konfiguracji"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Gdy aktywność ma wiele zależności, wszystkie muszą być spełnione (AND). „Sukces i porażka” naraz są niemożliwe, więc B zostanie pominięta. Jeśli chcesz „zawsze”, użyj jednej strzałki On completion."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Masz dziś: Dataflow Gen1 odświeżany o 6:00, model o 6:30 (z zapasem), a w Power Automate mail przy błędzie. Narysuj w myślach ten sam proces jako pipeline w Fabric.",
+     "answer": "Jeden \"pipeline\" z harmonogramem o 6:00: aktywność \"Dataflow\" (Dataflow Gen2) → On success → \"Semantic model refresh\" → On success → opcjonalnie Teams „gotowe”. Z aktywności Dataflow i z odświeżenia modelu prowadzi ścieżka On fail do \"Office 365 Outlook\" lub \"Teams\" z treścią błędu (np. `@activity('Dataflow').error.message`). Zysk: koniec z „zapasem 30 minut”, model odświeża się dokładnie wtedy, gdy dane są gotowe, a cała historia jest w jednym miejscu."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "„Orkiestrator” albo „master pipeline” – pipeline wywołujący inne przez \"Invoke pipeline\". „Lookup + ForEach” – klasyka metadata-driven. „Daj On completion, żeby log zawsze się zapisał”. „Wyrażenie się wysypało na typie” – zła konwersja w expression builderze. „Child pipeline” – podproces. „Trigger na pliku” – wyzwalacz zdarzeniowy na OneLake lub Blob."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"Pipeline\" orkiestruje aktywności: ruch danych, transformacje w innych silnikach, sterowanie przepływem, odświeżenie modeli i powiadomienia.",
+      "Strzałki mają warunki On success, On fail, On completion, On skip; wiele zależności łączy się przez AND.",
+      "Parametry są stałe w przebiegu, zmienne można zmieniać; wyrażenia zaczynają się od `@`.",
+      "Harmonogramy (do 20 na pipeline) i wyzwalacze zdarzeniowe oparte na \"Activator\" zastępują sztuczne „zapasy czasowe”.",
+      "Aktywność \"Semantic model refresh\" kończy łańcuch od danych do raportu."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Activity",
+     "definition": "Pojedynczy krok w pipeline, np. Copy data, Notebook, Lookup, ForEach czy Semantic model refresh."
+    },
+    {
+     "term": "Dependency condition",
+     "definition": "Warunek strzałki między aktywnościami: On success, On fail, On completion lub On skip."
+    },
+    {
+     "term": "Pipeline parameter",
+     "definition": "Wartość wejściowa pipeline'u ustalana przy starcie przebiegu i niezmienna w jego trakcie."
+    },
+    {
+     "term": "Pipeline variable",
+     "definition": "Zmienna, której wartość można ustawiać w trakcie przebiegu aktywnościami Set variable i Append variable."
+    },
+    {
+     "term": "Expression language",
+     "definition": "Język wyrażeń z Azure Data Factory, zaczynający się od @, z funkcjami tekstowymi, datowymi, logicznymi i kolekcji."
+    },
+    {
+     "term": "Lookup activity",
+     "definition": "Aktywność odczytująca dane (np. konfigurację lub watermark) i udostępniająca je jako wyjście dla kolejnych kroków."
+    },
+    {
+     "term": "ForEach activity",
+     "definition": "Pętla po tablicy elementów, sekwencyjna lub równoległa (Batch count)."
+    },
+    {
+     "term": "Invoke pipeline",
+     "definition": "Aktywność wywołująca inny pipeline jako podproces (child pipeline)."
+    },
+    {
+     "term": "Event trigger",
+     "definition": "Wyzwalacz uruchamiający pipeline po zdarzeniu (np. nowy plik w OneLake), oparty na Activator i zdarzeniach Fabric."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Activity overview (Data Factory in Fabric)",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/activity-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Pełna lista aktywności z opisami."
+    },
+    {
+     "title": "Expressions and functions for Data Factory in Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/expression-language",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 25,
+     "note": "Kompletna referencja języka wyrażeń: zmienne systemowe i funkcje."
+    },
+    {
+     "title": "Run, schedule, or use events to trigger a pipeline",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/pipeline-runs",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Harmonogramy, parametry w harmonogramie, powiadomienia o błędach i wyzwalacze zdarzeniowe."
+    },
+    {
+     "title": "Orchestrate processes and data movement with Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/training/modules/use-data-factory-pipelines-fabric/",
+     "kind": "course",
+     "source": "Microsoft Learn (DP-600/DP-700)",
+     "minutes": 40,
+     "note": "Moduł szkoleniowy z ćwiczeniem budowy pipeline'u."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f05-l3-q1",
+     "type": "single",
+     "question": "Chcesz, żeby aktywność zapisująca wpis do tabeli audytu wykonała się zawsze, niezależnie od wyniku poprzedniego kroku. Jaki warunek wybierasz?",
+     "options": [
+      "On success",
+      "On fail",
+      "On completion",
+      "Dwie strzałki: On success i On fail"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "\"On completion\" uruchamia się po zakończeniu poprzedniej aktywności bez względu na wynik. Dwie strzałki (success + fail) łączą się przez AND, więc aktywność nigdy by się nie uruchomiła."
+    },
+    {
+     "id": "f05-l3-q2",
+     "type": "single",
+     "question": "Lookup z zaznaczonym \"First row only\" zwraca kolumnę MaxDate. Jak odwołasz się do niej w kolejnej aktywności?",
+     "options": [
+      "@activity('Lookup1').output.value.MaxDate",
+      "@activity('Lookup1').output.firstRow.MaxDate",
+      "@pipeline().parameters.MaxDate",
+      "@item().MaxDate"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Z \"First row only\" wynik jest w `output.firstRow`. `output.value` to tablica (bez tej opcji), parametry pipeline'u to coś innego, a `@item()` działa tylko w pętli ForEach."
+    },
+    {
+     "id": "f05-l3-q3",
+     "type": "truefalse",
+     "question": "Wartość parametru pipeline'u można zmienić w trakcie przebiegu aktywnością Set variable.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Parametry są niezmienne w trakcie przebiegu. \"Set variable\" zmienia zmienne pipeline'u, nie parametry."
+    },
+    {
+     "id": "f05-l3-q4",
+     "type": "single",
+     "question": "Zespół co rano ustawia model semantyczny na 7:00, „bo dataflow zwykle kończy się do 6:45”. Jakie rozwiązanie zaproponujesz w Fabric?",
+     "options": [
+      "Przesunąć harmonogram modelu na 8:00 dla bezpieczeństwa",
+      "Pipeline: Dataflow → On success → Semantic model refresh, z alertem na ścieżce On fail",
+      "Włączyć staging w dataflow",
+      "Zamienić model na DirectQuery"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Orkiestracja w pipeline usuwa zgadywanie: model odświeża się dokładnie wtedy, gdy dane są gotowe, a błędy trafiają do alertu. Przesuwanie godzin tylko maskuje problem."
+    },
+    {
+     "id": "f05-l3-q5",
+     "type": "multi",
+     "question": "Które sposoby uruchomienia pipeline'u są dostępne w Fabric?",
+     "options": [
+      "Ręcznie (Run)",
+      "Harmonogram (Schedule), także kilka harmonogramów dla jednego pipeline'u",
+      "Wyzwalacz zdarzeniowy, np. nowy plik w OneLake",
+      "Automatycznie przy każdej zmianie raportu Power BI"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Pipeline uruchomisz ręcznie, harmonogramem (do 20 na pipeline) i zdarzeniowo (np. pliki, zdarzenia zadań, zdarzenia workspace). Edycja raportu nie jest wyzwalaczem."
+    }
+   ]
+  },
+  {
+   "id": "f05-l4",
+   "title": "Łączność: bramki, połączenia i poświadczenia",
+   "subtitle": "Twoja stara znajoma – bramka danych – i nowi gracze: VNet data gateway, połączenia współdzielone i tożsamość workspace.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, jak on-premises data gateway działa z Dataflow Gen2, pipeline'ami i Copy job",
+    "Odróżnisz on-premises data gateway od VNet data gateway i dobierzesz właściwą",
+    "Opiszesz model połączeń (connections) w Fabric: role, współdzielenie, typy uwierzytelniania",
+    "Wskażesz typowe pułapki: wersja bramki, firewall, poświadczenia „przypięte” do osoby"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Jeśli kiedykolwiek o 7:58 dostałeś wiadomość „raport się nie odświeżył”, a przyczyną był wyłączony serwer z bramką albo wygasłe hasło konta serwisowego – ta lekcja jest dla Ciebie. W Fabric łączność działa na tych samych fundamentach co w Power BI, ale z kilkoma zmianami, które oszczędzą Ci nerwów… albo dodadzą nowych, jeśli ich nie znasz."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Bramka to przejście graniczne, połączenie to paszport",
+     "text": "**Bramka** (gateway) to przejście graniczne między Twoją siecią a chmurą – określa, którędy płyną dane. **Połączenie** (connection) to paszport z wizą: mówi, dokąd wolno wjechać (serwer, baza) i kim jesteś (poświadczenia). Możesz mieć jedno przejście i wiele paszportów. A tożsamość \"workspace\" to paszport dyplomatyczny wydany dla całego zespołu, a nie dla jednej osoby, która za rok może zmienić pracę."
+    },
+    {
+     "type": "heading",
+     "text": "On-premises data gateway: ta sama, którą znasz"
+    },
+    {
+     "type": "text",
+     "text": "Fabric używa tej samej **on-premises data gateway** w trybie standardowym co Power BI. Instalujesz ją na serwerze w sieci firmowej, rejestrujesz w klastrze, a potem tworzysz połączenia w \"Manage connections and gateways\" (ikona koła zębatego w prawym górnym rogu). Z tej samej bramki korzystają modele semantyczne, \"Dataflow Gen2\", \"pipeline\" i \"Copy job\".\n\nKilka szczegółów specyficznych dla Fabric: pipeline'y wymagają bramki w wersji co najmniej **3000.214.2** oraz ruchu wychodzącego do `*.frontend.clouddatahub.net`. Bramka w trybie osobistym (personal mode) nie obsługuje elementów Fabric – w projektach zawsze używaj trybu standardowego i klastra co najmniej dwóch węzłów."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Gdzie stoją bramki",
+     "caption": "On-premises gateway instalujesz sam w swojej sieci. VNet data gateway to usługa zarządzana przez Microsoft, wstrzykiwana do podsieci w Twoim Azure VNet.",
+     "nodes": [
+      {
+       "id": "sql",
+       "label": "SQL Server",
+       "x": 8,
+       "y": 20,
+       "sub": "serwerownia firmy"
+      },
+      {
+       "id": "opdg",
+       "label": "On-prem gateway",
+       "x": 35,
+       "y": 20,
+       "sub": "klaster 2+ węzłów"
+      },
+      {
+       "id": "pe",
+       "label": "Azure SQL (private)",
+       "x": 8,
+       "y": 75,
+       "sub": "prywatny endpoint"
+      },
+      {
+       "id": "vnet",
+       "label": "VNet data gateway",
+       "x": 35,
+       "y": 75,
+       "sub": "podsieć w Twoim VNet"
+      },
+      {
+       "id": "fab",
+       "label": "Fabric",
+       "x": 70,
+       "y": 48,
+       "sub": "Dataflow, pipeline, Copy job"
+      },
+      {
+       "id": "ol",
+       "label": "OneLake",
+       "x": 92,
+       "y": 48,
+       "sub": "Lakehouse / Warehouse"
+      }
+     ],
+     "edges": [
+      {
+       "from": "sql",
+       "to": "opdg"
+      },
+      {
+       "from": "opdg",
+       "to": "fab",
+       "label": "wychodzący HTTPS"
+      },
+      {
+       "from": "pe",
+       "to": "vnet"
+      },
+      {
+       "from": "vnet",
+       "to": "fab",
+       "label": "sieć Azure"
+      },
+      {
+       "from": "fab",
+       "to": "ol"
+      }
+     ],
+     "height": 70
+    },
+    {
+     "type": "heading",
+     "text": "VNet data gateway: bramka bez serwera"
+    },
+    {
+     "type": "text",
+     "text": "Gdy źródła żyją w Azure, ale za prywatnymi endpointami lub firewallem (Azure SQL, Storage, Synapse), nie musisz stawiać maszyny wirtualnej z bramką. **VNet data gateway** to bramka zarządzana przez Microsoft: delegujesz jej podsieć w swoim Azure Virtual Network, a ruch nie wychodzi do publicznego internetu. Nie ma czego aktualizować ani łatać.\n\nObsługuje m.in. Dataflow Gen2, pipeline'y, Copy job, Mirroring, modele semantyczne i raporty paginowane – wsparcie dla pipeline'ów, Fast Copy i Copy job osiągnęło GA. Nie obsługuje natomiast dataflowów Power BI (Gen1). Wymaga \"capacity\" (Fabric lub Premium)."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "On-premises data gateway",
+      "points": [
+       "Instalujesz i aktualizujesz sam",
+       "Źródła w sieci lokalnej lub dowolnej",
+       "Działa też dla źródeł on-prem typu pliki, ODBC",
+       "Wysoka dostępność: klaster węzłów",
+       "Koszt: Twój serwer i jego utrzymanie"
+      ]
+     },
+     "right": {
+      "title": "VNet data gateway",
+      "points": [
+       "Usługa zarządzana przez Microsoft",
+       "Źródła w Azure VNet / za private endpointem",
+       "Brak maszyn do patchowania",
+       "Delegowana podsieć w Twoim VNet",
+       "Wymaga capacity; nie obsługuje Gen1 dataflows"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Połączenia (connections) jako osobne obiekty"
+    },
+    {
+     "type": "text",
+     "text": "W Power BI poświadczenia były przypięte do źródła w modelu lub do źródła danych w bramce. W Fabric **połączenie** jest osobnym, nazwanym obiektem: typ źródła, adres, metoda uwierzytelniania, opcjonalnie bramka. Możesz go użyć w wielu elementach i nadać innym role:\n\n\"Owner\" – pełna kontrola, \"User\" – może używać połączenia w swoich elementach, \"User with resharing\" – może też udostępniać je dalej. Użytkownik z rolą \"User\" korzysta z połączenia, ale **nie widzi** zapisanego hasła ani klucza."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Metoda uwierzytelniania",
+      "Typowe zastosowanie",
+      "Na co uważać"
+     ],
+     "rows": [
+      [
+       "Organizational account (OAuth2)",
+       "Szybki start, źródła Microsoft 365 i Azure",
+       "Token powiązany z osobą – zniknie razem z nią"
+      ],
+      [
+       "Service principal",
+       "Produkcja, automatyzacja, CI/CD",
+       "Sekret wygasa: rotacja i monitoring"
+      ],
+      [
+       "Workspace identity",
+       "Dostęp do ADLS Gen2 i innych zasobów Azure",
+       "Obsługiwana przez wybrane konektory"
+      ],
+      [
+       "Basic (użytkownik/hasło)",
+       "SQL Server, bazy on-prem",
+       "Konto techniczne, nie osobiste"
+      ],
+      [
+       "Key / SAS / Anonymous",
+       "Storage, API",
+       "Zakres i data wygaśnięcia"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Klasyk: odszedł autor, padły odświeżenia",
+     "text": "Najczęstszy problem produkcyjny: połączenia i harmonogramy utworzone kontem osobistym (OAuth). Gdy osoba zmienia rolę, traci licencję albo odchodzi – tokeny wygasają, a pipeline'y zaczynają padać. W produkcji używaj **service principal** lub **workspace identity**, a połączenia twórz jako współdzielone obiekty z co najmniej dwoma właścicielami. Pamiętaj też, że przejęcie (\"take over\") dataflow zmienia właściciela, ale nie aktualizuje automatycznie kontekstu uwierzytelniania istniejących harmonogramów – sprawdź je ręcznie."
+    },
+    {
+     "type": "heading",
+     "text": "Tożsamość workspace i dostęp do chronionych zasobów"
+    },
+    {
+     "type": "text",
+     "text": "**Workspace identity** to zarządzana tożsamość (w Entra ID) powiązana z obszarem \"workspace\". Nadajesz jej uprawnienia, np. do konta ADLS Gen2, i używasz jej w połączeniach i \"shortcut\". Z nią związany jest **trusted workspace access**: konto Storage z włączonym firewallem może wpuścić ruch z konkretnych obszarów \"workspace\" Fabric bez otwierania się na internet.\n\nDla Spark istnieją dodatkowo **managed private endpoints** (moduł 6 i moduł 10). Tu wystarczy zapamiętać: ta sama zasada „najmniejszych uprawnień” co w Azure obowiązuje też w Fabric."
+    },
+    {
+     "type": "steps",
+     "title": "Podłączenie lokalnego SQL Server do Lakehouse",
+     "steps": [
+      {
+       "title": "Bramka",
+       "text": "Zainstaluj on-premises data gateway (tryb standardowy, wersja aktualna) na serwerze z dostępem do SQL Server; dodaj drugi węzeł do klastra."
+      },
+      {
+       "title": "Firewall",
+       "text": "Zezwól na ruch wychodzący bramki, m.in. do `*.frontend.clouddatahub.net` (wymóg pipeline'ów)."
+      },
+      {
+       "title": "Połączenie",
+       "text": "W \"Manage connections and gateways\" utwórz połączenie typu SQL Server przez klaster bramki, z kontem technicznym."
+      },
+      {
+       "title": "Uprawnienia",
+       "text": "Nadaj rolę \"User\" zespołowi, a \"Owner\" co najmniej dwóm osobom."
+      },
+      {
+       "title": "Ładowanie",
+       "text": "W \"Copy job\" wybierz to połączenie, tabele i tryb przyrostowy; celem jest Lakehouse."
+      },
+      {
+       "title": "Test",
+       "text": "Uruchom ręcznie, sprawdź w Monitor hub czas i liczbę wierszy, potem ustaw harmonogram."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f05-l4-c1",
+      "type": "single",
+      "question": "Baza Azure SQL jest dostępna wyłącznie przez private endpoint w VNet firmy. Zespół nie chce utrzymywać żadnych maszyn wirtualnych. Jak połączysz pipeline Fabric z tą bazą?",
+      "options": [
+       "On-premises data gateway na laptopie administratora",
+       "VNet data gateway w podsieci tego VNet",
+       "Bezpośrednie połączenie chmurowe – Fabric zawsze widzi prywatne endpointy",
+       "To niemożliwe, trzeba wyłączyć private endpoint"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "VNet data gateway jest zarządzana przez Microsoft i wstrzykiwana do Twojego VNet – idealna dla źródeł za private endpointem, bez utrzymywania VM. Bramka na laptopie to anty-wzorzec, a połączenia chmurowe nie widzą prywatnych sieci."
+     }
+    },
+    {
+     "type": "flashcards",
+     "title": "Łączność – fiszki",
+     "cards": [
+      {
+       "front": "On-premises data gateway",
+       "back": "Oprogramowanie w Twojej sieci; ta sama bramka dla Power BI i Fabric; pipeline'y wymagają wersji 3000.214.2+."
+      },
+      {
+       "front": "VNet data gateway",
+       "back": "Zarządzana bramka w delegowanej podsieci Azure VNet; bez VM; wymaga capacity."
+      },
+      {
+       "front": "Connection",
+       "back": "Nazwany obiekt: źródło + uwierzytelnianie (+ bramka); role Owner, User, User with resharing."
+      },
+      {
+       "front": "Workspace identity",
+       "back": "Zarządzana tożsamość obszaru workspace; używana w połączeniach i trusted workspace access."
+      },
+      {
+       "front": "Personal mode",
+       "back": "Tryb bramki dla jednej osoby i modeli Power BI; nie dla elementów Fabric."
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Przejrzyj w myślach połączenia w swojej organizacji. Ile z nich jest „przypiętych” do kont osobistych? Co by się stało, gdyby jutro odeszła osoba, która je skonfigurowała?",
+     "answer": "W większości organizacji okazuje się, że kluczowe odświeżenia działają na OAuth jednej lub dwóch osób. Plan naprawy: zinwentaryzuj połączenia w \"Manage connections and gateways\", przenieś produkcyjne na service principal lub workspace identity, dodaj drugiego właściciela, zadbaj o klaster bramki z dwoma węzłami i ustaw alerty na błędy uwierzytelnienia (lekcja 6)."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "„OPDG” – on-premises data gateway. „VNet gateway” albo „VNGW”. „Bramka leży” – usługa bramki nie odpowiada. „Odśwież poświadczenia na połączeniu” – wpisz nowe hasło lub sekret. „Puść to przez SPN” – użyj service principal. „Daj mu Usera na connection” – udostępnij połączenie bez ujawniania sekretu. „Trusted workspace access” – wpuszczenie Fabric przez firewall Storage."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Fabric używa tej samej on-premises data gateway co Power BI (tryb standardowy; pipeline'y wymagają wersji 3000.214.2+).",
+      "VNet data gateway to zarządzana bramka dla źródeł w Azure VNet – bez maszyn do utrzymania.",
+      "Połączenia to współdzielone obiekty z rolami; użytkownik nie widzi sekretów.",
+      "W produkcji unikaj poświadczeń osobistych: service principal lub workspace identity.",
+      "Klaster bramek, dwóch właścicieli i monitoring błędów uwierzytelnienia to minimum higieny."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "On-premises data gateway",
+     "definition": "Oprogramowanie instalowane w sieci firmowej, które bezpiecznie łączy usługi Power BI i Fabric ze źródłami lokalnymi."
+    },
+    {
+     "term": "VNet data gateway",
+     "definition": "Zarządzana przez Microsoft bramka działająca w delegowanej podsieci Azure Virtual Network, dla źródeł dostępnych tylko prywatnie."
+    },
+    {
+     "term": "Gateway cluster",
+     "definition": "Grupa węzłów bramki zapewniająca wysoką dostępność i rozkład obciążenia."
+    },
+    {
+     "term": "Connection",
+     "definition": "Nazwany obiekt w Fabric opisujący źródło danych, metodę uwierzytelniania i opcjonalnie bramkę; współdzielony przez role."
+    },
+    {
+     "term": "Service principal",
+     "definition": "Tożsamość aplikacji w Entra ID, używana do nieosobowego, produkcyjnego uwierzytelniania i automatyzacji."
+    },
+    {
+     "term": "Workspace identity",
+     "definition": "Zarządzana tożsamość powiązana z obszarem workspace, której nadaje się uprawnienia do zasobów Azure."
+    },
+    {
+     "term": "Trusted workspace access",
+     "definition": "Mechanizm pozwalający kontu ADLS Gen2 z firewallem przyjmować ruch z określonych obszarów workspace Fabric."
+    },
+    {
+     "term": "Manage connections and gateways",
+     "definition": "Strona w ustawieniach Fabric do zarządzania bramkami, połączeniami i ich uprawnieniami."
+    }
+   ],
+   "resources": [
+    {
+     "title": "How to access on-premises data sources in Data Factory",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/how-to-access-on-premises-data",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 12,
+     "note": "Bramka z Dataflow Gen2 i pipeline'ami: wymagana wersja i reguły firewall."
+    },
+    {
+     "title": "What is a virtual network (VNet) data gateway?",
+     "url": "https://learn.microsoft.com/en-us/data-integration/vnet/overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Architektura VNet gateway i lista obsługiwanych usług."
+    },
+    {
+     "title": "What is an on-premises data gateway?",
+     "url": "https://learn.microsoft.com/en-us/data-integration/gateway/service-gateway-onprem",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Tryby bramki, architektura i działanie klastra."
+    },
+    {
+     "title": "Data source management",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/data-source-management",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Tworzenie połączeń i zarządzanie nimi w Fabric."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f05-l4-q1",
+     "type": "single",
+     "question": "Pipeline z Copy activity przez on-premises gateway kończy się błędem połączenia, choć ten sam serwer działa w modelu semantycznym przez tę bramkę. Co sprawdzasz najpierw?",
+     "options": [
+      "Licencję Pro autora",
+      "Wersję bramki (3000.214.2+) i ruch wychodzący do *.frontend.clouddatahub.net",
+      "Czy model jest w trybie Import",
+      "Czy w Lakehouse jest włączone V-Order"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Pipeline'y mają własne wymagania: minimalną wersję bramki i dostęp do `*.frontend.clouddatahub.net`. Modele semantyczne mogą działać na starszej bramce lub bez tej reguły firewall."
+    },
+    {
+     "id": "f05-l4-q2",
+     "type": "truefalse",
+     "question": "Użytkownik z rolą User na połączeniu może go używać w swoich elementach, ale nie widzi zapisanego hasła ani klucza.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. To jedna z zalet modelu połączeń – można współdzielić dostęp bez ujawniania sekretów."
+    },
+    {
+     "id": "f05-l4-q3",
+     "type": "single",
+     "question": "Która opcja jest najlepsza dla produkcyjnego pipeline'u czytającego ADLS Gen2 z firewallem?",
+     "options": [
+      "Konto osobiste autora (OAuth)",
+      "Workspace identity z trusted workspace access",
+      "Klucz konta Storage wpisany w notebook",
+      "Wyłączenie firewalla na koncie Storage"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Workspace identity z trusted workspace access daje nieosobowy dostęp bez otwierania Storage na internet. OAuth zniknie z osobą, klucz w kodzie to wyciek, a wyłączenie firewalla obniża bezpieczeństwo."
+    },
+    {
+     "id": "f05-l4-q4",
+     "type": "multi",
+     "question": "Które usługi mogą korzystać z VNet data gateway?",
+     "options": [
+      "Dataflow Gen2",
+      "Pipeline'y i Copy job",
+      "Dataflow Gen1 (Power BI dataflows)",
+      "Modele semantyczne Power BI"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "VNet data gateway obsługuje m.in. Dataflow Gen2, pipeline'y, Copy job, Mirroring, modele semantyczne i raporty paginowane. Power BI dataflows (Gen1) nie są obsługiwane."
+    },
+    {
+     "id": "f05-l4-q5",
+     "type": "single",
+     "question": "Masz jedną bramkę na jednym serwerze, który w nocy jest restartowany przez patchowanie. Co poprawić?",
+     "options": [
+      "Nic, nocą nikt nie odświeża",
+      "Dodać drugi węzeł do klastra bramki",
+      "Przejść na tryb personal",
+      "Przenieść bramkę na laptop"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Klaster z co najmniej dwoma węzłami zapewnia dostępność podczas restartów i awarii. Tryb personal nie obsługuje Fabric, a laptop to proszenie się o kłopoty."
+    }
+   ]
+  },
+  {
+   "id": "f05-l5",
+   "title": "Ładowanie przyrostowe i wzorce orkiestracji",
+   "subtitle": "Watermark, pipeline'y sterowane metadanymi i notebooki w pipeline'ach – jak ładować tylko to, co się zmieniło.",
+   "minutes": 30,
+   "objectives": [
+    "Zaprojektujesz ładowanie przyrostowe metodą watermark i wskażesz jego ograniczenia",
+    "Porównasz natywny przyrost w Copy job z ręcznym wzorcem w pipeline",
+    "Opiszesz pipeline sterowany metadanymi (Lookup + ForEach + parametryzowany Copy)",
+    "Włączysz notebook w orkiestrację: parametry, wartość zwracana, kolejność warstw medalionu"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "W Power BI znasz incremental refresh: `RangeStart`, `RangeEnd`, polityka partycji. To przyrost na poziomie **modelu**. W Fabric przyrost przesuwa się „w górę” – do ładowania danych do Lakehouse czy Warehouse. Bo nie ma sensu kopiować codziennie 300 milionów wierszy, z których zmieniło się 40 tysięcy."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Zakładka w książce",
+     "text": "Ładowanie pełne to czytanie książki od pierwszej strony za każdym razem. Ładowanie przyrostowe to **zakładka**: zapamiętujesz, gdzie skończyłeś, i czytasz tylko nowe strony. Watermark to właśnie ta zakładka – najczęściej najwyższa data modyfikacji lub numer wersji wiersza, który już masz u siebie."
+    },
+    {
+     "type": "heading",
+     "text": "Wzorzec watermark krok po kroku"
+    },
+    {
+     "type": "text",
+     "text": "Klasyczny wzorzec wymaga kolumny, która rośnie przy każdej zmianie: `ModifiedDate`, `ROWVERSION` albo rosnące ID (to ostatnie łapie tylko nowe wiersze). Ostatnią załadowaną wartość przechowujesz w **tabeli kontrolnej** (np. w Warehouse lub bazie SQL), a w każdym przebiegu kopiujesz wiersze pomiędzy starym a nowym watermarkiem."
+    },
+    {
+     "type": "order",
+     "title": "Ułóż kroki wzorca watermark",
+     "prompt": "Ustaw kroki w kolejności wykonania w pipeline.",
+     "items": [
+      "Lookup: odczytaj stary watermark z tabeli kontrolnej",
+      "Lookup: odczytaj bieżące MAX(ModifiedDate) ze źródła",
+      "Copy data: skopiuj wiersze z przedziału (stary, nowy]",
+      "Notebook lub procedura: MERGE do tabeli silver",
+      "Script / Stored procedure: zapisz nowy watermark w tabeli kontrolnej"
+     ]
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Zapytanie źródłowe w Copy data (dynamiczne)",
+     "code": "SELECT *\nFROM Sales.Orders\nWHERE ModifiedDate >  '@{activity('Old watermark').output.firstRow.Watermark}'\n  AND ModifiedDate <= '@{activity('New watermark').output.firstRow.MaxDate}';",
+     "caption": "Zwykły T-SQL z wstawkami `@{...}` – pipeline podstawia wartości z dwóch aktywności Lookup przed wysłaniem zapytania do źródła. Górna granica (nowy watermark) jest ustalana **przed** kopiowaniem, więc wiersze zmienione w trakcie trafią do następnego przebiegu, a nie zginą."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Czego watermark nie widzi",
+     "text": "Watermark łapie wstawienia i aktualizacje, ale **nie widzi usunięć** – skasowany wiersz po prostu znika ze źródła. Jeśli usunięcia są ważne, potrzebujesz CDC (change data capture), miękkiego usuwania (flaga `IsDeleted`) albo okresowego pełnego porównania. Druga pułapka: zegary i strefy czasowe. Gdy aplikacja zapisuje `ModifiedDate` z opóźnieniem, ustaw zakładkę z małym „nakładaniem się” (np. minus 10 minut) i rób MERGE zamiast dopisywania, żeby duplikaty nie miały znaczenia."
+    },
+    {
+     "type": "heading",
+     "text": "Na skróty: przyrost wbudowany w narzędzia"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Narzędzie",
+      "Jak robi przyrost",
+      "Usunięcia",
+      "Kto pamięta stan"
+     ],
+     "rows": [
+      [
+       "Copy job",
+       "Watermark (data, ROWVERSION, liczba) lub CDC",
+       "Tak, przy CDC",
+       "Copy job sam"
+      ],
+      [
+       "Mirroring",
+       "Ciągła replikacja zmian (CDC)",
+       "Tak",
+       "Usługa"
+      ],
+      [
+       "Dataflow Gen2",
+       "Incremental refresh po kolumnie DateTime (kubełki)",
+       "Nie wprost",
+       "Dataflow"
+      ],
+      [
+       "Pipeline + Copy activity",
+       "Ręczny wzorzec watermark",
+       "Tylko gdy dobudujesz",
+       "Ty (tabela kontrolna)"
+      ],
+      [
+       "Notebook",
+       "Dowolnie: watermark, Delta Change Data Feed, MERGE",
+       "Zależy od logiki",
+       "Ty"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "\"Copy job\" po nieudanym przebiegu zawsze wznawia od końca ostatniego **udanego** przebiegu – awaria nie przesuwa zakładki. Wspiera też metody zapisu \"Merge\" i \"SCD Type 2\". Dlatego ręczny wzorzec watermark warto dziś budować tylko wtedy, gdy potrzebujesz czegoś, czego Copy job nie daje – np. specyficznej logiki, nietypowego źródła lub spójnej orkiestracji wielu kroków."
+    },
+    {
+     "type": "heading",
+     "text": "Pipeline sterowany metadanymi"
+    },
+    {
+     "type": "text",
+     "text": "Gdy tabel jest 5, możesz zbudować 5 aktywności Copy. Gdy jest 150 – potrzebujesz wzorca **metadata-driven**. Listę tabel, kolumn watermark, ścieżek docelowych i flag (aktywna / pełne / przyrostowe) trzymasz w tabeli konfiguracyjnej. Pipeline czyta ją przez \"Lookup\", a \"ForEach\" uruchamia jeden sparametryzowany \"Copy data\" (albo child pipeline) dla każdego wiersza. Dodanie nowej tabeli to wstawienie wiersza, nie edycja pipeline'u."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Metadata-driven ingestion",
+     "caption": "Jeden pipeline, setki tabel. Batch count w ForEach kontroluje równoległość, a więc i obciążenie źródła oraz capacity.",
+     "items": [
+      {
+       "label": "Tabela konfiguracji",
+       "sub": "schemat, tabela, watermark, cel"
+      },
+      {
+       "label": "Lookup",
+       "sub": "lista aktywnych tabel"
+      },
+      {
+       "label": "ForEach",
+       "sub": "równolegle, Batch count = 8"
+      },
+      {
+       "label": "Child pipeline",
+       "sub": "watermark + Copy + log"
+      },
+      {
+       "label": "Log i alert",
+       "sub": "wynik każdej tabeli"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Konfiguracja w jednej tabeli",
+     "text": "Przykładowe kolumny tabeli `etl.Config`: `SourceSchema`, `SourceTable`, `LoadType` (Full/Incremental), `WatermarkColumn`, `TargetLakehouse`, `TargetTable`, `IsActive`, `Priority`. W ForEach odwołujesz się do nich przez `@item().SourceTable`. Ten sam pipeline obsłuży dev, test i prod – zmieniasz tylko wiersze konfiguracji lub wartości z \"variable library\" (moduł 9)."
+    },
+    {
+     "type": "heading",
+     "text": "Notebooki w pipeline'ach"
+    },
+    {
+     "type": "text",
+     "text": "Aktywność \"Notebook\" uruchamia notebook Fabric z parametrami bazowymi (base parameters). W notebooku oznaczasz jedną komórkę jako **parameter cell** – jej wartości domyślne zostaną nadpisane wartościami z pipeline'u (nazwy muszą się dokładnie zgadzać). Notebook może zwrócić wartość przez `notebookutils.notebook.exit(...)`, a pipeline odczyta ją z wyjścia aktywności."
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "Komórka parametrów i wartość zwracana",
+     "code": "# Komórka oznaczona jako 'parameter cell'\nload_date = \"2026-01-01\"\nsource_table = \"bronze_orders\"\n\n# ... logika przetwarzania (moduł 6) ...\nrows = spark.table(source_table).where(f\"order_date = '{load_date}'\").count()\n\n# Zwróć wynik do pipeline'u\nnotebookutils.notebook.exit(str(rows))",
+     "caption": "Pipeline nadpisuje `load_date` i `source_table` swoimi wartościami. `notebookutils.notebook.exit` kończy notebook i przekazuje tekst do wyjścia aktywności – kolejny krok pipeline'u może np. sprawdzić w \"If condition\", czy załadowano więcej niż 0 wierszy."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Wiele notebooków w jednym pipeline – oszczędzaj start sesji",
+     "text": "Każdy notebook w trybie standardowym startuje własną sesję Spark. Gdy pipeline uruchamia ich dziesięć, czas startu i koszt się sumują. Tryb **high concurrency** dla pipeline'ów pozwala notebookom współdzielić jedną sesję (z izolacją zmiennych). Szczegóły i warunki – w module 6, lekcja 5."
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Orkiestrator nadrzędny: medalion w jednym przebiegu",
+     "caption": "Każda warstwa to osobny child pipeline wywoływany przez \"Invoke pipeline\". Błąd w warstwie zatrzymuje kolejne.",
+     "items": [
+      {
+       "label": "Master pipeline",
+       "sub": "harmonogram 5:00, parametry środowiska"
+      },
+      {
+       "label": "Ingest → bronze",
+       "sub": "Copy job / metadata-driven Copy"
+      },
+      {
+       "label": "Transform → silver",
+       "sub": "notebooki: czyszczenie, MERGE"
+      },
+      {
+       "label": "Model → gold",
+       "sub": "notebook lub procedury w Warehouse"
+      },
+      {
+       "label": "Serve",
+       "sub": "Semantic model refresh, powiadomienie"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f05-l5-c1",
+      "type": "single",
+      "question": "W systemie źródłowym wiersze są fizycznie usuwane, a raporty muszą to odzwierciedlać. Ładujesz przyrostowo po ModifiedDate. Co się stanie?",
+      "options": [
+       "Usunięcia zostaną wykryte automatycznie",
+       "Usunięte wiersze zostaną w Lakehouse – watermark nie widzi usunięć",
+       "Pipeline zakończy się błędem",
+       "Watermark cofnie się do początku"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Watermark wybiera wiersze z rosnącą datą modyfikacji, a usuniętego wiersza po prostu nie ma w źródle. Potrzebujesz CDC (np. w Copy job), miękkiego usuwania albo okresowego pełnego porównania."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Masz 120 tabel z ERP do załadowania co noc. 100 jest małych (pełne ładowanie OK), 20 to duże tabele faktów z kolumną ModifiedDate, w tym 3 z fizycznym usuwaniem. Jak to zaprojektujesz?",
+     "answer": "Przykładowy projekt: tabela konfiguracji z kolumną `LoadType`; pipeline metadata-driven z ForEach (rozsądny Batch count, żeby nie zabić ERP). Małe tabele – pełne kopiowanie (Overwrite). 17 dużych – przyrost po watermark + MERGE w silver. 3 z usunięciami – CDC (Copy job, jeśli źródło ma CDC) lub okresowe pełne porównanie. Alternatywa: jeśli ERP to obsługiwana baza, rozważ \"Mirroring\" dla całości i transformacje dopiero w silver. Na końcu orkiestrator, log każdej tabeli i alert."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "„Watermark” albo „HWM” (high-water mark) – zakładka ładowania. „Metadata-driven” – pipeline sterowany tabelą konfiguracji. „Delta load” vs „full load” – przyrostowe vs pełne (uwaga: „delta” tutaj to nie Delta Lake!). „Idempotentny” – ponowne uruchomienie nie psuje danych. „Backfill” – doładowanie historii. „Upsert” / „MERGE” – wstaw lub zaktualizuj."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Watermark: stary znacznik z tabeli kontrolnej, nowy ze źródła, kopiuj przedział, zapisz nowy znacznik po sukcesie.",
+      "Watermark nie widzi usunięć – do tego CDC, miękkie usuwanie lub pełne porównanie.",
+      "\"Copy job\" i \"Mirroring\" dają przyrost „z pudełka”; ręczny wzorzec buduj, gdy naprawdę go potrzebujesz.",
+      "Metadata-driven: Lookup + ForEach + parametryzowany Copy lub child pipeline.",
+      "Notebooki w pipeline: parameter cell, base parameters, `notebookutils.notebook.exit` jako wartość zwracana."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Incremental load",
+     "definition": "Ładowanie przyrostowe: kopiowanie tylko nowych lub zmienionych wierszy od ostatniego udanego przebiegu."
+    },
+    {
+     "term": "Watermark",
+     "definition": "Zapamiętana wartość (np. ostatnie ModifiedDate lub ROWVERSION), od której zaczyna się kolejne ładowanie przyrostowe."
+    },
+    {
+     "term": "Change Data Capture (CDC)",
+     "definition": "Mechanizm bazy danych rejestrujący wstawienia, aktualizacje i usunięcia; pozwala replikować także usunięcia."
+    },
+    {
+     "term": "Control table",
+     "definition": "Tabela przechowująca konfigurację ładowań lub stan (watermarki) używany przez pipeline."
+    },
+    {
+     "term": "Metadata-driven pipeline",
+     "definition": "Pipeline, którego zachowanie (lista tabel, tryb ładowania, cele) wynika z tabeli konfiguracyjnej, a nie z ręcznie dodanych aktywności."
+    },
+    {
+     "term": "Parameter cell",
+     "definition": "Komórka notebooka, której wartości domyślne są nadpisywane parametrami przekazanymi np. z aktywności Notebook w pipeline."
+    },
+    {
+     "term": "notebookutils",
+     "definition": "Wbudowana biblioteka narzędzi Fabric dla notebooków (dawniej mssparkutils): pliki, sekrety, uruchamianie notebooków, wartość zwracana."
+    },
+    {
+     "term": "Idempotency",
+     "definition": "Cecha procesu, który uruchomiony ponownie z tymi samymi danymi daje ten sam wynik (np. dzięki MERGE zamiast dopisywania)."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Incremental copy in Copy job",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/incremental-copy-job",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Jak Copy job śledzi watermark i CDC oraz co się dzieje po błędzie."
+    },
+    {
+     "title": "Incrementally load data from Data Warehouse to Lakehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/tutorial-incremental-copy-data-warehouse-lakehouse",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Samouczek klasycznego wzorca watermark w pipeline krok po kroku."
+    },
+    {
+     "title": "Notebook activity",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/notebook-activity",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Parametry bazowe, parameter cell i ustawienia sesji w aktywności Notebook."
+    },
+    {
+     "title": "NotebookUtils for Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/notebook-utilities",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Referencja notebookutils, w tym notebook.exit i uruchamianie innych notebooków."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f05-l5-q1",
+     "type": "single",
+     "question": "Dlaczego nowy watermark (MAX ModifiedDate ze źródła) odczytuje się PRZED kopiowaniem, a zapisuje do tabeli kontrolnej DOPIERO po udanym załadowaniu?",
+     "options": [
+      "Bo tak jest szybciej",
+      "Żeby wiersze zmienione w trakcie kopiowania trafiły do kolejnego przebiegu, a błąd nie przesunął zakładki",
+      "Bo Lookup nie może działać po Copy data",
+      "To bez znaczenia, kolejność jest dowolna"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Ustalona przed kopiowaniem górna granica tworzy spójny przedział. Zapis po sukcesie gwarantuje, że nieudany przebieg nie „przeskoczy” danych – kolejny zacznie od tego samego miejsca."
+    },
+    {
+     "id": "f05-l5-q2",
+     "type": "single",
+     "question": "Dodajesz do konfiguracji 40 nowych tabel. Który wzorzec pozwala to zrobić bez edycji pipeline'u?",
+     "options": [
+      "Osobny Copy data dla każdej tabeli",
+      "Metadata-driven: Lookup na tabeli konfiguracji + ForEach z parametryzowanym kopiowaniem",
+      "Jeden Dataflow Gen2 ze 160 zapytaniami",
+      "Ręczne uruchamianie Copy job dla każdej tabeli"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "We wzorcu metadata-driven nowa tabela to nowy wiersz w konfiguracji. Pipeline sam ją obsłuży w pętli ForEach."
+    },
+    {
+     "id": "f05-l5-q3",
+     "type": "truefalse",
+     "question": "Copy job po nieudanym przebiegu wznawia ładowanie przyrostowe od końca ostatniego udanego przebiegu.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Dokumentacja Copy job podkreśla, że błąd nie zmienia zarządzanego stanu – następny przebieg zaczyna od końca ostatniego sukcesu."
+    },
+    {
+     "id": "f05-l5-q4",
+     "type": "single",
+     "question": "Notebook ma komórkę parametrów z `load_date = \"2026-01-01\"`. Aktywność Notebook przekazuje parametr bazowy `LoadDate = 2026-03-15`. Jaką wartość zobaczy notebook?",
+     "options": [
+      "2026-03-15",
+      "2026-01-01, bo nazwy parametrów muszą się dokładnie zgadzać",
+      "Notebook zakończy się błędem",
+      "Obie wartości jako lista"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Nazwy parametrów bazowych muszą dokładnie odpowiadać zmiennym w parameter cell. `LoadDate` to nie `load_date`, więc zostaje wartość domyślna – podstępny błąd, który warto znać."
+    },
+    {
+     "id": "f05-l5-q5",
+     "type": "multi",
+     "question": "Które podejścia pozwalają odzwierciedlić w Fabric usunięcia wierszy ze źródła?",
+     "options": [
+      "CDC (np. Copy job z CDC lub Mirroring)",
+      "Miękkie usuwanie w źródle (flaga IsDeleted) + watermark",
+      "Okresowe pełne porównanie kluczy",
+      "Zwykły watermark po ModifiedDate bez zmian w źródle"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "CDC, miękkie usuwanie i pełne porównanie wykrywają usunięcia. Sam watermark po dacie modyfikacji ich nie widzi."
+    }
+   ]
+  },
+  {
+   "id": "f05-l6",
+   "title": "Monitoring i rozwiązywanie problemów",
+   "subtitle": "Monitor hub, historia przebiegów, ponowienia i alerty – żeby o błędzie dowiadywać się przed biznesem.",
+   "minutes": 30,
+   "objectives": [
+    "Znajdziesz przebiegi wszystkich elementów w Monitor hub i przeanalizujesz nieudany przebieg pipeline'u",
+    "Skonfigurujesz ponowienia i timeouty aktywności oraz wzorzec obsługi błędów",
+    "Ustawisz powiadomienia: e-mail przy harmonogramie, Teams/Outlook w pipeline, alerty Activator",
+    "Rozpoznasz najczęstsze przyczyny błędów i wiesz, gdzie szukać szczegółów"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Dobry pipeline to nie taki, który nigdy nie pada. To taki, o którego awarii wiesz pierwszy, rozumiesz ją w pięć minut i naprawiasz bez ręcznego „łatania” danych. W Power BI miałeś historię odświeżeń modelu i maila do właściciela. W Fabric masz dużo więcej – i trzeba wiedzieć, gdzie patrzeć."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Wieża kontroli lotów",
+     "text": "\"Monitor hub\" to wieża kontroli: widzi wszystkie samoloty (przebiegi pipeline'ów, dataflowów, notebooków, Copy job) na jednym ekranie. Historia przebiegu pipeline'u to czarna skrzynka konkretnego lotu – z wejściem i wyjściem każdej aktywności. A alerty to radio: nie musisz patrzeć na ekran, wieża sama zawoła, gdy coś się dzieje."
+    },
+    {
+     "type": "heading",
+     "text": "Monitor hub: jeden ekran na wszystko"
+    },
+    {
+     "type": "text",
+     "text": "**Monitor hub** (ikona w lewym pasku nawigacji) pokazuje przebiegi elementów, do których masz uprawnienia: pipeline'y, Dataflow Gen2, notebooki, Spark job definitions, Copy job, odświeżenia modeli i inne. Filtrujesz po statusie, typie, czasie, \"workspace\" i osobie uruchamiającej.\n\nMicrosoft rozbudowuje go w nową wersję (preview) z osobnymi stronami: \"Job runs\", \"Alerts\", \"Capacity and cost\", \"Applications\" i \"Agents\". Starszy widok nadal jest dostępny. Z historii nieudanego przebiegu pipeline'u możesz też uruchomić analizę przez \"Operations agent\" (preview), który podpowiada prawdopodobną przyczynę."
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Warstwy obserwowalności w Fabric",
+     "caption": "Od pojedynczej aktywności po całą capacity. Zaczynaj od góry i schodź niżej, gdy potrzebujesz szczegółów.",
+     "items": [
+      {
+       "label": "Monitor hub",
+       "sub": "wszystkie przebiegi, filtry, alerty"
+      },
+      {
+       "label": "Run history elementu",
+       "sub": "pipeline, dataflow, Copy job"
+      },
+      {
+       "label": "Aktywność: input/output",
+       "sub": "JSON, błąd, czas, wiersze"
+      },
+      {
+       "label": "Spark UI / logi",
+       "sub": "dla notebooków (moduł 6)"
+      },
+      {
+       "label": "Workspace monitoring",
+       "sub": "logi w Eventhouse, KQL (preview)"
+      },
+      {
+       "label": "Capacity Metrics",
+       "sub": "zużycie CU (moduł 11)"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Anatomia nieudanego przebiegu pipeline'u"
+    },
+    {
+     "type": "text",
+     "text": "Otwórz przebieg i spójrz na listę aktywności w zakładce \"Output\". Każda ma status, czas trwania i trzy ikony: **Input** (z jakimi wartościami ruszyła – tu widzisz rozwinięte wyrażenia!), **Output** (np. liczba skopiowanych wierszy, przepustowość) i **Error** (kod i komunikat). Dla \"Copy data\" są też szczegóły: czas w kolejce, czas transferu, użyta bramka.\n\nZłota zasada: przy błędzie wyrażenia zawsze otwórz **Input** – zobaczysz, co faktycznie trafiło do źródła, np. pustą datę albo tekst zamiast liczby."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Objaw",
+      "Typowa przyczyna",
+      "Gdzie sprawdzić / co zrobić"
+     ],
+     "rows": [
+      [
+       "Błąd uwierzytelnienia",
+       "Wygasłe hasło, sekret SPN lub token OAuth",
+       "Połączenie w \"Manage connections and gateways\""
+      ],
+      [
+       "Gateway unreachable",
+       "Bramka offline, restart serwera",
+       "Status klastra bramki; drugi węzeł"
+      ],
+      [
+       "Timeout aktywności",
+       "Wolne źródło, blokady, za duży wolumen",
+       "Czasy w Output; przyrost, partycjonowanie"
+      ],
+      [
+       "Schema mismatch / kolumna nie istnieje",
+       "Zmiana schematu w źródle",
+       "Mapping w Copy, ustawienia schematu w dataflow"
+      ],
+      [
+       "Wolno, a potem odrzucenia",
+       "Przeciążona capacity (throttling)",
+       "Capacity Metrics (moduł 11)"
+      ],
+      [
+       "Błąd wyrażenia",
+       "Zły typ, null, literówka w nazwie aktywności",
+       "Input aktywności, expression builder"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Ponowienia, timeouty i obsługa błędów"
+    },
+    {
+     "type": "text",
+     "text": "W zakładce \"General\" każdej aktywności ustawiasz **Timeout** (ile maksymalnie może trwać), **Retry** (liczba ponowień) i **Retry interval** (odstęp w sekundach). Ponowienia świetnie radzą sobie z błędami przejściowymi: chwilowy brak sieci, blokada w bazie, przeciążone API. Nie pomogą na błędne hasło – wtedy tylko opóźniają alarm."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Zostaw domyślne / Retry = 0",
+      "points": [
+       "Błędy logiczne i konfiguracyjne (hasło, schemat)",
+       "Operacje nieidempotentne (dopisywanie bez MERGE)",
+       "Gdy szybki alarm jest ważniejszy niż samoleczenie"
+      ]
+     },
+     "right": {
+      "title": "Ustaw Retry 2–3 z odstępem",
+      "points": [
+       "Źródła sieciowe i API z limitami",
+       "Copy z baz pod obciążeniem (blokady)",
+       "Operacje idempotentne (Overwrite, MERGE)",
+       "Odświeżenie modelu w godzinach szczytu"
+      ]
+     }
+    },
+    {
+     "type": "text",
+     "text": "Obsługa błędów przypomina try/catch. Ścieżka **On fail** prowadzi do aktywności „naprawczej” lub powiadomienia. Uwaga na subtelność: jeśli błąd został „obsłużony” przez ścieżkę On fail, a ostatnia aktywność się udała, cały pipeline może zakończyć się statusem **Succeeded** – i nikt nie zauważy problemu w historii. Dlatego po powiadomieniu dodaj aktywność **Fail** z czytelnym komunikatem: pipeline oficjalnie zakończy się błędem."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Try / catch w pipeline",
+     "caption": "Fail na końcu ścieżki błędu sprawia, że cały przebieg ma status Failed, a alerty i harmonogramowe powiadomienia zadziałają.",
+     "nodes": [
+      {
+       "id": "cp",
+       "label": "Copy data",
+       "x": 10,
+       "y": 30,
+       "sub": "Retry 2, interwał 60 s"
+      },
+      {
+       "id": "nb",
+       "label": "Notebook",
+       "x": 42,
+       "y": 30,
+       "sub": "silver MERGE"
+      },
+      {
+       "id": "tm",
+       "label": "Teams",
+       "x": 42,
+       "y": 75,
+       "sub": "treść błędu + RunId"
+      },
+      {
+       "id": "fl",
+       "label": "Fail",
+       "x": 78,
+       "y": 75,
+       "sub": "kod ETL-001"
+      },
+      {
+       "id": "rf",
+       "label": "Model refresh",
+       "x": 78,
+       "y": 30,
+       "sub": "tylko po sukcesie"
+      }
+     ],
+     "edges": [
+      {
+       "from": "cp",
+       "to": "nb",
+       "label": "On success"
+      },
+      {
+       "from": "nb",
+       "to": "rf",
+       "label": "On success"
+      },
+      {
+       "from": "cp",
+       "to": "tm",
+       "label": "On fail"
+      },
+      {
+       "from": "nb",
+       "to": "tm",
+       "label": "On fail"
+      },
+      {
+       "from": "tm",
+       "to": "fl",
+       "label": "On completion"
+      }
+     ],
+     "height": 60
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Pułapka z dwiema strzałkami do jednego alertu",
+     "text": "Na diagramie dwie ścieżki On fail prowadzą do jednej aktywności Teams. Pamiętasz z lekcji 3? Wiele zależności łączy się przez **AND** – Teams uruchomi się tylko wtedy, gdy **obie** aktywności zawiodą, a to niemożliwe (notebook nie wystartuje, jeśli Copy padło). W praktyce: daj każdej aktywności osobny alert, albo zamknij kroki w child pipeline i obsłuż jego błąd jedną strzałką On fail z aktywności \"Invoke pipeline\"."
+    },
+    {
+     "type": "heading",
+     "text": "Powiadomienia i alerty"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Failure notifications** w ustawieniach harmonogramu – e-mail do wskazanych osób lub grup przy nieudanym przebiegu zaplanowanym (nie dla uruchomień ręcznych).",
+      "Aktywności \"Teams\" i \"Office 365 Outlook\" w ścieżkach On fail – wiadomość z kontekstem, np. `@pipeline().RunId` i `@activity('Copy data').error.message`.",
+      "Alerty na zdarzeniach zadań (job events) przez \"Activator\" – np. „powiadom, gdy dowolny pipeline w workspace zakończy się błędem”; nowy Monitor hub ma do tego stronę \"Alerts\".",
+      "\"Workspace monitoring\" (preview) – logi i metryki elementów zapisywane do Eventhouse, z zapytaniami KQL (moduł 7) i alertami.",
+      "Dla Dataflow Gen2 – szczegółowa historia odświeżeń z czasami poszczególnych zapytań i tabel docelowych."
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f05-l6-c1",
+      "type": "single",
+      "question": "Pipeline: Copy data → On fail → Teams. Copy data zawiodło, wiadomość na Teams została wysłana. Jaki status ma cały przebieg w historii?",
+      "options": [
+       "Zawsze Failed, bo Copy data zawiodło",
+       "Może być Succeeded, bo błąd został obsłużony, a ostatnia aktywność się udała",
+       "Cancelled",
+       "Skipped"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Gdy ścieżka On fail obsłuży błąd i zakończy się sukcesem, pipeline może mieć status Succeeded. Dlatego po powiadomieniu dodaje się aktywność \"Fail\", aby przebieg był jednoznacznie oznaczony jako nieudany."
+     }
+    },
+    {
+     "type": "barchart",
+     "title": "Skąd biorą się awarie (przykładowy projekt)",
+     "caption": "Fikcyjny, ale typowy rozkład przyczyn 50 nieudanych przebiegów w jednym kwartale. Zauważ, że większość to łączność i poświadczenia, a nie „logika”.",
+     "bars": [
+      {
+       "label": "Poświadczenia",
+       "value": 15
+      },
+      {
+       "label": "Bramka / sieć",
+       "value": 11
+      },
+      {
+       "label": "Zmiana schematu",
+       "value": 9
+      },
+      {
+       "label": "Timeout źródła",
+       "value": 7
+      },
+      {
+       "label": "Capacity / throttling",
+       "value": 5
+      },
+      {
+       "label": "Błąd w kodzie",
+       "value": 3
+      }
+     ],
+     "unit": "przebiegów"
+    },
+    {
+     "type": "steps",
+     "title": "Procedura „rano pipeline jest czerwony”",
+     "steps": [
+      {
+       "title": "Zakres",
+       "text": "W Monitor hub sprawdź: jeden przebieg czy wiele? Jeden workspace czy wszystkie? Wiele naraz sugeruje bramkę, poświadczenia albo capacity."
+      },
+      {
+       "title": "Pierwsza czerwona aktywność",
+       "text": "Otwórz przebieg i znajdź pierwszą nieudaną aktywność – późniejsze błędy są zwykle skutkiem."
+      },
+      {
+       "title": "Input i Error",
+       "text": "Sprawdź rozwinięte wyrażenia w Input i pełny komunikat w Error."
+      },
+      {
+       "title": "Przyczyna",
+       "text": "Popraw konfigurację: połączenie, mapowanie, zapytanie, timeout."
+      },
+      {
+       "title": "Bezpieczne wznowienie",
+       "text": "Uruchom ponownie od nieudanej aktywności lub cały przebieg – bezpieczne, jeśli kroki są idempotentne (lekcja 5)."
+      },
+      {
+       "title": "Zapobieganie",
+       "text": "Dodaj retry, alert, test schematu albo log – żeby ten błąd nie zaskoczył Cię drugi raz."
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Wyobraź sobie, że jesteś odpowiedzialny za 30 pipeline'ów w trzech obszarach workspace. Jak zorganizujesz monitoring, żeby nie zaglądać codziennie do każdego?",
+     "answer": "Jeden spójny standard: każdy pipeline produkcyjny ma harmonogram z \"Failure notifications\" na grupę zespołu, a krytyczne kroki – ścieżkę On fail z Teams i aktywnością Fail. Do tego alert w \"Activator\" na zdarzenia zadań (każdy błąd w workspace produkcyjnym), log przebiegów do tabeli audytu (RunId, wiersze, czas) i prosty raport Power BI na tej tabeli. Opcjonalnie \"workspace monitoring\" z KQL. Codziennie patrzysz tylko na raport, a nie na 30 historii."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "„Pipeline poszedł na czerwono” – przebieg nieudany. „Rerun od faila” – wznowienie od nieudanej aktywności. „Daj retry z backoffem” – ponowienia z odstępem. „Połknięty błąd” – On fail obsłużył błąd i pipeline jest zielony mimo problemu. „Sprawdź input aktywności” – zobacz rozwinięte wyrażenia. „Capacity jest throttlowana” – błędy przez przeciążenie (moduł 11)."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"Monitor hub\" pokazuje przebiegi wszystkich elementów; nowa wersja (preview) dodaje strony alertów, capacity i agenta analizującego błędy.",
+      "Przy błędzie szukaj pierwszej czerwonej aktywności i sprawdzaj jej Input oraz Error.",
+      "Retry i Retry interval na błędy przejściowe; nie leczą błędnych poświadczeń.",
+      "On fail + powiadomienie + aktywność \"Fail\" – żeby błąd nie został „połknięty”.",
+      "Powiadomienia: e-mail z harmonogramu, Teams/Outlook w pipeline, alerty Activator na zdarzeniach zadań, workspace monitoring."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Monitor hub",
+     "definition": "Centralny widok w Fabric do śledzenia przebiegów elementów (pipeline'y, dataflowy, notebooki, Copy job i inne); nowa, rozbudowana wersja jest w preview."
+    },
+    {
+     "term": "Run history",
+     "definition": "Historia przebiegów konkretnego elementu z czasami, statusami i szczegółami aktywności."
+    },
+    {
+     "term": "Retry",
+     "definition": "Ustawienie aktywności określające, ile razy ponowić ją po błędzie; uzupełniane przez Retry interval."
+    },
+    {
+     "term": "Timeout",
+     "definition": "Maksymalny czas trwania aktywności, po którym zostaje przerwana z błędem."
+    },
+    {
+     "term": "Fail activity",
+     "definition": "Aktywność, która celowo kończy pipeline błędem z własnym komunikatem i kodem."
+    },
+    {
+     "term": "Failure notifications",
+     "definition": "Ustawienie harmonogramu pipeline'u wysyłające e-mail przy nieudanym przebiegu zaplanowanym."
+    },
+    {
+     "term": "Workspace monitoring",
+     "definition": "Funkcja (preview) zbierająca logi i metryki elementów workspace do Eventhouse, z zapytaniami KQL i alertami."
+    },
+    {
+     "term": "Job events",
+     "definition": "Zdarzenia Fabric dotyczące zadań (np. przebieg zakończony błędem), na które można reagować przez Activator."
+    }
+   ],
+   "resources": [
+    {
+     "title": "What is the Monitor hub?",
+     "url": "https://learn.microsoft.com/en-us/fabric/admin/monitoring-hub",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "Opis Monitor hub i jego nowych stron: Job runs, Alerts, Capacity and cost."
+    },
+    {
+     "title": "How to monitor pipeline runs",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/monitor-pipeline-runs",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 12,
+     "note": "Historia przebiegów, szczegóły aktywności i ponowne uruchamianie."
+    },
+    {
+     "title": "What is workspace monitoring?",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/workspace-monitoring-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Logi elementów w Eventhouse i alerty (preview)."
+    },
+    {
+     "title": "Teams activity",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-factory/teams-activity",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "Wysyłanie powiadomień z pipeline'u do kanału lub czatu Teams."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f05-l6-q1",
+     "type": "single",
+     "question": "Copy data padło z błędem „Login failed for user”. Ustawiono Retry = 5 z interwałem 10 minut. Jaki jest efekt?",
+     "options": [
+      "Retry rozwiąże problem po kilku próbach",
+      "Retry tylko opóźni alarm o ok. 50 minut – błędne poświadczenia nie są błędem przejściowym",
+      "Pipeline automatycznie odświeży hasło",
+      "Copy data przełączy się na inną bramkę"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Ponowienia pomagają przy błędach przejściowych (sieć, blokady, limity). Błąd logowania wymaga poprawy połączenia – retry tylko odsuwa powiadomienie."
+    },
+    {
+     "id": "f05-l6-q2",
+     "type": "single",
+     "question": "Gdzie najszybciej sprawdzisz, jaką wartość faktycznie miała dynamiczna ścieżka pliku w nieudanym przebiegu?",
+     "options": [
+      "W ustawieniach harmonogramu",
+      "W Input nieudanej aktywności w historii przebiegu",
+      "W Capacity Metrics",
+      "W ustawieniach workspace"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Input aktywności pokazuje rozwinięte wartości wyrażeń, z którymi aktywność wystartowała – idealne do diagnozy błędów wyrażeń."
+    },
+    {
+     "id": "f05-l6-q3",
+     "type": "truefalse",
+     "question": "Failure notifications ustawione w harmonogramie pipeline'u wysyłają e-mail także przy nieudanym uruchomieniu ręcznym (Run).",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Te powiadomienia dotyczą przebiegów zaplanowanych; przy uruchomieniach na żądanie nie są wysyłane."
+    },
+    {
+     "id": "f05-l6-q4",
+     "type": "single",
+     "question": "Rano widzisz, że nie powiodło się 14 różnych pipeline'ów w trzech obszarach workspace, wszystkie korzystające ze źródeł lokalnych. Najbardziej prawdopodobna wspólna przyczyna to:",
+     "options": [
+      "Błąd w wyrażeniu w każdym z pipeline'ów",
+      "Bramka on-premises offline lub wygasłe poświadczenia wspólnego połączenia",
+      "Zmiana schematu w 14 tabelach naraz",
+      "Zły Batch count w ForEach"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Wiele awarii naraz w różnych pipeline'ach, ze wspólnym mianownikiem „źródła lokalne”, wskazuje na infrastrukturę: bramkę lub wspólne połączenie. Zacznij od zakresu, nie od pojedynczego pipeline'u."
+    },
+    {
+     "id": "f05-l6-q5",
+     "type": "multi",
+     "question": "Które mechanizmy pozwalają dowiedzieć się o błędzie pipeline'u bez zaglądania do Monitor hub?",
+     "options": [
+      "Failure notifications w harmonogramie",
+      "Aktywność Teams lub Office 365 Outlook na ścieżce On fail",
+      "Alert Activator na zdarzeniach zadań",
+      "Ustawienie Timeout aktywności"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "E-mail z harmonogramu, powiadomienia w pipeline i alerty Activator informują aktywnie. Timeout tylko przerywa aktywność – sam nikogo nie powiadamia."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Data Factory",
+  "description": "15 pytań z całego modułu: narzędzia, Dataflow Gen2, pipeline'y, łączność, przyrost i monitoring.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "f05-cp-q1",
+    "type": "single",
+    "question": "Zespół ma bazę Snowflake z gotowymi tabelami gold. Chce je w OneLake do raportów, prawie w czasie rzeczywistym i bez harmonogramów. Co wybierasz?",
+    "options": [
+     "Dataflow Gen2 co 15 minut",
+     "Mirroring",
+     "Pipeline z ForEach",
+     "Notebook z JDBC"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "\"Mirroring\" stale replikuje obsługiwane bazy (w tym Snowflake) do OneLake, bez harmonogramów i bez kosztu obliczeń replikacji. To rekomendacja decision guide dla danych gold."
+   },
+   {
+    "id": "f05-cp-q2",
+    "type": "single",
+    "question": "Która rola NIE należy do pipeline'u?",
+    "options": [
+     "Uruchamianie aktywności w kolejności z warunkami",
+     "Przechowywanie danych jako tabela Delta",
+     "Pętle i rozgałęzienia",
+     "Harmonogram i wyzwalacze zdarzeniowe"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Pipeline orkiestruje, ale niczego nie przechowuje – dane lądują w Lakehouse, Warehouse lub innym celu."
+   },
+   {
+    "id": "f05-cp-q3",
+    "type": "truefalse",
+    "question": "Dataflow Gen2 pozwala zapisać wynik zapytania bezpośrednio do tabeli w Lakehouse lub Warehouse.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Prawda – to \"data destination\", jedna z głównych różnic względem Gen1."
+   },
+   {
+    "id": "f05-cp-q4",
+    "type": "single",
+    "question": "Twoje zapytanie Dataflow Gen2 czyta 2 mln wierszy z Azure SQL i ma Fast Copy włączone (bez Require fast copy). Co się stanie?",
+    "options": [
+     "Zawsze użyje Fast Copy",
+     "Prawdopodobnie użyje zwykłego silnika, bo próg dla baz to 5 mln wierszy",
+     "Odświeżenie zakończy się błędem",
+     "Dane trafią tylko do stagingu"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Fast Copy włącza się automatycznie po przekroczeniu progu (5 mln wierszy dla baz). Wymusić go można opcją \"Require fast copy\"."
+   },
+   {
+    "id": "f05-cp-q5",
+    "type": "single",
+    "question": "Klasyczny Dataflow Gen2 bez CI/CD chcesz objąć Git integration. Co robisz?",
+    "options": [
+     "Włączasz przełącznik Git w ustawieniach dataflow",
+     "Używasz Save As, aby utworzyć Dataflow Gen2 z CI/CD, i ponownie ustawiasz harmonogram",
+     "Eksportujesz plik .pqt i importujesz do Gen1",
+     "Nie da się, klasyczne dataflowy są wycofane"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Konwersja odbywa się przez \"Save As\" do nowego elementu z CI/CD. Harmonogramy nie są kopiowane."
+   },
+   {
+    "id": "f05-cp-q6",
+    "type": "single",
+    "question": "Aktywność C ma zależności On success od A oraz On success od B (A i B działają równolegle). Kiedy wystartuje C?",
+    "options": [
+     "Gdy skończy się którakolwiek z A lub B",
+     "Gdy obie A i B zakończą się sukcesem",
+     "Gdy A się uda, a B zawiedzie",
+     "Zawsze po 5 minutach"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Wiele zależności łączy się logicznym AND – C czeka na sukces obu."
+   },
+   {
+    "id": "f05-cp-q7",
+    "type": "single",
+    "question": "Które wyrażenie zwraca nazwę tabeli z bieżącego elementu w pętli ForEach (kolumna TableName z Lookup)?",
+    "options": [
+     "@pipeline().parameters.TableName",
+     "@item().TableName",
+     "@activity('ForEach').output.TableName",
+     "@variables('item').TableName"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "W pętli ForEach bieżący element to `@item()`; kolumny odczytujesz jak właściwości."
+   },
+   {
+    "id": "f05-cp-q8",
+    "type": "multi",
+    "question": "Które stwierdzenia o on-premises data gateway w Fabric są prawdziwe?",
+    "options": [
+     "To ta sama bramka (tryb standardowy), której używa Power BI",
+     "Pipeline'y wymagają odpowiednio nowej wersji bramki",
+     "Tryb personal obsługuje Dataflow Gen2 i pipeline'y",
+     "Klaster wielu węzłów zwiększa dostępność"
+    ],
+    "answer": [
+     0,
+     1,
+     3
+    ],
+    "explanation": "Fabric używa bramki w trybie standardowym (pipeline'y: wersja 3000.214.2+). Tryb personal nie obsługuje elementów Fabric."
+   },
+   {
+    "id": "f05-cp-q9",
+    "type": "single",
+    "question": "Źródło to Azure Storage za private endpointem, a zespół nie chce utrzymywać VM. Którą bramkę wybierasz dla Copy job?",
+    "options": [
+     "On-premises data gateway na nowej VM",
+     "VNet data gateway",
+     "Personal gateway",
+     "Żadną – połączenie chmurowe zawsze działa"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "VNet data gateway to zarządzana bramka w Twoim VNet, obsługująca m.in. Copy job i pipeline'y, bez maszyn do utrzymania."
+   },
+   {
+    "id": "f05-cp-q10",
+    "type": "single",
+    "question": "Najlepsza praktyka uwierzytelniania produkcyjnych połączeń w Fabric to:",
+    "options": [
+     "Konto osobiste najbardziej doświadczonej osoby",
+     "Service principal lub workspace identity, połączenie z co najmniej dwoma właścicielami",
+     "Wspólne konto z hasłem zapisanym w opisie pipeline'u",
+     "Anonimowy dostęp"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Tożsamości nieosobowe nie znikają z odejściem pracownika, a dwóch właścicieli zapobiega „osieroconym” połączeniom."
+   },
+   {
+    "id": "f05-cp-q11",
+    "type": "single",
+    "question": "Ładujesz przyrostowo po ModifiedDate. Dlaczego warto zapisywać dane do silver przez MERGE, a nie przez dopisywanie?",
+    "options": [
+     "MERGE jest zawsze szybszy",
+     "Ponowne uruchomienie lub nakładające się okno nie utworzy duplikatów – proces jest idempotentny",
+     "Dopisywanie nie działa w Lakehouse",
+     "MERGE wykrywa usunięcia w źródle bez CDC"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "MERGE aktualizuje istniejące klucze i wstawia nowe, więc powtórka przebiegu jest bezpieczna. Nie wykrywa jednak usunięć, których nie ma w danych wejściowych."
+   },
+   {
+    "id": "f05-cp-q12",
+    "type": "truefalse",
+    "question": "Watermark oparty na kolumnie ModifiedDate pozwala wykryć wiersze fizycznie usunięte w źródle.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Fałsz. Usuniętego wiersza nie ma już w źródle, więc filtr po dacie go nie zwróci. Potrzebne są CDC, miękkie usuwanie lub pełne porównanie."
+   },
+   {
+    "id": "f05-cp-q13",
+    "type": "single",
+    "question": "Jak notebook uruchomiony z pipeline'u może zwrócić liczbę przetworzonych wierszy do kolejnej aktywności?",
+    "options": [
+     "print(rows)",
+     "notebookutils.notebook.exit(str(rows))",
+     "Zapisując plik do Files",
+     "Ustawiając zmienną środowiskową"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "`notebookutils.notebook.exit` przekazuje wartość do wyjścia aktywności Notebook, z którego korzystają kolejne kroki."
+   },
+   {
+    "id": "f05-cp-q14",
+    "type": "single",
+    "question": "Pipeline ma ścieżkę On fail z powiadomieniem Teams, ale w historii jest zielony, choć Copy data padło. Jak to naprawić?",
+    "options": [
+     "Usunąć powiadomienie",
+     "Dodać po powiadomieniu aktywność Fail",
+     "Zwiększyć Retry",
+     "Wyłączyć harmonogram"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Obsłużony błąd z udaną ostatnią aktywnością może dać status Succeeded. Aktywność \"Fail\" jednoznacznie oznacza przebieg jako nieudany."
+   },
+   {
+    "id": "f05-cp-q15",
+    "type": "multi",
+    "question": "Które miejsca pomogą zdiagnozować nieudany przebieg pipeline'u?",
+    "options": [
+     "Monitor hub i historia przebiegów",
+     "Input, Output i Error konkretnej aktywności",
+     "Capacity Metrics app przy podejrzeniu przeciążenia",
+     "Ustawienia motywu raportu Power BI"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Monitor hub i historia dają zakres, szczegóły aktywności – przyczynę, a Capacity Metrics – informację o throttlingu. Motyw raportu nie ma związku."
+   }
+  ]
+ }
+}

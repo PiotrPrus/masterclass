@@ -1,0 +1,3181 @@
+{
+ "id": "f11",
+ "number": 11,
+ "title": "Capacity, wydajność i koszty",
+ "subtitle": "CU, smoothing, throttling i rachunek pod kontrolą",
+ "description": "Zrozumiesz, jak Fabric mierzy moc obliczeniową w Capacity Units, dlaczego pojawia się throttling i jak go diagnozować w aplikacji Capacity Metrics. Nauczysz się dobierać rozmiar i model zakupu capacity, stroić wydajność wszystkich workloadów oraz chronić raporty przed hałaśliwymi sąsiadami.",
+ "icon": "💰",
+ "color": "#F97316",
+ "lessons": [
+  {
+   "id": "f11-l1",
+   "title": "Capacity Units (CU): waluta mocy obliczeniowej Fabric",
+   "subtitle": "Jeden licznik dla wszystkiego: odświeżenie modelu, notebook Sparka, zapytanie SQL i Copilot płacą tą samą walutą.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, czym jest \"Capacity Unit (CU)\" i jak liczba w nazwie SKU przekłada się na budżet CU-sekund",
+    "Rozróżnisz operacje \"interactive\" i \"background\" i podasz przykłady z każdego workloadu",
+    "Wskażesz, które koszty idą przez CU, a które (np. storage w OneLake) są rozliczane osobno",
+    "Przeliczysz dawne Power BI Premium P1 na odpowiednik w F SKU"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "W świecie Power BI Premium myślałeś w kategoriach „P1 = 8 v-core i 25 GB pamięci”. Odświeżenia i zapytania raportów walczyły o te same rdzenie, ale poza Power BI nic innego z nich nie korzystało.\n\nW Fabric na jednej \"capacity\" pracuje naraz notebook Sparka, \"Warehouse\", \"Dataflow Gen2\", \"pipeline\", \"Eventstream\", raporty i jeszcze \"Copilot\". Microsoft potrzebował więc **jednej waluty**, w której wszystkie te silniki „płacą” za moc obliczeniową. Tą walutą jest **\"Capacity Unit (CU)\"**."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Przyłącze prądu w domu",
+     "text": "Twoja umowa z zakładem energetycznym ma **moc przyłączeniową**, np. 11 kW. To jest jak SKU: F64 to „przyłącze” o mocy 64 CU. Pralka, piekarnik i czajnik (Spark, Warehouse, Power BI) czerpią z tego samego przyłącza.\n\nZużytą energię liczy się w **kWh**, czyli moc × czas. W Fabric odpowiednikiem kWh są **CU-sekundy** (lub CU-godziny): operacja, która przez 10 sekund „ciągnęła” 6 CU, zużyła 60 CU-sekund. Kiedy wszystkie urządzenia włączysz naraz, przekraczasz przyłącze. Fabric, w przeciwieństwie do bezpiecznika, nie wyłącza od razu prądu. O tym jest następna lekcja."
+    },
+    {
+     "type": "heading",
+     "text": "Liczba w nazwie SKU = liczba CU"
+    },
+    {
+     "type": "text",
+     "text": "Nazwy F SKU są proste: **F2 ma 2 CU, F64 ma 64 CU, F2048 ma 2048 CU**. Kolejne rozmiary to potęgi dwójki (F2, F4, F8 … F2048). Każda \"capacity\" w każdej sekundzie dysponuje swoją liczbą CU, więc jej budżet liczymy w CU-sekundach.\n\nFabric mierzy zużycie w **\"timepoints\"**, czyli 30-sekundowych przedziałach. W jednym timepoincie F64 ma do dyspozycji 64 × 30 = **1920 CU-sekund**. Doba ma 2880 timepointów, czyli F64 dostaje 64 × 24 = **1536 CU-godzin dziennie**."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Budżet CU – szybka ściąga",
+     "code": "F2   :    2 CU →    60 CU-s / timepoint (30 s) →    48 CU-h / doba\nF8   :    8 CU →   240 CU-s / timepoint        →   192 CU-h / doba\nF64  :   64 CU →  1920 CU-s / timepoint        →  1536 CU-h / doba\nF256 :  256 CU →  7680 CU-s / timepoint        →  6144 CU-h / doba\n\nP1 (Power BI Premium) = 8 v-core × 8 CU = 64 CU ≈ F64",
+     "caption": "Wzór: CU-s na timepoint = CU × 30; CU-h na dobę = CU × 24. Te liczby zobaczysz potem w aplikacji \"Fabric Capacity Metrics\" jako 100% wykorzystania."
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "Skąd się wzięło 8 CU na v-core",
+     "text": "Microsoft przy przejściu z Power BI Premium na Fabric przyjął przelicznik: **1 v-core = 8 CU**. Dlatego P1 (8 v-core) odpowiada F64, P2 odpowiada F128, a P3 odpowiada F256. To przydaje się przy migracji z P SKU, o której będzie w module 12."
+    },
+    {
+     "type": "heading",
+     "text": "Kto czerpie z puli CU"
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "Jedna capacity, wiele silników",
+     "caption": "Wszystkie workloady w workspace'ach przypisanych do capacity płacą tą samą walutą. Storage OneLake jest rozliczany osobno.",
+     "center": "Capacity F64 (64 CU)",
+     "items": [
+      {
+       "label": "Power BI",
+       "sub": "zapytania DAX, odświeżenia"
+      },
+      {
+       "label": "Spark",
+       "sub": "notebooki, Spark job definition"
+      },
+      {
+       "label": "Warehouse",
+       "sub": "zapytania T-SQL, ładowanie"
+      },
+      {
+       "label": "Data Factory",
+       "sub": "pipeline, Copy job, Dataflow Gen2"
+      },
+      {
+       "label": "Real-Time Intelligence",
+       "sub": "Eventstream, Eventhouse"
+      },
+      {
+       "label": "Copilot i AI",
+       "sub": "Copilot, data agent, AI functions"
+      },
+      {
+       "label": "OneLake",
+       "sub": "transakcje odczytu i zapisu"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Każdy silnik ma swój przelicznik na CU. Na przykład w Sparku **1 CU = 2 Spark vCores**, więc F64 to 128 Spark vCores (a z mnożnikiem burst ×3 nawet 384). W Data Warehouse jeden rdzeń silnika odpowiada ułamkowi CU. Nie musisz znać tych przeliczników na pamięć: ważne, że każda operacja kończy się wpisem „zużyłam X CU-sekund” w aplikacji metrycznej."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Storage to nie CU",
+     "text": "**Przechowywanie danych w OneLake nie zużywa CU.** Storage płacisz osobno, za GB miesięcznie, według stawki pay-as-you-go. CU zużywają natomiast **transakcje** na OneLake (odczyty, zapisy, listowanie plików) oraz oczywiście obliczenia. Dlatego wstrzymana \"capacity\" nadal generuje rachunek za storage."
+    },
+    {
+     "type": "heading",
+     "text": "Interactive vs background"
+    },
+    {
+     "type": "text",
+     "text": "Fabric dzieli każdą operację na jeden z dwóch typów. **\"Interactive\"** to żądania wywołane bezpośrednio przez użytkownika, który czeka na wynik: zapytania DAX z wizualizacji raportu, otwarcie raportu, zapytanie do bazy \"SQL database in Fabric\". **\"Background\"** to dłuższe operacje, często zaplanowane: odświeżenie \"semantic model\", przebieg \"Dataflow Gen2\", \"pipeline\", uruchomienie notebooka, zapytania do \"Warehouse\" i \"SQL analytics endpoint\", większość operacji Copilota.\n\nTen podział nie jest kosmetyczny. Od niego zależy, **jak długo Fabric „rozkłada w czasie”** koszt operacji (smoothing) i **która operacja zostanie zatrzymana pierwsza**, gdy zrobi się ciasno."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Operacja",
+      "Workload",
+      "Typ"
+     ],
+     "rows": [
+      [
+       "Zapytanie DAX z wizualizacji raportu",
+       "Power BI",
+       "Interactive"
+      ],
+      [
+       "Odświeżenie semantic model (zaplanowane lub ręczne)",
+       "Power BI",
+       "Background"
+      ],
+      [
+       "Przebieg Dataflow Gen2",
+       "Data Factory",
+       "Background"
+      ],
+      [
+       "Uruchomienie notebooka (także ręczne)",
+       "Data Engineering",
+       "Background"
+      ],
+      [
+       "Zapytanie T-SQL do Warehouse / SQL analytics endpoint",
+       "Data Warehouse",
+       "Background"
+      ],
+      [
+       "Zapytanie do SQL database in Fabric",
+       "Databases",
+       "Interactive"
+      ],
+      [
+       "Eventhouse UpTime, Eventstream",
+       "Real-Time Intelligence",
+       "Background"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Zaskoczenie dla ludzi od SQL",
+     "text": "Intuicja podpowiada, że zapytanie SQL wpisane ręcznie do \"Warehouse\" jest „interaktywne”. W rozliczeniu Fabric to jednak **background**: koszt zapytań hurtowni jest rozkładany na 24 godziny. Uruchomienie notebooka ręcznie też jest background. W praktyce **„interactive” to przede wszystkim ruch z raportów Power BI**, i to on cierpi pierwszy, gdy capacity jest przeciążona."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f11-l1-c1",
+      "type": "single",
+      "question": "Kolega mówi: „Mamy F32, to 32 razy więcej niż F1”. Ile CU-sekund ma F32 w jednym 30-sekundowym timepoincie?",
+      "options": [
+       "32",
+       "960",
+       "1920",
+       "768"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "F32 ma 32 CU w każdej sekundzie. Timepoint trwa 30 s, więc 32 × 30 = 960 CU-s. 1920 to budżet F64, a 768 to dobowe CU-godziny F32 (32 × 24). SKU F1 zresztą nie istnieje – najmniejszy płatny rozmiar to F2."
+     }
+    },
+    {
+     "type": "barchart",
+     "title": "Przykładowy podział CU na capacity typu „BI-heavy” (ilustracyjnie)",
+     "caption": "Dane ilustracyjne: tak mogłaby wyglądać doba firmy, która przenosi Power BI do Fabric i dokłada pierwsze lakehouse'y. Twój rozkład sprawdzisz w aplikacji Capacity Metrics.",
+     "bars": [
+      {
+       "label": "Odświeżenia semantic model",
+       "value": 34
+      },
+      {
+       "label": "Zapytania raportów (DAX)",
+       "value": 22
+      },
+      {
+       "label": "Notebooki Spark",
+       "value": 18
+      },
+      {
+       "label": "Dataflow Gen2",
+       "value": 12
+      },
+      {
+       "label": "Warehouse / SQL endpoint",
+       "value": 8
+      },
+      {
+       "label": "Pipeline i Copy job",
+       "value": 4
+      },
+      {
+       "label": "Copilot",
+       "value": 2
+      }
+     ],
+     "unit": "% CU dziennie"
+    },
+    {
+     "type": "match",
+     "title": "Połącz pojęcie z opisem",
+     "pairs": [
+      {
+       "left": "CU",
+       "right": "jednostka mocy obliczeniowej capacity"
+      },
+      {
+       "left": "CU-sekunda",
+       "right": "zużycie: moc × czas"
+      },
+      {
+       "left": "Timepoint",
+       "right": "30-sekundowy przedział pomiaru"
+      },
+      {
+       "left": "F64",
+       "right": "64 CU, odpowiednik P1"
+      },
+      {
+       "left": "Background",
+       "right": "odświeżenia, notebooki, zapytania Warehouse"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Co z licencjami użytkowników"
+    },
+    {
+     "type": "text",
+     "text": "CU to moc **capacity**, a nie licencja użytkownika. Twórcy treści Power BI nadal potrzebują licencji Pro (lub PPU) do publikowania i współdzielenia. Próg **F64** jest ważny z innego powodu: od F64 w górę odbiorcy z darmową licencją Fabric (Free) mogą oglądać raporty z rolą Viewer. Poniżej F64 każdy odbiorca treści Power BI potrzebuje Pro lub PPU. To częsty czynnik, który „podnosi” wybór SKU niezależnie od faktycznego zużycia CU (więcej w lekcji 4)."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "W praktyce usłyszysz",
+     "text": "„Ile CU to żre?” – pytanie o koszt operacji. „Mamy F64, ale chodzimy na 40%” – średnie wykorzystanie capacity. „To idzie jako background, więc się rozsmaruje” – operacja zostanie rozłożona na 24 h. „Refresh zjadł pół dziennego budżetu” – odświeżenie zużyło dużą część dobowych CU-godzin. „Interaktywne dostaną po głowie pierwsze” – throttling najpierw uderza w raporty."
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: CU w pigułce",
+     "cards": [
+      {
+       "front": "Capacity Unit (CU)",
+       "back": "Jednostka mocy obliczeniowej Fabric. Liczba w nazwie F SKU = liczba CU."
+      },
+      {
+       "front": "CU-sekunda",
+       "back": "Miara zużycia: ile CU przez ile sekund. Tak raportuje się koszt każdej operacji."
+      },
+      {
+       "front": "Interactive",
+       "back": "Operacja na żądanie użytkownika, np. zapytanie DAX z raportu."
+      },
+      {
+       "front": "Background",
+       "back": "Dłuższa, często zaplanowana operacja: refresh, notebook, pipeline, zapytanie Warehouse."
+      },
+      {
+       "front": "1 v-core",
+       "back": "W przeliczeniu z Power BI Premium = 8 CU."
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twoja firma ma P1 i 300 raportów. Zespół danych chce na tej samej capacity uruchamiać nocne notebooki Sparka. Co zmienia się w sposobie, w jaki myślisz o zasobach, w porównaniu z czasami czystego Power BI Premium?",
+     "answer": "W Premium myślałeś o pamięci i równoległych odświeżeniach w obrębie jednego silnika (Analysis Services). Teraz wszystkie workloady płacą jedną walutą, CU, z tej samej puli. Notebooki to operacje background – ich koszt rozłoży się na 24 h i będzie stanowić „stałe tło” zużycia przez całą dobę, także o 10 rano, gdy użytkownicy otwierają raporty. Musisz więc patrzeć na sumę: tło background + szczyty interactive, i mierzyć to w aplikacji Capacity Metrics, zamiast liczyć tylko pamięć modeli."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"Capacity Unit (CU)\" to wspólna waluta mocy obliczeniowej; F64 = 64 CU = odpowiednik P1 (1 v-core = 8 CU).",
+      "Zużycie liczy się w CU-sekundach w 30-sekundowych \"timepoints\"; F64 ma 1920 CU-s na timepoint i 1536 CU-h na dobę.",
+      "Z puli CU korzystają Power BI, Spark, Warehouse, Data Factory, Real-Time Intelligence, Copilot i transakcje OneLake.",
+      "Storage OneLake nie zużywa CU – płacisz za niego osobno, nawet gdy capacity jest wstrzymana.",
+      "Operacje dzielą się na \"interactive\" (głównie zapytania raportów) i \"background\" (refresh, notebooki, pipeline, zapytania Warehouse)."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Capacity Unit (CU)",
+     "definition": "Jednostka mocy obliczeniowej w Fabric. Rozmiar F SKU określa, ile CU capacity ma w każdej sekundzie (F64 = 64 CU)."
+    },
+    {
+     "term": "CU-second",
+     "definition": "Miara zużycia: liczba CU pomnożona przez czas. W tej jednostce raportowany jest koszt każdej operacji."
+    },
+    {
+     "term": "Timepoint",
+     "definition": "30-sekundowy przedział, w którym Fabric sumuje i ocenia zużycie CU. Doba ma 2880 timepointów."
+    },
+    {
+     "term": "F SKU",
+     "definition": "Rozmiar capacity Fabric kupowanej w Azure: od F2 do F2048, w potęgach dwójki."
+    },
+    {
+     "term": "Interactive operation",
+     "definition": "Operacja wywołana na żądanie użytkownika, który czeka na wynik, np. zapytanie DAX z wizualizacji."
+    },
+    {
+     "term": "Background operation",
+     "definition": "Dłuższa operacja, często zaplanowana: odświeżenie modelu, notebook, pipeline, zapytanie do Warehouse."
+    },
+    {
+     "term": "Spark vCore",
+     "definition": "Jednostka mocy Sparka; 1 CU = 2 Spark vCores, z możliwym mnożnikiem burst ×3."
+    },
+    {
+     "term": "OneLake storage",
+     "definition": "Przechowywanie danych w OneLake, rozliczane za GB miesięcznie, niezależnie od CU."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Microsoft Fabric concepts and licenses",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/licenses",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Oficjalna tabela F SKU, CU i zasad licencjonowania użytkowników (próg F64)."
+    },
+    {
+     "title": "Fabric operations",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/fabric-operations",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Pełna lista operacji każdego workloadu z podziałem na interactive i background."
+    },
+    {
+     "title": "Plan your capacity size",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/plan-capacity",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak myśleć o rozmiarze capacity zanim cokolwiek kupisz."
+    },
+    {
+     "title": "Microsoft Fabric pricing",
+     "url": "https://azure.microsoft.com/en-us/pricing/details/microsoft-fabric/",
+     "kind": "docs",
+     "source": "Microsoft Azure",
+     "minutes": 10,
+     "note": "Aktualne ceny CU-godziny i storage w twoim regionie."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f11-l1-q1",
+     "type": "single",
+     "question": "Menedżer pyta, czy F64 „to to samo co nasze P1”. Co odpowiesz?",
+     "options": [
+      "Tak, pod względem mocy: P1 ma 8 v-core, a 1 v-core = 8 CU, więc 64 CU",
+      "Nie, F64 ma 64 v-core, czyli osiem razy więcej niż P1",
+      "Nie, F SKU nie da się porównać z P SKU",
+      "Tak, ale tylko dla Sparka"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Microsoft przyjął przelicznik 1 v-core = 8 CU, więc P1 (8 v-core) ≈ F64. Liczba w nazwie F SKU to CU, nie v-core. Porównanie dotyczy całej capacity, nie tylko Sparka."
+    },
+    {
+     "id": "f11-l1-q2",
+     "type": "multi",
+     "question": "Które z poniższych zużywają CU z capacity? Zaznacz wszystkie poprawne.",
+     "options": [
+      "Zaplanowane odświeżenie semantic model",
+      "Zapytanie T-SQL do Warehouse",
+      "Przechowywanie 2 TB plików Delta w OneLake",
+      "Odczyt pliku z OneLake przez notebook"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Refresh, zapytania Warehouse i transakcje OneLake (odczyty, zapisy) zużywają CU. Samo przechowywanie danych jest rozliczane osobno, za GB, i nie zużywa CU."
+    },
+    {
+     "id": "f11-l1-q3",
+     "type": "truefalse",
+     "question": "Zapytanie SQL uruchomione ręcznie w edytorze Warehouse jest w Fabric rozliczane jako operacja interactive.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Zapytania do Warehouse i SQL analytics endpoint są klasyfikowane jako background, więc ich koszt jest rozkładany na 24 godziny. Interactive to głównie zapytania z raportów Power BI."
+    },
+    {
+     "id": "f11-l1-q4",
+     "type": "single",
+     "question": "Operacja zużyła 6 CU przez 20 sekund. Ile CU-sekund to jest i jaki procent pojedynczego timepointu F2 by stanowiła, gdyby nie było smoothingu?",
+     "options": [
+      "120 CU-s, czyli 200% timepointu F2 (60 CU-s)",
+      "26 CU-s, czyli 43%",
+      "120 CU-s, czyli 50%",
+      "6 CU-s, czyli 10%"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "6 CU × 20 s = 120 CU-s. F2 ma 2 × 30 = 60 CU-s na timepoint, więc bez rozkładania w czasie operacja „zjadłaby” 200% timepointu. Właśnie dlatego istnieje smoothing – temat następnej lekcji."
+    },
+    {
+     "id": "f11-l1-q5",
+     "type": "single",
+     "question": "Firma ma F32 i chce, by 500 pracowników z darmową licencją oglądało raporty. Co jest problemem?",
+     "options": [
+      "Odbiorcy z licencją Free mogą oglądać treści Power BI dopiero na F64 lub większej capacity",
+      "F32 nie obsługuje Power BI",
+      "Trzeba kupić dodatkowe CU dla każdego użytkownika",
+      "Nic, F32 wystarczy"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Darmowi odbiorcy (rola Viewer) mogą oglądać treści Power BI tylko na F64+. Poniżej każdy odbiorca potrzebuje Pro lub PPU. CU nie są licencjami użytkowników."
+    }
+   ]
+  },
+  {
+   "id": "f11-l2",
+   "title": "Smoothing, bursting, throttling i carryforward",
+   "subtitle": "Dlaczego raporty zwalniają o 10 rano, choć ciężki refresh skończył się o 3 w nocy.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz bursting i smoothing oraz okna 5–64 minut i 24 godzin",
+    "Wymienisz cztery etapy polityki throttlingu i ich progi (10 min, 60 min, 24 h)",
+    "Opiszesz carryforward i burndown oraz sposoby szybkiego wyjścia z throttlingu",
+    "Zdiagnozujesz typowy scenariusz „poranny throttling” i zaproponujesz działania"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Poniedziałek, 10:05. Dział sprzedaży otwiera raporty i widzi kręcące się kółko, a niektórzy dostają komunikat *„Your organization's Fabric compute capacity has exceeded its limits”*. Ty patrzysz w historię i widzisz, że ostatni ciężki proces – pełne przeładowanie lakehouse'a i odświeżenie dużego modelu – zakończył się o 3:00 w nocy. Jak operacja, która dawno się skończyła, może spowalniać raporty siedem godzin później?\n\nOdpowiedź kryje się w czterech słowach: **bursting, smoothing, throttling, carryforward**."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Zakupy na raty",
+     "text": "**Bursting** to kupowanie od ręki: operacja dostaje tyle mocy, ile potrzebuje, nawet więcej niż twoje SKU, i kończy się szybko. **Smoothing** to rozłożenie zapłaty na raty: koszt operacji background spłacasz równo przez kolejne 24 godziny, a interactive przez kilka minut do godziny.\n\nProblem zaczyna się, gdy suma rat przekroczy twoją miesięczną „zdolność kredytową”, czyli SKU. Wtedy bank (Fabric) najpierw każe klientom chwilę poczekać, potem odmawia nowych drobnych zakupów, a na końcu blokuje kartę całkowicie. To jest **throttling**. Zaległe raty, których nie zdążyłeś spłacić, to **carryforward**, a spłata w spokojnych godzinach to **burndown**."
+    },
+    {
+     "type": "heading",
+     "text": "Bursting: szybciej niż pozwala SKU"
+    },
+    {
+     "type": "text",
+     "text": "Fabric pozwala operacji chwilowo użyć **więcej mocy niż ma twoja capacity**. Dzięki temu ciężkie zapytanie na F8 może skończyć się w kilka sekund, zamiast trwać minuty. To ogromna różnica w porównaniu z Power BI Premium, gdzie rdzenie były twardym limitem.\n\nAle za bursting trzeba zapłacić: zużyte CU-sekundy trafiają na rachunek capacity. Gdyby trafiały w całości do jednego 30-sekundowego timepointu, każda większa operacja natychmiast przekraczałaby 100%. Dlatego istnieje smoothing."
+    },
+    {
+     "type": "heading",
+     "text": "Smoothing: koszt rozłożony w czasie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Interactive**: koszt rozkładany na co najmniej **5 minut**, a przy większym zużyciu do **64 minut**.",
+      "**Background**: koszt rozkładany równo na **24 godziny** (2880 timepointów).",
+      "Smoothing nie spowalnia operacji – operacja kończy się tak szybko, jak pozwala bursting. Rozkładany jest tylko **koszt** w raportowaniu i ocenie limitów."
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Przykład z dokumentacji: operacja background zużyła **1 CU-godzinę** (3600 CU-s) na F2. Po rozłożeniu na 2880 timepointów daje to 1,25 CU-s na timepoint. F2 ma 60 CU-s na timepoint, więc operacja zajmuje ~**2,1%** każdego timepointu przez następną dobę. Bez smoothingu ta sama operacja sześciokrotnie przekroczyłaby 10-minutowy budżet F2."
+    },
+    {
+     "type": "linechart",
+     "title": "Surowe zużycie vs zużycie po smoothingu (ilustracyjnie)",
+     "caption": "Dane ilustracyjne dla jednej doby. Nocny refresh to ogromny szczyt surowego zużycia, ale po smoothingu podnosi „tło” na całą dobę. Poranne zapytania raportów dokładają się do tego tła.",
+     "xLabel": "Godzina",
+     "yLabel": "% CU capacity",
+     "series": [
+      {
+       "name": "Surowe zużycie (bez smoothingu)",
+       "points": [
+        [
+         0,
+         5
+        ],
+        [
+         2,
+         260
+        ],
+        [
+         3,
+         240
+        ],
+        [
+         4,
+         5
+        ],
+        [
+         6,
+         5
+        ],
+        [
+         8,
+         40
+        ],
+        [
+         9,
+         90
+        ],
+        [
+         10,
+         130
+        ],
+        [
+         11,
+         80
+        ],
+        [
+         12,
+         60
+        ],
+        [
+         14,
+         55
+        ],
+        [
+         16,
+         50
+        ],
+        [
+         18,
+         20
+        ],
+        [
+         20,
+         10
+        ],
+        [
+         22,
+         5
+        ],
+        [
+         24,
+         5
+        ]
+       ]
+      },
+      {
+       "name": "Po smoothingu",
+       "points": [
+        [
+         0,
+         30
+        ],
+        [
+         2,
+         42
+        ],
+        [
+         3,
+         55
+        ],
+        [
+         4,
+         58
+        ],
+        [
+         6,
+         58
+        ],
+        [
+         8,
+         66
+        ],
+        [
+         9,
+         82
+        ],
+        [
+         10,
+         104
+        ],
+        [
+         11,
+         92
+        ],
+        [
+         12,
+         80
+        ],
+        [
+         14,
+         76
+        ],
+        [
+         16,
+         72
+        ],
+        [
+         18,
+         64
+        ],
+        [
+         20,
+         60
+        ],
+        [
+         22,
+         58
+        ],
+        [
+         24,
+         56
+        ]
+       ]
+      },
+      {
+       "name": "Limit 100%",
+       "points": [
+        [
+         0,
+         100
+        ],
+        [
+         24,
+         100
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Throttling: cztery etapy"
+    },
+    {
+     "type": "text",
+     "text": "Gdy capacity zużywa więcej niż 100%, Fabric nie reaguje od razu. Najpierw działa **overage protection**: możesz „pożyczyć” do **10 minut** przyszłej mocy bez żadnych konsekwencji. Jeśli to nie wystarczy, wchodzą kolejne etapy, liczone według tego, ile przyszłej mocy jest już „zajęte” przez rozłożone koszty."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Zajęta przyszła moc",
+      "Etap",
+      "Skutek"
+     ],
+     "rows": [
+      [
+       "≤ 10 minut",
+       "Overage protection",
+       "Brak throttlingu"
+      ],
+      [
+       "10–60 minut",
+       "Interactive delay",
+       "Nowe operacje interactive czekają 20 s przed startem"
+      ],
+      [
+       "60 minut – 24 h",
+       "Interactive rejection",
+       "Nowe operacje interactive są odrzucane; background nadal startuje"
+      ],
+      [
+       "> 24 h",
+       "Background rejection",
+       "Odrzucane są wszystkie nowe żądania"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Eskalacja throttlingu",
+     "caption": "Każdy etap uruchamia się, gdy rozłożone koszty zajmą całą moc w dłuższym oknie przyszłości.",
+     "items": [
+      {
+       "label": "Overage protection",
+       "sub": "do 10 min przyszłej mocy"
+      },
+      {
+       "label": "Interactive delay",
+       "sub": "+20 s dla raportów"
+      },
+      {
+       "label": "Interactive rejection",
+       "sub": "raporty odrzucane"
+      },
+      {
+       "label": "Background rejection",
+       "sub": "wszystko odrzucane"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Operacje w toku nie są przerywane",
+     "text": "Throttling dotyczy tylko **nowych** żądań, które przychodzą po wejściu w dany etap. Odświeżenie, które już trwa, dokończy się. Dlatego jedno ogromne zadanie potrafi wprowadzić capacity głęboko w throttling: zaczęło się, gdy było jeszcze zielono, i zdążyło „nabić” rachunek na wiele godzin."
+    },
+    {
+     "type": "order",
+     "title": "Ułóż etapy od najłagodniejszego",
+     "prompt": "Ułóż reakcje Fabric na rosnące przeciążenie capacity.",
+     "items": [
+      "Overage protection (brak skutków)",
+      "Interactive delay (20 s opóźnienia)",
+      "Interactive rejection (raporty odrzucane)",
+      "Background rejection (wszystko odrzucane)"
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Carryforward i burndown"
+    },
+    {
+     "type": "text",
+     "text": "Gdy zużycie przekracza to, co mieści się w 10-minutowym oknie, nadwyżka staje się **carryforward** – długiem przenoszonym na kolejne timepointy. W każdym timepoincie, w którym capacity nie jest w pełni wykorzystana, wolna moc spłaca dług. To **burndown**. Throttling trwa, dopóki dług nie zostanie spłacony.\n\nWniosek praktyczny: wyjście z throttlingu trwa dłużej niż wejście. Dokumentacja aplikacji metrycznej podaje, że zejście z etapów interactive może trwać ponad 1,5 raza dłużej niż samo okno."
+    },
+    {
+     "type": "linechart",
+     "title": "Carryforward rośnie i spala się (ilustracyjnie)",
+     "caption": "Dane ilustracyjne: od 9:00 do 10:30 zużycie przekracza moc, dług rośnie. Po 11:00 wolna moc spłaca dług (burndown). Throttling kończy się dopiero, gdy krzywa spadnie do zera.",
+     "xLabel": "Godzina",
+     "yLabel": "Carryforward (min. mocy capacity)",
+     "series": [
+      {
+       "name": "Carryforward",
+       "points": [
+        [
+         8,
+         0
+        ],
+        [
+         9,
+         4
+        ],
+        [
+         9.5,
+         12
+        ],
+        [
+         10,
+         28
+        ],
+        [
+         10.5,
+         41
+        ],
+        [
+         11,
+         44
+        ],
+        [
+         11.5,
+         38
+        ],
+        [
+         12,
+         30
+        ],
+        [
+         12.5,
+         21
+        ],
+        [
+         13,
+         13
+        ],
+        [
+         13.5,
+         6
+        ],
+        [
+         14,
+         0
+        ]
+       ]
+      },
+      {
+       "name": "Próg interactive delay (10 min)",
+       "points": [
+        [
+         8,
+         10
+        ],
+        [
+         14,
+         10
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Dlaczego właśnie o 10 rano"
+    },
+    {
+     "type": "text",
+     "text": "Teraz zagadka z początku jest prosta. Nocny refresh i notebooki to operacje background, więc ich koszt **rozłożył się na 24 godziny** i podniósł „tło” zużycia na całą dobę – także na 10:00. O 10:00 dokładają się setki interaktywnych zapytań z raportów. Suma przekracza 100%, 10-minutowy zapas się wyczerpuje i użytkownicy dostają 20-sekundowe opóźnienia, a przy dłuższym przeciążeniu odrzucenia."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f11-l2-c1",
+      "type": "single",
+      "question": "Capacity jest w etapie „Interactive rejection”. Co się dzieje z zaplanowanym odświeżeniem modelu, które ma wystartować teraz?",
+      "options": [
+       "Startuje normalnie, bo background jest odrzucany dopiero w ostatnim etapie",
+       "Zostaje odrzucone",
+       "Czeka 20 sekund",
+       "Zostaje automatycznie przeniesione na inną capacity"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "W etapie interactive rejection odrzucane są nowe operacje interactive, ale background nadal może startować. Background rejection to dopiero etap po przekroczeniu 24 h zajętej przyszłej mocy. Fabric nie przenosi sam operacji między capacity."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Jak szybko wyjść z throttlingu"
+    },
+    {
+     "type": "steps",
+     "title": "Opcje dla F SKU",
+     "steps": [
+      {
+       "title": "Poczekaj",
+       "text": "Capacity „samo się leczy”: wolna moc spłaca carryforward. Najtańsze, ale najwolniejsze."
+      },
+      {
+       "title": "Tymczasowo zwiększ SKU",
+       "text": "Większy SKU ma więcej wolnej mocy w każdym timepoincie, więc burndown przyspiesza. Po wszystkim zmniejsz rozmiar."
+      },
+      {
+       "title": "Pause i resume",
+       "text": "Wstrzymanie rozlicza cały zaległy i rozłożony koszt na rachunku Azure, a po wznowieniu capacity startuje „z czystym kontem”. Na czas pauzy treści są niedostępne."
+      },
+      {
+       "title": "Capacity overage",
+       "text": "Opcja, która płaci za nadwyżkę zamiast throttlingu, po stawce 3× pay-as-you-go, do ustalonego progu. Szczegóły w lekcji 4."
+      },
+      {
+       "title": "Usuń przyczynę",
+       "text": "Znajdź w aplikacji Capacity Metrics operację, która „nabiła” rachunek, i ją zoptymalizuj lub przenieś (lekcje 3 i 5)."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Nie każde spowolnienie to throttling",
+     "text": "Dokumentacja wprost przypomina: wolny raport to najczęściej **problem projektu** (ciężki model, zły DAX, fallback do DirectQuery), a tylko czasem throttling. Throttling rozpoznasz po komunikatach typu `CapacityLimitExceeded` i po wykresach Throttling w aplikacji metrycznej, a nie po samym „wolno działa”."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "W praktyce usłyszysz",
+     "text": "„Capacity jest throttlowana” – trwa któryś etap throttlingu. „Weszliśmy w interactive delay” – raporty dostają 20 s opóźnienia. „Mamy carryforward na dwie godziny” – dług do spłacenia. „Zrób pause/resume, żeby zresetować” – wstrzymanie i wznowienie, które kończy throttling kosztem rachunku. „To się rozsmarowało na 24 godziny” – smoothing operacji background."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twój nocny proces zużywa 70% dobowego budżetu CU. W ciągu dnia raporty zużywają kolejne 40%. Dlaczego, mimo że „suma dobowa” to 110%, problem odczujesz głównie rano, a nie w nocy?",
+     "answer": "Koszt nocnego procesu (background) rozkłada się równo na 24 godziny, więc stanowi około 70% „tła” w każdym timepoincie doby. W nocy raporty niemal nie działają, więc suma jest poniżej 100%. Rano dochodzą interaktywne szczyty (np. 50–60% chwilowo), suma przekracza 100%, wyczerpuje się 10-minutowy zapas i zaczyna się interactive delay. Rozwiązania: zoptymalizować nocny proces, zwiększyć SKU, rozdzielić workloady na osobne capacity albo ograniczyć background przez surge protection."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"Bursting\" pozwala operacji chwilowo użyć więcej mocy niż ma SKU; \"smoothing\" rozkłada jej koszt: interactive na 5–64 min, background na 24 h.",
+      "Throttling ma cztery etapy: overage protection (≤10 min), interactive delay (20 s), interactive rejection (>60 min), background rejection (>24 h).",
+      "Nadwyżka ponad 10-minutowe okno to \"carryforward\"; wolna moc ją spłaca (\"burndown\"), a throttling trwa do pełnej spłaty.",
+      "Operacje w toku nie są przerywane – throttling dotyczy nowych żądań.",
+      "Szybkie wyjście: większy SKU, pause/resume, capacity overage; trwałe – optymalizacja i rozdzielenie obciążeń."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Bursting",
+     "definition": "Mechanizm pozwalający operacji chwilowo użyć więcej mocy obliczeniowej, niż zapewnia SKU capacity, aby skończyła się szybciej."
+    },
+    {
+     "term": "Smoothing",
+     "definition": "Rozłożenie kosztu operacji w czasie: interactive na 5–64 minut, background na 24 godziny."
+    },
+    {
+     "term": "Throttling",
+     "definition": "Stopniowe ograniczanie nowych operacji (opóźnienie, potem odrzucanie), gdy capacity jest przeciążona."
+    },
+    {
+     "term": "Overage protection",
+     "definition": "Bufor pozwalający zużyć do 10 minut przyszłej mocy capacity bez żadnego throttlingu."
+    },
+    {
+     "term": "Interactive delay",
+     "definition": "Pierwszy etap throttlingu: nowe operacje interactive czekają 20 sekund przed startem."
+    },
+    {
+     "term": "Interactive rejection",
+     "definition": "Drugi etap: nowe operacje interactive są odrzucane, background nadal może startować."
+    },
+    {
+     "term": "Background rejection",
+     "definition": "Trzeci etap: odrzucane są wszystkie nowe żądania, gdy zajęta jest moc z całych następnych 24 godzin."
+    },
+    {
+     "term": "Carryforward",
+     "definition": "Nadwyżka zużycia ponad okno overage protection, przenoszona na kolejne timepointy jak dług."
+    },
+    {
+     "term": "Burndown",
+     "definition": "Spłacanie carryforward przez niewykorzystaną moc w kolejnych timepointach."
+    }
+   ],
+   "resources": [
+    {
+     "title": "The Fabric throttling policy",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/throttling",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Źródło progów 10/60 min i 24 h, przykład z F2 i opis carryforward."
+    },
+    {
+     "title": "Smoothing and throttling in Fabric Data Warehousing",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/compute-capacity-smoothing-throttling",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak te zasady działają konkretnie dla Warehouse i SQL analytics endpoint."
+    },
+    {
+     "title": "Troubleshooting guide: Monitor and identify capacity usage",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/capacity-planning-troubleshoot-throttling",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Praktyczny przewodnik: od komunikatu o throttlingu do operacji, która go wywołała."
+    },
+    {
+     "title": "Chris Webb's BI blog",
+     "url": "https://blog.crossjoin.co.uk/",
+     "kind": "article",
+     "source": "Chris Webb",
+     "minutes": 15,
+     "note": "Wyszukaj wpisy o throttlingu i CU w Power BI – świetne, praktyczne wyjaśnienia od członka zespołu Fabric."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f11-l2-q1",
+     "type": "single",
+     "question": "Użytkownicy zgłaszają, że raporty „ruszają” dopiero po ok. 20 sekundach, ale w końcu się ładują. W jakim etapie jest capacity?",
+     "options": [
+      "Interactive delay",
+      "Overage protection",
+      "Interactive rejection",
+      "Background rejection"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Stałe 20-sekundowe opóźnienie nowych operacji interactive to pierwszy etap throttlingu. W overage protection nie ma skutków, a w etapach rejection raporty są odrzucane, a nie opóźniane."
+    },
+    {
+     "id": "f11-l2-q2",
+     "type": "single",
+     "question": "Notebook zużył 4800 CU-s i skończył się w 3 minuty. Jak Fabric rozliczy jego koszt w ocenie limitów?",
+     "options": [
+      "Rozłoży go równo na 24 godziny, bo to operacja background",
+      "Wpisze całość w timepoint, w którym się skończył",
+      "Rozłoży go na 5 minut",
+      "Nie liczy kosztów notebooków"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Uruchomienie notebooka to operacja background, więc jej koszt jest rozkładany na 24 h. Okno 5–64 minut dotyczy operacji interactive."
+    },
+    {
+     "id": "f11-l2-q3",
+     "type": "truefalse",
+     "question": "Gdy capacity wchodzi w etap background rejection, trwające właśnie odświeżenie modelu zostaje przerwane.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Throttling dotyczy tylko nowych żądań. Operacje rozpoczęte wcześniej działają do końca, nawet jeśli w trakcie capacity wejdzie w głębszy etap."
+    },
+    {
+     "id": "f11-l2-q4",
+     "type": "multi",
+     "question": "Capacity F64 jest w interactive rejection w środku dnia roboczego. Które działania szybko przywrócą raporty? Zaznacz wszystkie poprawne.",
+     "options": [
+      "Tymczasowe zwiększenie SKU do F128",
+      "Pause i resume capacity (po upewnieniu się, że nikt nie traci pracy)",
+      "Usunięcie starych plików z OneLake",
+      "Włączenie capacity overage z rozsądnym progiem"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Większy SKU przyspiesza burndown, pause rozlicza dług i zeruje stan, a capacity overage płaci za nadwyżkę zamiast throttlingu. Usuwanie plików zmniejsza storage, który nie ma związku z CU."
+    },
+    {
+     "id": "f11-l2-q5",
+     "type": "single",
+     "question": "Dlaczego wyjście z throttlingu zwykle trwa dłużej niż samo przeciążenie?",
+     "options": [
+      "Bo carryforward spłacany jest tylko wolną mocą w kolejnych timepointach (burndown)",
+      "Bo Fabric karze capacity dodatkową godziną blokady",
+      "Bo raporty muszą zostać ponownie opublikowane",
+      "Bo smoothing działa tylko w nocy"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Throttling trwa, dopóki nadwyżka nie zostanie spłacona niewykorzystaną mocą. Jeśli capacity nadal jest mocno używana, burndown jest powolny. Fabric nie dokłada żadnej dodatkowej kary czasowej."
+    }
+   ]
+  },
+  {
+   "id": "f11-l3",
+   "title": "Aplikacja Fabric Capacity Metrics: czytaj ją jak zawodowiec",
+   "subtitle": "Od „capacity jest na 140%” do konkretnego modelu, użytkownika i operacji w pięć kliknięć.",
+   "minutes": 30,
+   "objectives": [
+    "Zainstalujesz i otworzysz aplikację \"Microsoft Fabric Capacity Metrics\" oraz wymienisz jej główne strony",
+    "Odczytasz wykresy Utilization i Throttling i odróżnisz zużycie po smoothingu od surowego",
+    "Przeprowadzisz drill-through do strony \"Timepoint\" i znajdziesz operację-winowajcę",
+    "Wskażesz uzupełniające narzędzia: capacity events w Real-Time hub, powiadomienia, aplikacja Chargeback"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Administrator pisze na Teams: „capacity była wczoraj na 140%, kto to zrobił?”. Jako osoba od BI jesteś pierwszym podejrzanym, bo przecież „Power BI zawsze najwięcej żre”. Zamiast się bronić, otwierasz aplikację **\"Microsoft Fabric Capacity Metrics\"** i po pięciu minutach masz odpowiedź z nazwą notebooka, użytkownikiem i godziną.\n\nTa lekcja to instrukcja obsługi tej aplikacji. To najważniejsze narzędzie do rozmowy o wydajności i kosztach Fabric."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Licznik prądu z aplikacją dostawcy",
+     "text": "Dobry dostawca energii daje ci aplikację, w której widzisz zużycie w podziale na godziny, a po kliknięciu w szczyt – które urządzenia działały. Capacity Metrics to dokładnie to: **wykres zużycia w 30-sekundowych odcinkach** plus możliwość zajrzenia do każdego odcinka i sprawdzenia, kto „miał włączone żelazko”."
+    },
+    {
+     "type": "heading",
+     "text": "Czym jest ta aplikacja"
+    },
+    {
+     "type": "text",
+     "text": "To aplikacja Power BI (template app), którą **administrator capacity** instaluje z AppSource w swoim tenancie i łączy z identyfikatorem capacity. Pokazuje dane z ostatnich **14 dni** dla zużycia compute i 30 dni dla storage. Ponieważ to zwykły raport Power BI, będziesz się w nim czuć jak w domu: slicery, drill-through, tooltipy.\n\nObok raportu domyślnego Microsoft udostępnia też **przeprojektowany raport w wersji preview**. Domyślny raport pozostaje standardem i to na nim oprzemy tę lekcję."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Strona",
+      "Na jakie pytanie odpowiada"
+     ],
+     "rows": [
+      [
+       "Health",
+       "Które z moich capacity mają problemy (throttling, odrzucenia)?"
+      ],
+      [
+       "Compute",
+       "Jak wyglądało zużycie CU i throttling przez 14 dni? Które itemy zużywają najwięcej?"
+      ],
+      [
+       "Storage",
+       "Ile danych trzymają workspace'y, ile jest soft-deleted, ile płacę za storage?"
+      ],
+      [
+       "Timepoint",
+       "Jakie operacje złożyły się na wybrany 30-sekundowy timepoint?"
+      ],
+      [
+       "Timepoint summary / item detail",
+       "Które typy operacji i które operacje konkretnego itemu dominowały?"
+      ],
+      [
+       "On-demand Compute",
+       "Ile zużywają workloady rozliczane on-demand (np. Spark) względem limitów?"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Strona Compute: cztery obszary"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Ribbon chart / matrix itemów** – które workspace'y i itemy zużyły najwięcej CU, ile trwały operacje, ilu było użytkowników.",
+      "**Utilization** – zużycie CU w czasie jako % capacity, z podziałem na interactive i background, z linią limitu 100%.",
+      "**Throttling** – trzy wykresy: interactive delay, interactive rejection i background rejection, każdy z własną linią 100%.",
+      "**Overages i System events** – narastanie i spalanie carryforward oraz tabela zdarzeń (np. przejścia w stan Overloaded, pauzy, aktywacja surge protection)."
+     ]
+    },
+    {
+     "type": "linechart",
+     "title": "Wykres Utilization – jak go czytać (ilustracyjnie)",
+     "caption": "Dane ilustracyjne. Background tworzy niemal płaskie „tło”, bo jest rozłożony na 24 h. Interactive to poranne i popołudniowe garby. Wartości są PO smoothingu – to nie jest surowe zużycie w danej chwili.",
+     "xLabel": "Godzina",
+     "yLabel": "% CU (po smoothingu)",
+     "series": [
+      {
+       "name": "Background",
+       "points": [
+        [
+         0,
+         48
+        ],
+        [
+         4,
+         52
+        ],
+        [
+         8,
+         55
+        ],
+        [
+         10,
+         57
+        ],
+        [
+         12,
+         56
+        ],
+        [
+         16,
+         54
+        ],
+        [
+         20,
+         50
+        ],
+        [
+         24,
+         49
+        ]
+       ]
+      },
+      {
+       "name": "Background + interactive",
+       "points": [
+        [
+         0,
+         50
+        ],
+        [
+         4,
+         53
+        ],
+        [
+         8,
+         72
+        ],
+        [
+         10,
+         108
+        ],
+        [
+         12,
+         88
+        ],
+        [
+         14,
+         95
+        ],
+        [
+         16,
+         78
+        ],
+        [
+         20,
+         54
+        ],
+        [
+         24,
+         50
+        ]
+       ]
+      },
+      {
+       "name": "Limit",
+       "points": [
+        [
+         0,
+         100
+        ],
+        [
+         24,
+         100
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Najczęstszy błąd interpretacji",
+     "text": "Wykres Utilization pokazuje zużycie **po smoothingu**. Szczyt o 10:00 nie znaczy, że to „zapytania z 10:00 zjadły 108%”. Część tego słupka to rozłożony koszt nocnych odświeżeń. Dlatego zawsze schodź do strony Timepoint, zamiast zgadywać z kształtu wykresu."
+    },
+    {
+     "type": "text",
+     "text": "Na wykresach **Throttling** porównujesz zużycie z limitami poszczególnych etapów. Na przykład wykres „Interactive delay” pokazuje, jaki procent 10-minutowego okna przyszłej mocy jest zajęty. Powyżej 100% – raporty dostają opóźnienie. Wykres „Background rejection” pokazuje wskaźnik **24-hour background %**, który przyda się przy konfiguracji surge protection w lekcji 6."
+    },
+    {
+     "type": "heading",
+     "text": "Drill-through do timepointu"
+    },
+    {
+     "type": "steps",
+     "title": "Od szczytu do winowajcy",
+     "steps": [
+      {
+       "title": "Wybierz capacity i zakres",
+       "text": "Na stronie Compute wybierz capacity, a na wykresie Utilization lub Throttling znajdź szczyt."
+      },
+      {
+       "title": "Kliknij timepoint",
+       "text": "Zaznacz słupek z konkretnym 30-sekundowym timepointem – aktywuje się przycisk \"Explore\"."
+      },
+      {
+       "title": "Explore",
+       "text": "Przejdź na stronę Timepoint. Zobaczysz dwie tabele: operacje interactive i background, które złożyły się na ten timepoint."
+      },
+      {
+       "title": "Posortuj po Timepoint CU (s)",
+       "text": "Kolumna \"Timepoint CU (s)\" mówi, ile dana operacja wnosi do tego timepointu, a \"Total CU (s)\" – ile kosztowała w całości."
+      },
+      {
+       "title": "Zidentyfikuj",
+       "text": "Sprawdź Workspace, Item, Operation, User i Status (np. Success, Rejected, RejectedSurgeProtection)."
+      },
+      {
+       "title": "Działaj",
+       "text": "Optymalizuj item, przesuń harmonogram, przenieś workspace albo porozmawiaj z autorem."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Typowy wynik dochodzenia",
+     "text": "W tabeli background na górze jest notebook `nb_full_reload_sales` z „Total CU (s)” = 2,1 mln i użytkownikiem z zespołu data engineering. Uruchomiony o 2:10, ale przez smoothing wnosi swój udział do każdego timepointu doby. W tabeli interactive dominuje model „Sales Gold” z setkami krótkich zapytań. Wniosek: problem to suma, a największa dźwignia to przejście notebooka na ładowanie przyrostowe."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f11-l3-c1",
+      "type": "single",
+      "question": "Na stronie Timepoint widzisz operację z Total CU (s) = 1 000 000, ale Timepoint CU (s) = 350. Co to znaczy?",
+      "options": [
+       "Operacja kosztowała łącznie milion CU-s, ale po smoothingu wnosi tylko 350 CU-s do tego konkretnego timepointu",
+       "Operacja trwała 350 sekund",
+       "Błąd w aplikacji – wartości powinny być równe",
+       "Operacja została odrzucona"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Total CU (s) to pełny koszt operacji, a Timepoint CU (s) to jego część przypadająca na wybrany 30-sekundowy timepoint po smoothingu. Dla operacji background różnica jest ogromna, bo koszt rozkłada się na 2880 timepointów."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Który wykres lub strona?",
+     "pairs": [
+      {
+       "left": "Czy raporty dostawały 20 s opóźnienia?",
+       "right": "Throttling – Interactive delay"
+      },
+      {
+       "left": "Który item zużył najwięcej CU w tygodniu?",
+       "right": "Compute – matrix itemów"
+      },
+      {
+       "left": "Kto uruchomił operację o 10:31?",
+       "right": "Timepoint"
+      },
+      {
+       "left": "Ile płacę za soft-deleted dane?",
+       "right": "Storage"
+      },
+      {
+       "left": "Kiedy capacity była wstrzymana?",
+       "right": "System events"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Poza aplikacją: alerty i inne źródła"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Powiadomienia capacity** – w ustawieniach capacity możesz włączyć baner dla użytkowników i e-mail do administratorów, gdy capacity zbliża się do throttlingu lub z niego wychodzi.",
+      "**Capacity events w \"Real-Time hub\"** – zdarzenia stanu capacity jako strumień, który możesz przetwarzać, np. przez \"Activator\" (moduł 7).",
+      "**Aplikacja Chargeback** – pokazuje zużycie capacity w podziale na workspace'y, użytkowników i itemy, przydatne do rozliczeń między działami.",
+      "**\"Monitor hub\" i monitoring workspace'a** – historia uruchomień i szczegóły pojedynczych przebiegów (moduł 5), ale bez kontekstu całej capacity."
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Kolejność dochodzenia",
+     "prompt": "Ułóż kroki analizy skargi „raporty były wolne wczoraj o 10”.",
+     "items": [
+      "Sprawdź wykresy Throttling dla wczorajszego ranka",
+      "Znajdź timepoint z najwyższym wynikiem",
+      "Kliknij Explore i przejdź na stronę Timepoint",
+      "Posortuj operacje po Timepoint CU (s)",
+      "Zidentyfikuj item, operację i użytkownika",
+      "Zaplanuj optymalizację lub zmianę harmonogramu"
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Zrób z aplikacji rytuał",
+     "text": "Raz w tygodniu przez 15 minut przejrzyj stronę Compute: top 10 itemów, maksima throttlingu i trend. Raz w miesiącu zrób z tego slajd dla właścicieli biznesowych. Problemy z capacity niemal zawsze narastają powoli – tydzień po tygodniu – zanim wybuchną w poniedziałek o 10."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "W praktyce usłyszysz",
+     "text": "„Wejdź w metrics app i zrób drill na timepoint” – standardowa procedura. „Ten notebook ma 2 miliony CU-sekund” – Total CU (s) operacji. „Na wykresie interactive delay byliśmy na 180%” – 10-minutowe okno było prawie dwukrotnie przekroczone. „Zobacz system events, czy ktoś nie pauzował” – tabela zdarzeń stanu capacity."
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: Capacity Metrics",
+     "cards": [
+      {
+       "front": "Compute page",
+       "back": "14-dniowy widok zużycia CU, throttlingu i top itemów."
+      },
+      {
+       "front": "Timepoint page",
+       "back": "Lista operacji, które złożyły się na jeden 30-sekundowy timepoint."
+      },
+      {
+       "front": "Timepoint CU (s)",
+       "back": "Część kosztu operacji przypadająca na wybrany timepoint po smoothingu."
+      },
+      {
+       "front": "Total CU (s)",
+       "back": "Pełny koszt operacji w CU-sekundach."
+      },
+      {
+       "front": "System events",
+       "back": "Tabela zmian stanu capacity: Overloaded, pauzy, surge protection."
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Szefowa pyta: „Czy jak przeniesiemy refreshe z 2:00 na 22:00, to rano będzie lepiej?”. Co odpowiesz, opierając się na zasadzie smoothingu i danych z aplikacji?",
+     "answer": "Przesunięcie operacji background w ramach doby niewiele zmieni, bo ich koszt i tak jest rozkładany na 24 godziny – „tło” o 10:00 pozostanie podobne (przesunie się tylko moment, w którym rozłożony koszt wygaśnie). Aplikacja pokaże, ile procent tła to te refreshe. Skuteczniejsze będzie zmniejszenie ich kosztu (np. incremental refresh, ładowanie przyrostowe), przeniesienie ich na osobną capacity lub zwiększenie SKU."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"Microsoft Fabric Capacity Metrics\" to aplikacja Power BI instalowana przez administratora capacity; pokazuje 14 dni compute i 30 dni storage.",
+      "Strona Compute: matrix itemów, Utilization (interactive vs background), Throttling (delay, interactive rejection, background rejection), Overages i System events.",
+      "Wartości na wykresach są po smoothingu; przyczynę znajdziesz dopiero na stronie Timepoint.",
+      "Na stronie Timepoint sortuj po \"Timepoint CU (s)\" i sprawdzaj item, operację, użytkownika i status.",
+      "Uzupełnienia: powiadomienia capacity, capacity events w Real-Time hub, aplikacja Chargeback."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Microsoft Fabric Capacity Metrics app",
+     "definition": "Aplikacja Power BI dla administratorów capacity, pokazująca zużycie CU, throttling i storage z ostatnich dni."
+    },
+    {
+     "term": "Compute page",
+     "definition": "Główna strona aplikacji: 14-dniowy obraz zużycia CU, throttlingu i najbardziej kosztownych itemów."
+    },
+    {
+     "term": "Timepoint page",
+     "definition": "Strona drill-through pokazująca operacje, które złożyły się na wybrany 30-sekundowy timepoint."
+    },
+    {
+     "term": "Timepoint CU (s)",
+     "definition": "Część kosztu operacji, która po smoothingu przypada na wybrany timepoint."
+    },
+    {
+     "term": "Total CU (s)",
+     "definition": "Całkowity koszt operacji w CU-sekundach, niezależnie od smoothingu."
+    },
+    {
+     "term": "System events",
+     "definition": "Tabela zdarzeń stanu capacity, np. przejście w Overloaded, pauza, aktywacja surge protection."
+    },
+    {
+     "term": "Capacity events",
+     "definition": "Zdarzenia stanu capacity dostępne jako strumień w Real-Time hub, np. do alertów."
+    },
+    {
+     "term": "Chargeback app",
+     "definition": "Aplikacja pokazująca zużycie capacity w podziale na workspace'y, użytkowników i itemy, do rozliczeń między działami."
+    }
+   ],
+   "resources": [
+    {
+     "title": "What is the Microsoft Fabric Capacity Metrics app?",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/metrics-app",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Instalacja i przegląd wszystkich stron aplikacji, w tym raportu preview."
+    },
+    {
+     "title": "Understand the metrics app compute page",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/metrics-app-compute-page",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Opis każdego wykresu strony Compute, w tym Throttling i System events."
+    },
+    {
+     "title": "Understand the metrics app timepoint page",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/metrics-app-timepoint-page",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Kolumny Timepoint CU (s), Total CU (s) i statusy operacji."
+    },
+    {
+     "title": "Guy in a Cube (YouTube)",
+     "url": "https://www.youtube.com/@GuyInACube",
+     "kind": "video",
+     "source": "Guy in a Cube",
+     "minutes": 15,
+     "note": "Wyszukaj filmy o „Capacity Metrics app” – praktyczne przejścia przez raport na ekranie."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f11-l3-q1",
+     "type": "single",
+     "question": "Na wykresie Utilization o 10:00 widzisz 108%. Kolega wnioskuje: „to zapytania z 10:00 zużyły 108%”. Dlaczego to może być błąd?",
+     "options": [
+      "Bo wykres pokazuje zużycie po smoothingu, w tym rozłożony koszt nocnych operacji background",
+      "Bo wykres pokazuje tylko operacje background",
+      "Bo 108% oznacza zawsze błąd pomiaru",
+      "Bo dane są z poprzedniego tygodnia"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Utilization pokazuje wartości po smoothingu. W słupku o 10:00 jest rozłożony koszt operacji background z ostatnich 24 h. Prawdziwy rozkład zobaczysz na stronie Timepoint."
+    },
+    {
+     "id": "f11-l3-q2",
+     "type": "single",
+     "question": "Kto zwykle instaluje aplikację Capacity Metrics i dlaczego?",
+     "options": [
+      "Administrator capacity, bo aplikacja wymaga uprawnień do danych capacity",
+      "Każdy twórca raportów we własnym workspace",
+      "Tylko administrator Microsoft 365",
+      "Nikt – jest wbudowana w każdy workspace"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Aplikację instaluje administrator capacity z AppSource i łączy z capacity, do której ma uprawnienia. Monitorowanie pojedynczego workspace'a to inne narzędzia (Monitor hub, workspace monitoring)."
+    },
+    {
+     "id": "f11-l3-q3",
+     "type": "multi",
+     "question": "Które informacje znajdziesz w tabelach strony Timepoint? Zaznacz wszystkie poprawne.",
+     "options": [
+      "Item i workspace operacji",
+      "Użytkownika, który ją wywołał",
+      "Status operacji, np. Rejected",
+      "Kod DAX każdego zapytania"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Strona Timepoint pokazuje item, workspace, rodzaj operacji, użytkownika, status i koszt w CU. Treści zapytań DAX tam nie ma – do tego służą m.in. Performance Analyzer czy workspace monitoring."
+    },
+    {
+     "id": "f11-l3-q4",
+     "type": "truefalse",
+     "question": "Wykres Background rejection na stronie Compute pokazuje wskaźnik, z którym porównywany jest próg surge protection.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Surge protection porównuje swój próg z „24-hour background %”, który widać na wykresie Background rejection w sekcji Throttling."
+    },
+    {
+     "id": "f11-l3-q5",
+     "type": "single",
+     "question": "Chcesz dostawać e-mail, gdy capacity zbliża się do throttlingu. Co skonfigurujesz?",
+     "options": [
+      "Powiadomienia capacity w ustawieniach capacity (lub capacity events w Real-Time hub z Activatorem)",
+      "Subskrypcję e-mail na raport Capacity Metrics",
+      "Alert w Monitor hub dla każdego notebooka",
+      "Regułę RLS"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Powiadomienia capacity wysyłają e-mail lub pokazują baner przy zbliżaniu się do throttlingu. Elastyczniej możesz przetwarzać capacity events w Real-Time hub. Subskrypcja raportu nie reaguje na zdarzenia."
+    }
+   ]
+  },
+  {
+   "id": "f11-l4",
+   "title": "Rozmiar i koszt: F SKU, rezerwacje, pauza i storage",
+   "subtitle": "Jak działa rachunek za Fabric i jak dobrać rozmiar capacity, zanim zrobi to za ciebie dział finansów.",
+   "minutes": 30,
+   "objectives": [
+    "Opiszesz składniki rachunku Fabric: compute (CU), storage OneLake, BCDR i opcje on-demand",
+    "Porównasz pay-as-you-go z rezerwacją i wskażesz, kiedy opłaca się pause/resume",
+    "Zaproponujesz metodę doboru SKU: od trialu i pomiaru do skalowania",
+    "Wyjaśnisz capacity overage i on-demand billing oraz ich ryzyka"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Pierwszy rachunek za Fabric często zaskakuje w obie strony. Jedni płacą za F64 całą dobę, choć raporty używane są od 8 do 18. Inni kupują F8, bo „na start wystarczy”, i po miesiącu każdy poranek to throttling. A jeszcze inni dziwią się, że po wstrzymaniu capacity rachunek za storage dalej rośnie.\n\nW tej lekcji rozbierzemy rachunek na części. Celowo **nie podajemy cen** – zmieniają się i zależą od regionu. Aktualne stawki sprawdzisz zawsze na stronie cennika Fabric w Azure."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Samochód: leasing, wynajem na godziny i parking",
+     "text": "**Pay-as-you-go** to wynajem auta na godziny: płacisz za każdą godzinę, w której auto „istnieje” dla ciebie, i możesz je oddać (pause) kiedy chcesz. **Rezerwacja** to leasing na rok: miesięcznie wychodzi wyraźnie taniej, ale płacisz, czy jeździsz, czy nie. **Storage** to opłata za parking: płacisz za miejsce, nawet gdy silnik jest wyłączony."
+    },
+    {
+     "type": "heading",
+     "text": "Z czego składa się rachunek"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Składnik",
+      "Jak naliczany",
+      "Uwagi"
+     ],
+     "rows": [
+      [
+       "Compute (capacity)",
+       "Za CU-godzinę, dopóki capacity działa",
+       "Rozmiar SKU × czas działania; pauza zatrzymuje naliczanie"
+      ],
+      [
+       "Storage OneLake",
+       "Za GB miesięcznie, pay-as-you-go",
+       "Nie zużywa CU; naliczany też podczas pauzy; soft-deleted dane kosztują tyle samo"
+      ],
+      [
+       "Storage BCDR",
+       "Za GB, wyższa stawka",
+       "Gdy włączysz disaster recovery – dane są replikowane geograficznie"
+      ],
+      [
+       "Mirroring storage",
+       "Bezpłatny limit zależny od SKU",
+       "Powyżej limitu jak zwykły storage OneLake"
+      ],
+      [
+       "Capacity overage",
+       "3× stawka pay-as-you-go",
+       "Tylko nadwyżka ponad SKU, do ustalonego progu"
+      ],
+      [
+       "On-demand billing (preview)",
+       "Osobne liczniki per kategoria",
+       "Np. Spark, Copilot, AI – poza wspólną pulą CU"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Pay-as-you-go vs rezerwacja"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Pay-as-you-go",
+      "points": [
+       "Płacisz za każdą sekundę działania capacity",
+       "Możesz pauzować, skalować w górę i w dół w każdej chwili",
+       "Najwyższa stawka za CU-godzinę",
+       "Dobre na start, dla dev/test i nieregularnych obciążeń"
+      ]
+     },
+     "right": {
+      "title": "Rezerwacja (1 rok)",
+      "points": [
+       "Kupujesz liczbę CU, np. 64 CU dla F64, na rok",
+       "Rabat naliczany co godzinę; niewykorzystana godzina przepada",
+       "Pauza nie zmniejsza kosztu rezerwacji",
+       "Dobre dla stabilnej capacity produkcyjnej działającej 24/7"
+      ]
+     }
+    },
+    {
+     "type": "text",
+     "text": "Rezerwacja nie jest przypisana do konkretnej capacity, tylko do liczby CU w zakresie (np. subskrypcji). Jeśli masz rezerwację na 64 CU, a uruchamiasz F128, to 64 CU idzie po stawce rezerwacji, a pozostałe 64 CU po stawce pay-as-you-go. Rezerwacja **nie obejmuje storage**."
+    },
+    {
+     "type": "barchart",
+     "title": "Względny koszt compute w miesiącu (ilustracyjnie)",
+     "caption": "Dane ilustracyjne, 100 = F64 pay-as-you-go 24/7. Rzeczywisty rabat rezerwacji i ceny sprawdź w cenniku. Pauza ma sens tylko przy pay-as-you-go.",
+     "bars": [
+      {
+       "label": "PAYG 24/7",
+       "value": 100
+      },
+      {
+       "label": "PAYG, pauza nocą i w weekendy",
+       "value": 32
+      },
+      {
+       "label": "Rezerwacja 1 rok",
+       "value": 60
+      },
+      {
+       "label": "Rezerwacja + pauza",
+       "value": 60
+      }
+     ],
+     "unit": "% kosztu"
+    },
+    {
+     "type": "heading",
+     "text": "Pause i resume"
+    },
+    {
+     "type": "text",
+     "text": "Capacity F SKU możesz wstrzymać w portalu Azure, przez REST API albo automatycznie (np. Azure Automation runbook). Na czas pauzy compute nie jest naliczany, ale **treści na capacity są niedostępne**, a dane w OneLake nadal kosztują jak storage.\n\nWażny szczegół: w momencie pauzy **cały rozłożony koszt (smoothing) i carryforward zostają zsumowane i doliczone do rachunku**. Pauza nie jest więc sposobem na „ucieczkę od długu” – to raczej natychmiastowa spłata. Za to po wznowieniu capacity startuje z czystym kontem."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Pauza i wznowienie przez Azure REST API",
+     "code": "POST https://management.azure.com/subscriptions/{subscriptionId}\n     /resourceGroups/{resourceGroup}/providers/Microsoft.Fabric\n     /capacities/{capacityName}/suspend?api-version=2023-11-01\n\nPOST .../capacities/{capacityName}/resume?api-version=2023-11-01",
+     "caption": "Dwa wywołania wystarczą, by np. pipeline lub runbook wstrzymywał capacity dev o 19:00 i wznawiał o 7:00. Tożsamość wywołująca potrzebuje uprawnień suspend/resume na zasobie capacity w Azure (najlepiej w dedykowanej roli niestandardowej)."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Shortcut a pauza",
+     "text": "Transakcje przez \"shortcut\" są liczone na capacity **konsumenta** (workspace'a, w którym jest shortcut), a storage – na capacity, gdzie dane fizycznie leżą. Dlatego capacity „producenta” można wstrzymać bez przerywania odczytów z innych capacity. Ale do danych w workspace'ach na wstrzymanej capacity nie dostaniesz się bezpośrednio – trzeba ją wznowić."
+    },
+    {
+     "type": "heading",
+     "text": "Jak dobrać rozmiar"
+    },
+    {
+     "type": "steps",
+     "title": "Metoda w pięciu krokach",
+     "steps": [
+      {
+       "title": "Zacznij od licencji",
+       "text": "Czy potrzebujesz darmowych odbiorców raportów? Jeśli tak, produkcyjna capacity z raportami musi mieć co najmniej F64."
+      },
+      {
+       "title": "Oszacuj",
+       "text": "Użyj Fabric SKU Estimator i doświadczeń z Power BI Premium (P1 ≈ F64). Traktuj wynik jako punkt startu, nie wyrocznię."
+      },
+      {
+       "title": "Zmierz na prawdziwym obciążeniu",
+       "text": "Uruchom realne procesy na trialu lub mniejszym SKU pay-as-you-go i obserwuj aplikację Capacity Metrics przez 1–2 tygodnie."
+      },
+      {
+       "title": "Dostrój",
+       "text": "Skaluj w górę lub w dół. Szukaj sytuacji, w której szczyty po smoothingu mieszczą się pod 100% z zapasem."
+      },
+      {
+       "title": "Zablokuj koszt",
+       "text": "Gdy obciążenie jest stabilne, kup rezerwację na bazowy rozmiar; szczyty obsłuż skalowaniem, overage lub on-demand."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Zapas, nie 99%",
+     "text": "Celem nie jest capacity „na styk”. Capacity, która przez cały dzień chodzi na 95% po smoothingu, wejdzie w throttling przy pierwszym nietypowym dniu: zamknięciu miesiąca, nowym raporcie, szkoleniu użytkowników. Praktycy zostawiają zwykle kilkadziesiąt procent zapasu w szczycie."
+    },
+    {
+     "type": "heading",
+     "text": "Capacity overage i on-demand billing"
+    },
+    {
+     "type": "text",
+     "text": "**Capacity overage** to opcja, w której zamiast throttlingu Fabric **płaci za nadwyżkę** po stawce **3× pay-as-you-go**, ale tylko za zużycie, które inaczej wywołałoby throttling. Ustawiasz próg wydatków liczony w ruchomym oknie 24 h; to próg, a nie twardy limit, bo trwające operacje kończą się normalnie. Wg dokumentacji overage jest domyślnie włączany przy tworzeniu nowej capacity, więc sprawdź jego ustawienia. Jest dostępny tylko dla F SKU.\n\n**On-demand billing** (w preview) idzie dalej: wybrane kategorie, np. Spark, Copilot czy AI, rozliczane są osobnym licznikiem i w ogóle nie zużywają wspólnej puli CU. Istnieje nawet **F0** – capacity bez żadnych zapewnionych CU, w której płacisz tylko za faktyczne zużycie. Dla Sparka ta opcja wcześniej nazywała się „Autoscale Billing for Spark”."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Kiedy overage ma sens",
+     "text": "Overage to poduszka bezpieczeństwa na rzadkie, nieprzewidziane szczyty. Skoro kosztuje 3× stawkę, dokumentacja radzi trzymać dzienny próg poniżej **jednej trzeciej dobowych CU-godzin** SKU – powyżej tego taniej jest po prostu zwiększyć SKU. Jeśli throttling pojawia się regularnie, skaluj, a nie płać za overage."
+    },
+    {
+     "type": "heading",
+     "text": "Storage i OneLake: małe rzeczy, które się sumują"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Soft-deleted dane** są rozliczane jak aktywne – usunięte pliki przez okres retencji nadal kosztują.",
+      "**VACUUM** na tabelach Delta usuwa stare wersje plików i zmniejsza storage (lekcja 5 i moduł 3).",
+      "**BCDR** podnosi koszt storage – włączaj go świadomie, dla danych, które tego wymagają.",
+      "**Shortcut caching** dla zewnętrznych źródeł (np. S3, GCS) zmniejsza ruch wychodzący z chmury źródłowej i jego koszty po stronie dostawcy.",
+      "**Raport storage w ustawieniach workspace'a** i strona Storage w aplikacji metrycznej pokażą, które itemy „ważą” najwięcej."
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f11-l4-c1",
+      "type": "single",
+      "question": "Masz rezerwację na 64 CU i capacity F64 używaną tylko w godzinach pracy. Czy pauzowanie jej nocą obniży rachunek za compute?",
+      "options": [
+       "Nie, rezerwację płacisz niezależnie od pauzy; niewykorzystane godziny przepadają",
+       "Tak, o ok. 60%",
+       "Tak, ale tylko w weekendy",
+       "Nie, bo pauza jest niedostępna dla F64"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Rabat z rezerwacji jest naliczany godzinowo i nie przechodzi na później. Pauza ma sens finansowy przy pay-as-you-go. F64 jak każda F SKU może być pauzowana."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj potrzebę do opcji",
+     "pairs": [
+      {
+       "left": "Stabilna produkcja 24/7",
+       "right": "Rezerwacja"
+      },
+      {
+       "left": "Dev/test używany 10 h dziennie",
+       "right": "Pay-as-you-go + harmonogram pauzy"
+      },
+      {
+       "left": "Rzadki, nieprzewidziany szczyt",
+       "right": "Capacity overage"
+      },
+      {
+       "left": "Nieregularne zadania Sparka",
+       "right": "On-demand billing dla Sparka"
+      },
+      {
+       "left": "Darmowi odbiorcy raportów",
+       "right": "Co najmniej F64"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "W praktyce usłyszysz",
+     "text": "„Kupmy RI na F64” – rezerwacja (reserved instance) na 64 CU. „Dev pauzujemy po 19” – harmonogram pause/resume. „Zrób scale-up na zamknięcie miesiąca” – czasowe zwiększenie SKU. „Włączyliśmy overage, ale z progiem” – capacity overage z limitem wydatków. „To pójdzie na on-demand, nie na capacity” – rozliczenie poza wspólną pulą CU."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Firma: 800 odbiorców raportów z darmową licencją, 15 twórców, nocne ładowanie danych 2–3 h, w ciągu dnia głównie raporty. Jaką strategię kosztową zaproponujesz na pierwszy rok?",
+     "answer": "Ze względu na darmowych odbiorców produkcyjna capacity z raportami musi mieć co najmniej F64. Zacznij od F64 pay-as-you-go i przez 2–4 tygodnie mierz w Capacity Metrics. Jeśli szczyty mieszczą się z zapasem – kup rezerwację na 64 CU. Rozważ osobną małą capacity (np. F8–F16) dla dev/test na pay-as-you-go z pauzą nocą. Jeśli nocne ładowanie (Spark) podbija tło, przenieś je na on-demand billing albo osobną capacity. Overage włącz jako poduszkę z progiem poniżej 1/3 dobowych CU-h. Twórcy nadal potrzebują Pro."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Rachunek = compute (CU-godziny działania capacity) + storage OneLake (GB/miesiąc) + ewentualnie BCDR, overage i on-demand.",
+      "Pay-as-you-go: elastyczny, z pauzą i skalowaniem; rezerwacja: roczna, tańsza, naliczana godzinowo, bez korzyści z pauzy.",
+      "Pauza rozlicza od razu rozłożony koszt i carryforward; storage jest naliczany dalej.",
+      "Dobór SKU: licencje (próg F64) → estymacja → pomiar w Capacity Metrics → strojenie → rezerwacja.",
+      "Capacity overage kosztuje 3× PAYG i jest poduszką na rzadkie szczyty; on-demand billing (preview) wyjmuje wybrane kategorie z puli CU."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Pay-as-you-go",
+     "definition": "Model rozliczenia capacity za każdą godzinę (sekundę) działania, z możliwością pauzy i skalowania w dowolnej chwili."
+    },
+    {
+     "term": "Reservation",
+     "definition": "Roczne zobowiązanie na określoną liczbę CU w zamian za niższą stawkę; rabat naliczany godzinowo, bez przenoszenia niewykorzystanych godzin."
+    },
+    {
+     "term": "Pause/resume",
+     "definition": "Wstrzymanie i wznowienie capacity F SKU; przy pauzie rozłożony koszt i carryforward są od razu rozliczane."
+    },
+    {
+     "term": "Capacity overage",
+     "definition": "Opcja płacenia za zużycie ponad SKU (3× stawka PAYG) zamiast throttlingu, do ustalonego progu w oknie 24 h."
+    },
+    {
+     "term": "On-demand billing",
+     "definition": "Model (preview), w którym wybrane kategorie operacji są rozliczane osobnymi licznikami poza wspólną pulą CU."
+    },
+    {
+     "term": "F0",
+     "definition": "Capacity bez zapewnionych CU, w której wszystkie obsługiwane kategorie są rozliczane on-demand."
+    },
+    {
+     "term": "BCDR storage",
+     "definition": "Storage OneLake z replikacją geograficzną na potrzeby disaster recovery, droższy od zwykłego."
+    },
+    {
+     "term": "Fabric SKU Estimator",
+     "definition": "Narzędzie Microsoftu pomagające oszacować potrzebny rozmiar F SKU na podstawie opisu obciążeń."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Microsoft Fabric pricing",
+     "url": "https://azure.microsoft.com/en-us/pricing/details/microsoft-fabric/",
+     "kind": "docs",
+     "source": "Microsoft Azure",
+     "minutes": 10,
+     "note": "Aktualne stawki CU-godziny, rezerwacji i storage w twoim regionie."
+    },
+    {
+     "title": "Save costs with Microsoft Fabric Capacity reservations",
+     "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/reservations/fabric-capacity",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak działa rezerwacja CU, zakres i godzinowe naliczanie rabatu."
+    },
+    {
+     "title": "Pause and resume your capacity",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/pause-resume",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 5,
+     "note": "Co dzieje się z rachunkiem i throttlingiem przy pauzie, uprawnienia i automatyzacja."
+    },
+    {
+     "title": "Capacity overage overview",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/capacity-overage-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Stawka 3×, progi w oknie 24 h i zalecenia doboru progu."
+    },
+    {
+     "title": "Fabric SKU Estimator",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/fabric-sku-estimator",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak oszacować rozmiar capacity przed zakupem."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f11-l4-q1",
+     "type": "single",
+     "question": "Po wstrzymaniu capacity na weekend księgowość widzi na fakturze opłaty za Fabric z soboty. Co jest najbardziej prawdopodobnym wyjaśnieniem?",
+     "options": [
+      "Storage OneLake jest naliczany także podczas pauzy (oraz pauza rozliczyła zaległy rozłożony koszt)",
+      "Pauza nie działa dla F SKU",
+      "Capacity sama się wznawia co 12 godzin",
+      "Użytkownicy dalej oglądali raporty"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Podczas pauzy compute nie jest naliczany, ale storage tak. Dodatkowo w chwili pauzy rozłożony koszt i carryforward są doliczane do rachunku. Raporty na wstrzymanej capacity nie są dostępne."
+    },
+    {
+     "id": "f11-l4-q2",
+     "type": "single",
+     "question": "Masz rezerwację na 64 CU, a na zamknięcie miesiąca skalujesz capacity do F128 na trzy dni. Jak będą rozliczone te dni?",
+     "options": [
+      "64 CU po stawce rezerwacji, pozostałe 64 CU po stawce pay-as-you-go",
+      "Całość po stawce rezerwacji",
+      "Całość po stawce pay-as-you-go",
+      "Skalowanie jest zablokowane przy rezerwacji"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Rezerwacja pokrywa liczbę CU, którą kupiłeś. Nadwyżka ponad nią jest naliczana według pay-as-you-go. Skalowanie przy rezerwacji jest możliwe."
+    },
+    {
+     "id": "f11-l4-q3",
+     "type": "truefalse",
+     "question": "Capacity overage warto traktować jako stałe rozwiązanie dla capacity, która jest throttlowana każdego dnia.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Overage kosztuje 3× stawkę pay-as-you-go. Przy regularnym przeciążeniu taniej jest zwiększyć SKU lub zoptymalizować obciążenie. Overage to poduszka na rzadkie szczyty."
+    },
+    {
+     "id": "f11-l4-q4",
+     "type": "multi",
+     "question": "Które działania obniżą rachunek za storage OneLake? Zaznacz wszystkie poprawne.",
+     "options": [
+      "Regularny VACUUM na tabelach Delta z wieloma starymi wersjami",
+      "Wyłączenie BCDR tam, gdzie nie jest potrzebny",
+      "Pauza capacity na noc",
+      "Zastąpienie kopii danych shortcutami"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "VACUUM usuwa stare pliki, wyłączenie BCDR obniża stawkę, a shortcut zamiast kopii eliminuje duplikat danych. Pauza nie zatrzymuje naliczania storage."
+    },
+    {
+     "id": "f11-l4-q5",
+     "type": "single",
+     "question": "Zespół chce wiedzieć, jakie SKU kupić dla nowego projektu. Która kolejność kroków jest najrozsądniejsza?",
+     "options": [
+      "Sprawdź wymagania licencyjne, oszacuj, zmierz realne obciążenie w Capacity Metrics, dostrój, potem kup rezerwację",
+      "Kup od razu największe SKU na rok, żeby nie ryzykować",
+      "Kup F2 i zwiększaj, gdy użytkownicy zaczną narzekać",
+      "Wybierz SKU tak, by średnie zużycie wynosiło 99%"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Dobór SKU zaczyna się od licencji (np. próg F64), a kończy na pomiarze i rezerwacji. Kupowanie „na zapas” marnuje pieniądze, a celowanie w 99% gwarantuje throttling przy pierwszym szczycie."
+    }
+   ]
+  },
+  {
+   "id": "f11-l5",
+   "title": "Strojenie wydajności we wszystkich workloadach",
+   "subtitle": "Każda zaoszczędzona CU-sekunda to szybszy raport i niższy rachunek: Delta, Warehouse, Direct Lake, Spark i Dataflow Gen2.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, dlaczego w Fabric wydajność i koszt to ta sama rozmowa",
+    "Dobierzesz ustawienia tabel Delta (V-Order, OPTIMIZE, VACUUM) do scenariusza zapisu lub odczytu",
+    "Wymienisz najważniejsze dźwignie wydajności dla Warehouse, Direct Lake, Sparka i Dataflow Gen2",
+    "Użyjesz query insights i Capacity Metrics do znalezienia najdroższych zapytań"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "W Power BI Premium wolny refresh był głównie problemem czasu: „skończy się o 6 zamiast o 4”. W Fabric każda nieefektywność ma też **cenę**: dłużej liczący się notebook zużywa więcej CU-sekund, które po smoothingu podnoszą tło capacity i przybliżają throttling. **Optymalizacja wydajności = optymalizacja kosztów.**\n\nDobra wiadomość: dźwignie są w większości znane ci z Power BI – mniej danych, mniej kolumn, filtrowanie u źródła, przyrostowość. Dochodzi kilka nowych, specyficznych dla Delta i Sparka."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Kuchnia restauracji",
+     "text": "Capacity to kuchnia z jednym budżetem gazu. Możesz kupić większą kuchenkę (wyższe SKU), ale zwykle taniej jest **dobrze zorganizować pracę**: kroić raz i hurtem (OPTIMIZE zamiast tysięcy małych plików), trzymać składniki poukładane tak, jak najczęściej sięgasz (V-Order dla odczytu), nie gotować codziennie całego menu od zera (ładowanie przyrostowe)."
+    },
+    {
+     "type": "heading",
+     "text": "Delta: fundament wszystkiego"
+    },
+    {
+     "type": "text",
+     "text": "Prawie każdy workload czyta i pisze tabele Delta w OneLake, więc ich kondycja wpływa na wszystko: Spark, SQL analytics endpoint, Warehouse i Direct Lake. Trzy najważniejsze pojęcia znasz z modułu 3: **małe pliki** (wiele drobnych plików Parquet spowalnia każde czytanie), **V-Order** (układ Parquet zoptymalizowany pod szybki odczyt, szczególnie przez silnik Power BI) i **VACUUM** (usuwanie starych, nieużywanych plików)."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "V-Order nie jest już domyślny wszędzie",
+     "text": "W nowych workspace'ach Fabric **V-Order jest domyślnie wyłączony** w sesjach Sparka (`spark.sql.parquet.vorder.default=false`), bo spowalnia zapis, a wiele warstw (bronze, silver) jest „write-heavy”. Dla tabel **gold czytanych przez Direct Lake i raporty** włącz go świadomie: w sesji, we właściwościach tabeli albo przez profil zasobów nastawiony na odczyt (np. `readHeavyForPBI`)."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Utrzymanie tabeli gold (Spark SQL)",
+     "code": "-- Kompaktowanie małych plików i zapis w układzie V-Order\nOPTIMIZE gold.fact_sales VORDER;\n\n-- Usunięcie plików starszych niż 7 dni (168 h),\n-- których nie używa już żadna wersja tabeli\nVACUUM gold.fact_sales RETAIN 168 HOURS;",
+     "caption": "OPTIMIZE łączy wiele małych plików w mniej dużych i może przy okazji zastosować V-Order. VACUUM zmniejsza storage, ale skraca też zakres time travel. Uruchamiaj to cyklicznie, np. w notebooku po nocnym ładowaniu."
+    },
+    {
+     "type": "barchart",
+     "title": "Ta sama tabela przed i po OPTIMIZE (ilustracyjnie)",
+     "caption": "Dane ilustracyjne (przed = 100): tabela faktów po miesiącu ładowań co 15 minut, np. 4800 plików przed i ok. 100 po. Mniej plików to krótsze skanowanie, szybsze ramkowanie Direct Lake i mniej transakcji OneLake.",
+     "bars": [
+      {
+       "label": "Liczba plików – przed",
+       "value": 100
+      },
+      {
+       "label": "Liczba plików – po",
+       "value": 2
+      },
+      {
+       "label": "Czas zapytania – przed",
+       "value": 100
+      },
+      {
+       "label": "Czas zapytania – po",
+       "value": 25
+      },
+      {
+       "label": "Transakcje OneLake – przed",
+       "value": 100
+      },
+      {
+       "label": "Transakcje OneLake – po",
+       "value": 15
+      }
+     ],
+     "unit": "% (przed = 100)"
+    },
+    {
+     "type": "heading",
+     "text": "Warehouse i SQL analytics endpoint"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Ładuj hurtem**: `COPY INTO`, `CTAS` i `INSERT…SELECT` zamiast tysięcy pojedynczych `INSERT` – singleton inserty tworzą małe pliki.",
+      "**Dobre typy danych**: najmniejszy wystarczający typ, rozsądne długości `varchar`, `date` zamiast tekstu.",
+      "**Statystyki** tworzą się automatycznie, ale po dużych zmianach danych warto je odświeżyć.",
+      "**Nie pisz `SELECT *`** w widokach dla raportów – czytanie kolumn, których nikt nie potrzebuje, to czyste CU.",
+      "**Query insights** – widoki systemowe z historią zapytań pomagają znaleźć najdroższe i najdłuższe zapytania."
+     ]
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Najdłuższe zapytania z ostatnich dni (T-SQL, Warehouse)",
+     "code": "SELECT TOP 10\n    start_time,\n    total_elapsed_time_ms,\n    row_count,\n    command\nFROM queryinsights.exec_requests_history\nORDER BY total_elapsed_time_ms DESC;",
+     "caption": "Schemat queryinsights jest dostępny w każdym Warehouse i SQL analytics endpoint. Tak szybko znajdziesz kandydatów do optymalizacji, zanim zrobi to za ciebie throttling."
+    },
+    {
+     "type": "heading",
+     "text": "Direct Lake"
+    },
+    {
+     "type": "text",
+     "text": "Z modułu 8 pamiętasz, że Direct Lake ładuje kolumny z plików Delta do pamięci na żądanie. Jego wydajność zależy więc od kondycji tabel i od tego, czy model nie spada do DirectQuery. Najważniejsze dźwignie: **tabele gold z V-Order i bez małych plików**, **niewiele row groups** i rozsądne rozmiary plików, **mieszczenie się w guardrails SKU** (liczba wierszy, rozmiar modelu), **brak fallbacku** (np. przez widoki SQL lub RLS w SQL endpoint przy Direct Lake on SQL) i **tylko potrzebne kolumny** w modelu."
+    },
+    {
+     "type": "heading",
+     "text": "Spark i Dataflow Gen2"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Workload",
+      "Największe dźwignie",
+      "Pułapka"
+     ],
+     "rows": [
+      [
+       "Spark",
+       "Starter pool, high concurrency dla wielu notebooków, Native Execution Engine, ładowanie przyrostowe, MERGE zamiast pełnego przeładowania",
+       "collect()/toPandas() na dużych danych, tysiące małych plików, zbyt duże pule"
+      ],
+      [
+       "Dataflow Gen2",
+       "Query folding, staging tylko gdy potrzebny, Fast Copy dla dużych wolumenów, filtrowanie u źródła",
+       "Ciężkie transformacje bez foldingu na milionach wierszy"
+      ],
+      [
+       "Pipeline / Copy job",
+       "Kopiowanie przyrostowe, odpowiedni stopień równoległości",
+       "Pełne kopiowanie dużych tabel co godzinę"
+      ],
+      [
+       "Power BI Import",
+       "Incremental refresh, mniej kolumn, mniej kolumn wyliczanych",
+       "Pełny refresh wielogigabajtowego modelu kilka razy dziennie"
+      ]
+     ]
+    },
+    {
+     "type": "code",
+     "language": "python",
+     "title": "V-Order tylko tam, gdzie się opłaca (PySpark)",
+     "code": "# W notebooku ładującym warstwę gold, czytaną przez Direct Lake:\nspark.conf.set(\"spark.sql.parquet.vorder.default\", \"true\")\n\ndf_gold.write.mode(\"overwrite\").format(\"delta\") \\\n    .saveAsTable(\"gold.fact_sales\")\n\n# W notebookach bronze/silver zostaw domyślne false –\n# zapis będzie szybszy i tańszy.",
+     "caption": "Ustawienie na poziomie sesji wpływa na pliki zapisywane w tym notebooku. To przykład świadomego wyboru: płacisz trochę więcej przy zapisie, by każdy odczyt przez Power BI był tańszy."
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Prawdziwa oszczędność to zwykle przyrostowość",
+     "text": "Najczęstszy „cud optymalizacji” w projektach Fabric nie ma nic wspólnego z magicznymi ustawieniami. To zmiana z **pełnego przeładowania** na **ładowanie przyrostowe** (watermark, MERGE, incremental refresh). Notebook, który codziennie przepisywał 500 mln wierszy, a teraz dopisuje 2 mln, zużywa ułamek CU – i wszystkie raporty o 10 rano od razu to czują."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Gdzie szukać oszczędności",
+     "caption": "Zacznij od góry: najpierw dane (ile i jak często), potem układ plików, na końcu ustawienia silnika.",
+     "root": {
+      "label": "Mniej CU",
+      "sub": "szybciej i taniej",
+      "children": [
+       {
+        "label": "Mniej danych",
+        "children": [
+         {
+          "label": "Ładowanie przyrostowe"
+         },
+         {
+          "label": "Tylko potrzebne kolumny"
+         },
+         {
+          "label": "Filtr u źródła"
+         }
+        ]
+       },
+       {
+        "label": "Lepsze pliki",
+        "children": [
+         {
+          "label": "OPTIMIZE"
+         },
+         {
+          "label": "V-Order dla gold"
+         },
+         {
+          "label": "VACUUM"
+         }
+        ]
+       },
+       {
+        "label": "Mądrzejszy silnik",
+        "children": [
+         {
+          "label": "Query folding"
+         },
+         {
+          "label": "Native Execution Engine"
+         },
+         {
+          "label": "Statystyki i typy"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f11-l5-c1",
+      "type": "single",
+      "question": "Tabela silver jest zapisywana co 5 minut przez streaming i czytana raz dziennie przez notebook. Czy włączać V-Order przy każdym zapisie?",
+      "options": [
+       "Raczej nie – to scenariusz write-heavy; V-Order spowolni częste zapisy, a zysk z odczytu jest mały",
+       "Tak, V-Order zawsze przyspiesza wszystko",
+       "Tak, bo bez V-Order tabela nie będzie widoczna w SQL endpoint",
+       "Nie, bo V-Order działa tylko w Warehouse"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "V-Order poprawia odczyt kosztem zapisu. Dla często zapisywanej, rzadko czytanej tabeli zwykle się nie opłaca. Tabela jest widoczna w SQL endpoint bez V-Order, a V-Order dotyczy Parquet/Delta pisanych przez różne silniki."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj objaw do dźwigni",
+     "pairs": [
+      {
+       "left": "Tysiące plików po mikro-ładowaniach",
+       "right": "OPTIMIZE"
+      },
+      {
+       "left": "Storage rośnie, choć danych nie przybywa",
+       "right": "VACUUM"
+      },
+      {
+       "left": "Direct Lake wolny przy pierwszym zapytaniu",
+       "right": "V-Order i mniej row groups"
+      },
+      {
+       "left": "Dataflow Gen2 mieli miliony wierszy lokalnie",
+       "right": "Query folding"
+      },
+      {
+       "left": "Notebook przepisuje całą tabelę codziennie",
+       "right": "Ładowanie przyrostowe i MERGE"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "W praktyce usłyszysz",
+     "text": "„Mamy small files problem” – za dużo małych plików Parquet. „Puść OPTIMIZE z V-Orderem na golda” – utrzymanie tabel dla Direct Lake. „Zrób to inkrementalnie, a nie full reload” – ładowanie przyrostowe. „Ten dataflow nie folduje” – transformacje nie są wypychane do źródła. „Zobacz w query insights, co tak mieli” – analiza historii zapytań Warehouse."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Capacity F64 jest throttlowana każdego ranka. W Capacity Metrics top 3 to: notebook pełnego przeładowania (45% tła), Dataflow Gen2 bez foldingu (15%) i model Import odświeżany 8× dziennie (12%). Co zrobisz najpierw i dlaczego?",
+     "answer": "Najpierw notebook, bo daje największą dźwignię: przejście na ładowanie przyrostowe (watermark + MERGE) może zmniejszyć jego koszt o rząd wielkości, a wraz z nim 45% tła. Potem Dataflow – przywrócić folding (filtry i kroki składane do źródła) lub przenieść ciężkie przekształcenia do notebooka/SQL. Model odświeżany 8× dziennie – incremental refresh albo przejście na Direct Lake z dobrze utrzymanymi tabelami gold. Zwiększenie SKU to plan B, a nie pierwszy ruch."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "W Fabric wydajność i koszt to ta sama rozmowa: każda zaoszczędzona CU-sekunda zmniejsza tło capacity.",
+      "Delta: unikaj małych plików (OPTIMIZE), stosuj V-Order świadomie dla tabel czytanych przez Power BI (w nowych workspace'ach jest domyślnie wyłączony), sprzątaj przez VACUUM.",
+      "Warehouse: ładowanie hurtowe, dobre typy, statystyki, bez SELECT *, query insights do szukania winowajców.",
+      "Direct Lake: zdrowe tabele gold, mieszczenie się w guardrails, brak fallbacku, tylko potrzebne kolumny.",
+      "Największe oszczędności daje zwykle ładowanie przyrostowe i query folding, a dopiero potem ustawienia silników."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "V-Order",
+     "definition": "Optymalizacja układu plików Parquet pod szybki odczyt, zwłaszcza przez silnik Power BI; spowalnia zapis i w nowych workspace'ach jest domyślnie wyłączona."
+    },
+    {
+     "term": "OPTIMIZE",
+     "definition": "Polecenie Delta łączące wiele małych plików w mniejszą liczbę większych, opcjonalnie z V-Order."
+    },
+    {
+     "term": "VACUUM",
+     "definition": "Polecenie Delta usuwające pliki niepotrzebne już żadnej zachowanej wersji tabeli; zmniejsza storage i zakres time travel."
+    },
+    {
+     "term": "Small files problem",
+     "definition": "Sytuacja, w której tabela składa się z tysięcy małych plików, co spowalnia odczyt i zwiększa liczbę transakcji."
+    },
+    {
+     "term": "Resource profile",
+     "definition": "Predefiniowany zestaw ustawień Sparka nastawiony na zapis lub odczyt (np. readHeavyForPBI)."
+    },
+    {
+     "term": "Query insights",
+     "definition": "Widoki systemowe w schemacie queryinsights Warehouse i SQL analytics endpoint z historią i metrykami zapytań."
+    },
+    {
+     "term": "Native Execution Engine",
+     "definition": "Wektorowy silnik wykonawczy dla Spark w Fabric, przyspieszający zapytania bez zmiany kodu."
+    },
+    {
+     "term": "Query folding",
+     "definition": "Wypychanie kroków Power Query do źródła danych, aby źródło wykonało filtrowanie i agregacje."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Delta Lake table optimization and V-Order",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/delta-optimization-and-v-order",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Kiedy włączać V-Order, domyślne ustawienia i profile zasobów."
+    },
+    {
+     "title": "Performance guidelines in Fabric Data Warehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/guidelines-warehouse-performance",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Ładowanie, typy danych, statystyki i inne dobre praktyki dla Warehouse."
+    },
+    {
+     "title": "Direct Lake overview",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Guardrails, fallback i wpływ kondycji tabel Delta na Direct Lake."
+    },
+    {
+     "title": "Optimize your capacity",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/optimize-capacity",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Przekrojowe wskazówki optymalizacji zużycia capacity dla wszystkich workloadów."
+    },
+    {
+     "title": "SQLBI articles",
+     "url": "https://www.sqlbi.com/articles/",
+     "kind": "article",
+     "source": "SQLBI",
+     "minutes": 20,
+     "note": "Marco Russo i Alberto Ferrari o wydajności modeli, DAX i Direct Lake."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f11-l5-q1",
+     "type": "single",
+     "question": "Raporty na Direct Lake są wolne przy pierwszym otwarciu każdego dnia. Tabela faktów ma 6000 plików po ładowaniach co 10 minut. Co zrobisz w pierwszej kolejności?",
+     "options": [
+      "Cykliczny OPTIMIZE (z V-Order) na tabeli faktów",
+      "Przełączenie modelu na DirectQuery",
+      "Zwiększenie SKU do F512",
+      "VACUUM z retencją 0 godzin"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Duża liczba małych plików spowalnia ładowanie kolumn przez Direct Lake. OPTIMIZE z V-Order to pierwsza, tania dźwignia. DirectQuery byłoby wolniejsze, większe SKU nie naprawi układu plików, a VACUUM z retencją 0 h jest ryzykowny i nie łączy plików."
+    },
+    {
+     "id": "f11-l5-q2",
+     "type": "truefalse",
+     "question": "W nowo utworzonym workspace Fabric V-Order jest domyślnie włączony dla wszystkich zapisów Sparka.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. W nowych workspace'ach V-Order jest domyślnie wyłączony (spark.sql.parquet.vorder.default=false), by przyspieszyć zapisy. Włączasz go świadomie dla tabel czytanych przez Power BI."
+    },
+    {
+     "id": "f11-l5-q3",
+     "type": "multi",
+     "question": "Które praktyki obniżają zużycie CU w Warehouse? Zaznacz wszystkie poprawne.",
+     "options": [
+      "Ładowanie przez COPY INTO lub CTAS zamiast tysięcy pojedynczych INSERT",
+      "Unikanie SELECT * w widokach dla raportów",
+      "Używanie varchar(8000) we wszystkich kolumnach tekstowych",
+      "Analiza najdłuższych zapytań w queryinsights"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Ładowanie hurtowe, czytanie tylko potrzebnych kolumn i analiza query insights obniżają koszt. Przesadnie szerokie typy pogarszają wydajność, a nie ją poprawiają."
+    },
+    {
+     "id": "f11-l5-q4",
+     "type": "single",
+     "question": "Dlaczego w Fabric optymalizacja wydajności to także optymalizacja kosztów?",
+     "options": [
+      "Bo dłuższe i cięższe operacje zużywają więcej CU-sekund, które podnoszą obciążenie capacity i przybliżają throttling lub większe SKU",
+      "Bo Fabric pobiera dodatkową opłatę za każde wolne zapytanie",
+      "Bo wolne zapytania zwiększają rachunek za storage",
+      "Nie jest – koszt zależy tylko od SKU"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Każda operacja zużywa CU-sekundy z puli capacity. Mniej CU na tę samą pracę oznacza więcej zapasu, mniej throttlingu i możliwość mniejszego SKU. Nie ma osobnych opłat za wolne zapytania, a storage to inny licznik."
+    },
+    {
+     "id": "f11-l5-q5",
+     "type": "single",
+     "question": "Dataflow Gen2 przetwarza 50 mln wierszy z bazy SQL, ale krok filtrowania po dacie jest po niestandardowej kolumnie, przez co zapytanie nie folduje. Jaki jest najlepszy pierwszy krok?",
+     "options": [
+      "Przestawić kroki tak, by filtr po dacie był wykonywany u źródła (przywrócić folding)",
+      "Zwiększyć SKU",
+      "Wyłączyć staging",
+      "Zamienić Dataflow Gen2 na Dataflow Gen1"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Przywrócenie foldingu sprawi, że baza zwróci tylko potrzebne wiersze, co drastycznie zmniejsza pracę i CU. Większe SKU to koszt, wyłączenie stagingu nie naprawi braku foldingu, a Gen1 to krok wstecz."
+    }
+   ]
+  },
+  {
+   "id": "f11-l6",
+   "title": "Surge protection, przypisanie workspace'ów i strategia wielu capacity",
+   "subtitle": "Jak nie dopuścić, by jeden „hałaśliwy sąsiad” położył raporty całej firmy.",
+   "minutes": 30,
+   "objectives": [
+    "Skonfigurujesz surge protection na poziomie capacity (progi odrzucenia i powrotu)",
+    "Wyjaśnisz surge protection na poziomie workspace'a i stany Available, Mission critical, Blocked",
+    "Opiszesz, jak przypisywać i przenosić workspace'y między capacity oraz jakie są ograniczenia",
+    "Zaprojektujesz strategię wielu capacity dla organizacji z BI i data engineering"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Czwartek, 9:30. Ktoś z zespołu data science uruchomił w workspace'ie „Sandbox” eksperyment, który przez dwie godziny mielił dane na produkcyjnej capacity. Background zjadł całą przyszłą moc, raporty zarządu są odrzucane, a ty tłumaczysz CFO, dlaczego „Power BI nie działa”.\n\nTo klasyczny problem **„noisy neighbour”** – hałaśliwego sąsiada. Fabric daje na niego trzy narzędzia: **surge protection** na poziomie capacity, **surge protection na poziomie workspace'a** oraz po prostu **rozdzielenie workloadów na wiele capacity**."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Bezpieczniki w mieszkaniu",
+     "text": "Jedna capacity to jedno przyłącze prądu. **Surge protection na poziomie capacity** to ogranicznik, który odcina „ciężkie urządzenia” (background), zanim wyskoczy główny bezpiecznik, tak żeby światło (raporty) dalej działało. **Surge protection na poziomie workspace'a** to osobny bezpiecznik dla każdego pokoju: piekarnik w kuchni nie wyłączy prądu w salonie. **Wiele capacity** to po prostu osobne przyłącza dla mieszkania i warsztatu."
+    },
+    {
+     "type": "heading",
+     "text": "Surge protection na poziomie capacity"
+    },
+    {
+     "type": "text",
+     "text": "Bez dodatkowej konfiguracji capacity odrzuca nowe operacje background dopiero wtedy, gdy **24-hour background %** dojdzie do 100% (etap background rejection). Surge protection pozwala ustawić **niższy próg odrzucenia** (np. 70%) – wtedy nowe operacje background są odrzucane wcześniej, zanim capacity wejdzie w głęboki throttling, który uderza w raporty.\n\nUstawiasz dwa progi w ustawieniach capacity (Admin portal → Capacity settings → Surge protection): **Rejection threshold** (kiedy zaczynamy odrzucać background) i **Recovery threshold** (poniżej jakiej wartości znowu przyjmujemy background)."
+    },
+    {
+     "type": "linechart",
+     "title": "Surge protection w akcji (ilustracyjnie)",
+     "caption": "Dane ilustracyjne. Po przekroczeniu progu odrzucenia (70%) nowe operacje background są odrzucane. Ponownie przyjmowane są dopiero po spadku poniżej progu powrotu (50%). Bez surge protection background rósłby aż do 100%.",
+     "xLabel": "Godzina",
+     "yLabel": "24-hour background %",
+     "series": [
+      {
+       "name": "24-hour background %",
+       "points": [
+        [
+         6,
+         40
+        ],
+        [
+         7,
+         48
+        ],
+        [
+         8,
+         58
+        ],
+        [
+         9,
+         66
+        ],
+        [
+         9.5,
+         71
+        ],
+        [
+         10,
+         73
+        ],
+        [
+         11,
+         68
+        ],
+        [
+         12,
+         61
+        ],
+        [
+         13,
+         55
+        ],
+        [
+         14,
+         49
+        ],
+        [
+         15,
+         47
+        ],
+        [
+         16,
+         52
+        ]
+       ]
+      },
+      {
+       "name": "Próg odrzucenia",
+       "points": [
+        [
+         6,
+         70
+        ],
+        [
+         16,
+         70
+        ]
+       ]
+      },
+      {
+       "name": "Próg powrotu",
+       "points": [
+        [
+         6,
+         50
+        ],
+        [
+         16,
+         50
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Czego surge protection nie robi",
+     "text": "Nie przerywa operacji w toku, więc próg nie jest twardym sufitem – trwające zadania dalej dokładają zużycia. Nie gwarantuje, że raporty nigdy nie dostaną opóźnień. Nie blokuje operacji rozliczanych przez autoscale ani niektórych operacji OneLake. A gdy jest aktywna, odrzuca **każdy** nowy background, także ważny refresh. Dokumentacja wprost radzi: krytyczne rozwiązania izoluj na osobnej capacity."
+    },
+    {
+     "type": "steps",
+     "title": "Jak dobrać progi",
+     "steps": [
+      {
+       "title": "Obejrzyj historię",
+       "text": "W Capacity Metrics, na stronie Compute, sprawdź wykresy Background rejection, Interactive rejection i Utilization z ostatnich 14 dni."
+      },
+      {
+       "title": "Znajdź korelację",
+       "text": "Przy jakim poziomie 24-hour background % pojawiały się odrzucenia interactive? Ustaw próg odrzucenia poniżej tej wartości."
+      },
+      {
+       "title": "Ustaw powrót",
+       "text": "Próg powrotu ustaw w okolicy typowego, zdrowego poziomu tła, np. 40–50%."
+      },
+      {
+       "title": "Monitoruj",
+       "text": "Obserwuj System events (stan SurgeProtectionActive) i operacje ze statusem RejectedSurgeProtection na stronie Timepoint."
+      },
+      {
+       "title": "Koryguj",
+       "text": "Jeśli odrzucane są ważne refreshe – podnieś próg lub rozdziel workloady; jeśli raporty nadal cierpią – obniż."
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Surge protection na poziomie workspace'a"
+    },
+    {
+     "type": "text",
+     "text": "Nowsza warstwa ochrony (wprowadzona w 2026) pozwala ustawić **limit zużycia CU dla pojedynczego workspace'a** w ruchomym oknie 24 godzin, jako procent mocy capacity. Gdy workspace go przekroczy, przechodzi w stan **Blocked** i odrzuca nowe operacje – na określoną liczbę godzin lub do odblokowania. Konfiguracja jest w \"OneLake catalog\" → Govern → Capacities."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Stan workspace'a",
+      "Działanie",
+      "Typowe użycie"
+     ],
+     "rows": [
+      [
+       "Available",
+       "Domyślny; podlega regułom surge protection, może zostać zablokowany automatycznie",
+       "Zwykłe workspace'y"
+      ],
+      [
+       "Mission critical",
+       "Wyłączony z reguł surge protection (ale nie z throttlingu całej capacity)",
+       "Produkcyjne raporty zarządu, krytyczne procesy"
+      ],
+      [
+       "Blocked",
+       "Odrzuca wszystkie nowe operacje interactive i background",
+       "Workspace, który przekroczył limit lub zablokowany ręcznie"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Administrator może też ręcznie **odblokować** workspace i **„wybaczyć” (forgive)** mu zarejestrowane zużycie, żeby od razu wrócił do pracy. Przykład z dokumentacji: F2 ma 48 CU-godzin na dobę, więc limit 5% to 2,4 CU-godziny dziennie dla jednego workspace'a."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f11-l6-c1",
+      "type": "single",
+      "question": "Ustawiłeś limit 20% na workspace i oznaczyłeś workspace „Finance Prod” jako Mission critical. Capacity jako całość wchodzi w interactive rejection. Co dzieje się z raportami w „Finance Prod”?",
+      "options": [
+       "Też są odrzucane – Mission critical wyłącza tylko z reguł surge protection, nie z throttlingu capacity",
+       "Działają normalnie, bo są Mission critical",
+       "Są przenoszone na inną capacity",
+       "Działają, ale z 20-sekundowym opóźnieniem"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Stan Mission critical zwalnia workspace z reguł surge protection, ale nie chroni przed throttlingiem całej capacity. Pełną izolację daje dopiero osobna capacity."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Przypisanie workspace'ów do capacity"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Każdy workspace jest przypisany do **dokładnie jednej** capacity (lub do współdzielonej puli Pro/PPU). Zmienia się to w ustawieniach workspace'a (License info / typ licencji).",
+      "Do przeniesienia potrzebujesz roli **Admin** w workspace'ie i uprawnień **Contributor** na docelowej capacity.",
+      "Przeniesienie między capacity w **tym samym regionie** jest proste i nie przenosi fizycznie danych.",
+      "Workspace'y z itemami Fabric (lakehouse, warehouse itd.) **nie przeniesiesz na capacity w innym regionie** – region to też decyzja o rezydencji danych.",
+      "Itemy Fabric wymagają capacity Fabric; przeniesienie takiego workspace'a na Pro nie jest możliwe bez usunięcia itemów."
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Strategia wielu capacity"
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Przykładowy podział tenantu",
+     "caption": "Raporty i inżynieria danych na osobnych capacity; dev/test na małej, pauzowanej capacity. Shortcuty pozwalają czytać dane między nimi.",
+     "height": 75,
+     "nodes": [
+      {
+       "id": "t",
+       "label": "Tenant",
+       "sub": "jedna organizacja, wiele capacity",
+       "x": 50,
+       "y": 8
+      },
+      {
+       "id": "c1",
+       "label": "F64 – Raporty",
+       "sub": "rezerwacja, darmowi odbiorcy",
+       "x": 14,
+       "y": 45
+      },
+      {
+       "id": "c2",
+       "label": "F32 – Data Eng.",
+       "sub": "Spark, pipeline, Warehouse",
+       "x": 50,
+       "y": 45
+      },
+      {
+       "id": "c3",
+       "label": "F8 – Dev/Test",
+       "sub": "PAYG, pauza nocą",
+       "x": 86,
+       "y": 45
+      },
+      {
+       "id": "w1",
+       "label": "WS Sales/Finance",
+       "sub": "modele i raporty gold",
+       "x": 14,
+       "y": 88
+      },
+      {
+       "id": "w2",
+       "label": "WS Bronze–Gold",
+       "sub": "lakehouse, notebooki",
+       "x": 50,
+       "y": 88
+      },
+      {
+       "id": "w3",
+       "label": "WS Dev",
+       "sub": "feature branche",
+       "x": 86,
+       "y": 88
+      }
+     ],
+     "edges": [
+      {
+       "from": "t",
+       "to": "c1"
+      },
+      {
+       "from": "t",
+       "to": "c2"
+      },
+      {
+       "from": "t",
+       "to": "c3"
+      },
+      {
+       "from": "c1",
+       "to": "w1"
+      },
+      {
+       "from": "c2",
+       "to": "w2"
+      },
+      {
+       "from": "c3",
+       "to": "w3"
+      },
+      {
+       "from": "w1",
+       "to": "w2",
+       "label": "shortcut",
+       "dashed": true
+      }
+     ]
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Jedna duża capacity",
+      "points": [
+       "Prostsze zarządzanie i jedna rezerwacja",
+       "Lepsze wykorzystanie zasobów – szczyty się uśredniają",
+       "Większy bursting i guardrails Direct Lake dla dużych modeli",
+       "Ryzyko: jeden hałaśliwy sąsiad wpływa na wszystkich"
+      ]
+     },
+     "right": {
+      "title": "Kilka mniejszych capacity",
+      "points": [
+       "Izolacja: data engineering nie zatrzyma raportów",
+       "Łatwe rozliczenie kosztów między działami (chargeback)",
+       "Różne modele zakupu: rezerwacja dla produkcji, PAYG z pauzą dla dev",
+       "Ryzyko: niewykorzystane rezerwy i więcej administracji"
+      ]
+     }
+    },
+    {
+     "type": "text",
+     "text": "Typowe osie podziału to: **rodzaj obciążenia** (interactive BI vs background data engineering), **środowisko** (prod vs dev/test, nawiązanie do modułu 9), **dział lub domena** (chargeback, moduł 10) i **region** (rezydencja danych). Pamiętaj, że próg F64 dla darmowych odbiorców dotyczy capacity, na której leżą **raporty** – capacity z data engineering może być mniejsza. Dzięki temu, że odczyt przez shortcut liczony jest na capacity konsumenta, capacity producenta można niezależnie skalować lub pauzować."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj problem do narzędzia",
+     "pairs": [
+      {
+       "left": "Background zjada moc raportom",
+       "right": "Surge protection na capacity"
+      },
+      {
+       "left": "Jeden sandbox monopolizuje capacity",
+       "right": "Limit CU dla workspace'a"
+      },
+      {
+       "left": "Raporty zarządu muszą być nietykalne",
+       "right": "Osobna capacity"
+      },
+      {
+       "left": "Workspace przekroczył limit, a jest pilny",
+       "right": "Unblock i forgive"
+      },
+      {
+       "left": "Dział chce płacić za własne zużycie",
+       "right": "Osobna capacity lub chargeback"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "W praktyce usłyszysz",
+     "text": "„Mamy noisy neighbour na capacity” – jeden workspace zjada zasoby innym. „Włącz surge protection na 70/50” – próg odrzucenia 70% i powrotu 50%. „Sandbox poleciał w Blocked” – workspace przekroczył limit. „Daj mu forgive” – odblokowanie z wyzerowaniem zużycia. „Przepnij workspace na capacity DE” – przeniesienie workspace'a na capacity data engineering."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Projektujesz środowisko dla firmy: 2000 odbiorców raportów, 3 zespoły data engineering, jeden zespół data science z eksperymentami. Zaproponuj podział na capacity i ustawienia ochrony.",
+     "answer": "Przykładowa odpowiedź: (1) F64+ „Raporty prod” na rezerwacji – tylko workspace'y z modelami i raportami gold, kluczowe oznaczone jako Mission critical, surge protection na capacity z niskim progiem odrzucenia, bo background tu jest mały. (2) Capacity „Data Engineering prod” (rozmiar z pomiarów) – pipeline'y, notebooki, Warehouse; surge protection na workspace'ach zespołów, żeby jeden zespół nie zablokował innych. (3) Mała capacity dev/test na PAYG z pauzą nocą. (4) Data science na on-demand billing dla Sparka lub osobnej małej capacity z limitem workspace'ów. Dane udostępniane między capacity przez shortcuty, monitoring w Capacity Metrics i aplikacji Chargeback."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Surge protection na capacity odrzuca nowe operacje background wcześniej (próg odrzucenia i powrotu względem 24-hour background %), by chronić raporty.",
+      "Surge protection na workspace ogranicza zużycie pojedynczego workspace'a w oknie 24 h; stany: Available, Mission critical, Blocked; możliwe unblock i forgive.",
+      "Mission critical nie chroni przed throttlingiem całej capacity – pełną izolację daje osobna capacity.",
+      "Workspace należy do jednej capacity; przeniesienie wymaga roli Admin i uprawnień na capacity, a itemy Fabric nie przejdą do innego regionu.",
+      "Strategia wielu capacity: dziel po typie obciążenia, środowisku, dziale i regionie; F64 tam, gdzie są raporty dla darmowych odbiorców."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Surge protection",
+     "definition": "Mechanizm ochrony capacity, który wcześniej odrzuca operacje background (poziom capacity) lub ogranicza zużycie pojedynczych workspace'ów."
+    },
+    {
+     "term": "Rejection threshold",
+     "definition": "Próg 24-hour background %, po którego przekroczeniu surge protection zaczyna odrzucać nowe operacje background."
+    },
+    {
+     "term": "Recovery threshold",
+     "definition": "Próg, poniżej którego capacity znów przyjmuje nowe operacje background po aktywacji surge protection."
+    },
+    {
+     "term": "24-hour background %",
+     "definition": "Wskaźnik pokazujący, jaką część mocy z następnych 24 godzin zajmują już rozłożone operacje background."
+    },
+    {
+     "term": "Mission critical workspace",
+     "definition": "Stan workspace'a wyłączający go z reguł surge protection (ale nie z throttlingu całej capacity)."
+    },
+    {
+     "term": "Blocked workspace",
+     "definition": "Stan workspace'a, w którym odrzucane są wszystkie nowe operacje, np. po przekroczeniu limitu CU."
+    },
+    {
+     "term": "Noisy neighbour",
+     "definition": "Workspace lub workload, który zużywa nieproporcjonalnie dużo zasobów wspólnej capacity kosztem innych."
+    },
+    {
+     "term": "Chargeback",
+     "definition": "Rozliczanie kosztów capacity między działami na podstawie ich faktycznego zużycia."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Manage surge protection for Fabric capacities",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/surge-protection",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Progi na poziomie capacity, limity workspace'ów, stany i powiadomienia."
+    },
+    {
+     "title": "Scale your Fabric capacity",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/scale-capacity",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 5,
+     "note": "Jak zmieniać rozmiar capacity w Azure."
+    },
+    {
+     "title": "Workspaces in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/workspaces",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Ustawienia workspace'a, w tym przypisanie do capacity."
+    },
+    {
+     "title": "Fabric Chargeback app",
+     "url": "https://learn.microsoft.com/en-us/fabric/enterprise/chargeback-app",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak rozliczać zużycie capacity między działami i workspace'ami."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f11-l6-q1",
+     "type": "single",
+     "question": "Włączyłeś surge protection z progiem odrzucenia 65% i powrotu 45%. Wskaźnik 24-hour background % rośnie do 67%. Co się dzieje?",
+     "options": [
+      "Nowe operacje background są odrzucane, aż wskaźnik spadnie poniżej 45%",
+      "Wszystkie operacje, także raporty, są odrzucane",
+      "Trwające refreshe są przerywane",
+      "Nic, dopóki wskaźnik nie dojdzie do 100%"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Po przekroczeniu progu odrzucenia surge protection odrzuca nowe operacje background i robi to do spadku poniżej progu powrotu. Operacje w toku nie są przerywane, a raporty (interactive) nie są przez nią odrzucane."
+    },
+    {
+     "id": "f11-l6-q2",
+     "type": "single",
+     "question": "Zespół analityków w workspace „Sandbox” regularnie zjada połowę capacity. Które narzędzie najprecyzyjniej rozwiąże problem bez wpływu na inne workspace'y?",
+     "options": [
+      "Limit CU na poziomie workspace'a (workspace-level surge protection)",
+      "Surge protection na poziomie capacity",
+      "Zwiększenie SKU",
+      "Pauza capacity w godzinach pracy"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Limit na workspace blokuje tylko workspace, który go przekroczy. Surge protection na capacity odrzuca background wszystkich workspace'ów. Większe SKU to koszt bez rozwiązania przyczyny, a pauza wyłącza wszystko."
+    },
+    {
+     "id": "f11-l6-q3",
+     "type": "truefalse",
+     "question": "Workspace z lakehouse'em możesz przenieść na capacity w innym regionie Azure w ustawieniach workspace'a.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Workspace'ów z itemami Fabric nie da się przenieść na capacity w innym regionie. Region to także decyzja o rezydencji danych – trzeba to zaplanować na starcie."
+    },
+    {
+     "id": "f11-l6-q4",
+     "type": "multi",
+     "question": "Które argumenty przemawiają za oddzielną capacity dla data engineering? Zaznacz wszystkie poprawne.",
+     "options": [
+      "Ciężkie operacje background nie podniosą tła na capacity z raportami",
+      "Łatwiej rozliczyć koszty zespołu danych",
+      "Capacity data engineering nie musi mieć F64, jeśli nie serwuje raportów darmowym odbiorcom",
+      "Shortcuty między capacity są niemożliwe, więc dane będą lepiej chronione"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Izolacja, łatwiejszy chargeback i możliwość mniejszego SKU to typowe argumenty. Shortcuty między workspace'ami na różnych capacity są możliwe – odczyt jest liczony na capacity konsumenta."
+    },
+    {
+     "id": "f11-l6-q5",
+     "type": "single",
+     "question": "Dlaczego dokumentacja zaleca izolowanie krytycznych rozwiązań na osobnej capacity, mimo istnienia surge protection?",
+     "options": [
+      "Bo surge protection odrzuca każdy nowy background (także ważne refreshe) i nie gwarantuje braku opóźnień raportów",
+      "Bo surge protection działa tylko na P SKU",
+      "Bo surge protection jest płatna dodatkowo",
+      "Bo osobna capacity jest zawsze tańsza"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Surge protection to narzędzie łagodzące, nie gwarancja: nie zatrzymuje operacji w toku, a gdy działa, odrzuca każdy nowy background. Działa dla F SKU i nie jest osobno płatna; osobna capacity zwykle kosztuje więcej, ale daje izolację."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Capacity, wydajność i koszty",
+  "description": "15 pytań o CU, throttling, Capacity Metrics, koszty, strojenie i surge protection.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "f11-cp-q1",
+    "type": "single",
+    "question": "Ile CU-godzin na dobę ma capacity F16?",
+    "options": [
+     "384",
+     "16",
+     "480",
+     "1536"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "16 CU × 24 h = 384 CU-h. 480 to CU-sekundy F16 w jednym timepoincie (16 × 30), a 1536 to dobowy budżet F64."
+   },
+   {
+    "id": "f11-cp-q2",
+    "type": "single",
+    "question": "Które z poniższych jest operacją interactive?",
+    "options": [
+     "Zapytanie DAX wysłane przez wizualizację raportu",
+     "Zaplanowane odświeżenie semantic model",
+     "Uruchomienie notebooka przez pipeline",
+     "Zapytanie T-SQL do Warehouse"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Zapytania z wizualizacji to klasyczne operacje interactive. Refresh, notebooki i zapytania Warehouse są w Fabric klasyfikowane jako background."
+   },
+   {
+    "id": "f11-cp-q3",
+    "type": "truefalse",
+    "question": "Storage w OneLake zużywa CU capacity proporcjonalnie do liczby przechowywanych GB.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Fałsz. Storage jest rozliczany osobno, za GB miesięcznie. CU zużywają transakcje (odczyty, zapisy) i obliczenia."
+   },
+   {
+    "id": "f11-cp-q4",
+    "type": "single",
+    "question": "Na jaki okres rozkładany jest koszt operacji background?",
+    "options": [
+     "24 godziny",
+     "5 minut",
+     "64 minuty",
+     "14 dni"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Background jest wygładzany na 24 h. 5–64 minut dotyczy operacji interactive, a 14 dni to okres danych w aplikacji Capacity Metrics."
+   },
+   {
+    "id": "f11-cp-q5",
+    "type": "single",
+    "question": "Capacity zużyła 40 minut przyszłej mocy. W jakim etapie throttlingu jest?",
+    "options": [
+     "Interactive delay",
+     "Overage protection",
+     "Interactive rejection",
+     "Background rejection"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Między 10 a 60 minutami zajętej przyszłej mocy działa interactive delay: nowe operacje interactive czekają 20 s."
+   },
+   {
+    "id": "f11-cp-q6",
+    "type": "multi",
+    "question": "Które stwierdzenia o carryforward są prawdziwe? Zaznacz wszystkie poprawne.",
+    "options": [
+     "To nadwyżka zużycia ponad okno overage protection",
+     "Jest spłacana przez wolną moc w kolejnych timepointach (burndown)",
+     "Pauza capacity rozlicza ją od razu na rachunku",
+     "Znika automatycznie o północy"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Carryforward to dług przenoszony na kolejne timepointy i spłacany burndownem; pauza sumuje go i dolicza do rachunku. Nie ma resetu o północy."
+   },
+   {
+    "id": "f11-cp-q7",
+    "type": "single",
+    "question": "W aplikacji Capacity Metrics chcesz sprawdzić, kto uruchomił operację, która podbiła wybrany 30-sekundowy przedział. Gdzie to zrobisz?",
+    "options": [
+     "Na stronie Timepoint po drill-through z wykresu na stronie Compute",
+     "Na stronie Storage",
+     "W tabeli System events",
+     "W ustawieniach capacity w Admin portal"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Strona Timepoint pokazuje operacje, które złożyły się na wybrany timepoint, wraz z użytkownikiem i itemem. System events opisuje zmiany stanu capacity, a nie pojedyncze operacje."
+   },
+   {
+    "id": "f11-cp-q8",
+    "type": "single",
+    "question": "Na stronie Timepoint dwie operacje mają podobne Timepoint CU (s), ale jedna ma Total CU (s) 100 razy większe. Co to najpewniej oznacza?",
+    "options": [
+     "Ta z dużym Total to operacja background rozłożona na 24 h, druga to krótka operacja interactive",
+     "Jedna z nich została odrzucona",
+     "To błąd aplikacji",
+     "Ta z dużym Total trwała dokładnie 30 sekund"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Operacja background o ogromnym koszcie całkowitym wnosi małą część do każdego z 2880 timepointów. Interactive rozkłada się na kilka minut, więc jego udział w timepoincie jest bliższy całości."
+   },
+   {
+    "id": "f11-cp-q9",
+    "type": "single",
+    "question": "Capacity dev jest używana 8–18 w dni robocze. Jaki model zakupu będzie najtańszy?",
+    "options": [
+     "Pay-as-you-go z harmonogramem pauzy poza godzinami pracy",
+     "Rezerwacja roczna bez pauzy",
+     "Rezerwacja roczna z pauzą",
+     "Capacity overage"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Przy pay-as-you-go pauza zatrzymuje naliczanie compute, więc płacisz tylko za ~50 godzin tygodniowo. Rezerwacja jest naliczana niezależnie od pauzy, a overage to opłata za nadwyżkę, nie model zakupu."
+   },
+   {
+    "id": "f11-cp-q10",
+    "type": "truefalse",
+    "question": "Capacity overage rozlicza nadwyżkę ponad SKU po stawce trzykrotnie wyższej niż pay-as-you-go.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Prawda. Dlatego overage to poduszka na rzadkie szczyty; przy regularnym przeciążeniu taniej jest zwiększyć SKU."
+   },
+   {
+    "id": "f11-cp-q11",
+    "type": "single",
+    "question": "Raporty Direct Lake są wolne, a tabela gold ma tysiące małych plików zapisanych bez V-Order. Co zrobisz najpierw?",
+    "options": [
+     "OPTIMIZE z V-Order na tabeli gold i cykliczne utrzymanie",
+     "Przełączenie na DirectQuery",
+     "Włączenie surge protection",
+     "Zakup rezerwacji"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Kondycja plików Delta bezpośrednio wpływa na Direct Lake. Surge protection i rezerwacja nie zmieniają układu plików, a DirectQuery byłoby wolniejsze."
+   },
+   {
+    "id": "f11-cp-q12",
+    "type": "multi",
+    "question": "Które zmiany zwykle dają największą oszczędność CU w procesach ładowania? Zaznacz wszystkie poprawne.",
+    "options": [
+     "Przejście z pełnego przeładowania na ładowanie przyrostowe",
+     "Przywrócenie query folding w Dataflow Gen2",
+     "Włączenie V-Order na tabelach bronze zapisywanych co minutę",
+     "Incremental refresh dla dużych modeli Import"
+    ],
+    "answer": [
+     0,
+     1,
+     3
+    ],
+    "explanation": "Przyrostowość i folding zmniejszają ilość przetwarzanych danych. V-Order na często zapisywanych tabelach bronze zwiększa koszt zapisu przy małym zysku."
+   },
+   {
+    "id": "f11-cp-q13",
+    "type": "single",
+    "question": "Co porównuje surge protection na poziomie capacity ze swoim progiem odrzucenia?",
+    "options": [
+     "24-hour background %",
+     "Liczbę użytkowników online",
+     "Rozmiar storage OneLake",
+     "Liczbę workspace'ów"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Próg odnosi się do wskaźnika 24-hour background %, widocznego na wykresie Background rejection w Capacity Metrics."
+   },
+   {
+    "id": "f11-cp-q14",
+    "type": "single",
+    "question": "Workspace „Finance Prod” jest oznaczony jako Mission critical. Przed czym go to chroni?",
+    "options": [
+     "Przed regułami surge protection (automatycznym blokowaniem i odrzucaniem background przez surge protection)",
+     "Przed każdym throttlingiem capacity",
+     "Przed pauzą capacity",
+     "Przed utratą danych przy awarii regionu"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Mission critical wyłącza workspace z reguł surge protection, ale nie z throttlingu całej capacity ani pauzy. Na awarię regionu odpowiedzią jest BCDR."
+   },
+   {
+    "id": "f11-cp-q15",
+    "type": "single",
+    "question": "Firma ma 1500 odbiorców z darmową licencją i ciężkie nocne procesy Sparka. Który projekt capacity jest najrozsądniejszy?",
+    "options": [
+     "F64+ dla raportów i osobna capacity (lub on-demand billing) dla Sparka, z danymi udostępnianymi przez shortcuty",
+     "Jedno F32 dla wszystkiego",
+     "F2 dla raportów i F256 dla Sparka",
+     "Wszystko na trialu"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Darmowi odbiorcy wymagają F64+ na capacity z raportami. Oddzielenie Sparka chroni raporty przed tłem background. F32 nie pozwala darmowym odbiorcom oglądać raportów, a trial nie jest rozwiązaniem produkcyjnym."
+   }
+  ]
+ }
+}

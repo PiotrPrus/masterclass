@@ -1,0 +1,2906 @@
+{
+ "id": "f04",
+ "number": 4,
+ "title": "Fabric Data Warehouse",
+ "subtitle": "T-SQL, transakcje i supermoce hurtowni na OneLake",
+ "description": "Po tym module świadomie wybierzesz między \"Warehouse\" a \"Lakehouse\", zbudujesz hurtownię w T-SQL (COPY INTO, CTAS, MERGE, procedury) i połączysz ją z danymi z \"Lakehouse\" zapytaniami międzybazowymi. Wykorzystasz klony, time travel i snapshoty, zabezpieczysz dane (RLS, CLS, maskowanie) i zaplanujesz migrację z Synapse lub SQL Server.",
+ "icon": "🏛️",
+ "color": "#6366F1",
+ "lessons": [
+  {
+   "id": "f04-l1",
+   "title": "\"Warehouse\" czy \"Lakehouse\"? Przewodnik decyzyjny",
+   "subtitle": "Ten sam OneLake, ten sam format Delta, ten sam silnik SQL. Różnica leży w tym, kto i jak pisze dane.",
+   "minutes": 30,
+   "objectives": [
+    "Opiszesz, czym jest Fabric \"Warehouse\" i co ma wspólnego z \"Lakehouse\"",
+    "Wymienisz kluczowe różnice: T-SQL read-write, transakcje wielotabelowe, Spark vs SQL",
+    "Zastosujesz oficjalny przewodnik decyzyjny do konkretnych scenariuszy",
+    "Uzasadnisz architekturę hybrydową: \"Lakehouse\" na surowe dane, \"Warehouse\" na gold"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Na pierwszym spotkaniu architektonicznym ktoś pyta: \"To robimy Lakehouse czy Warehouse?\". Połowa sali to fani Sparka i Pythona, druga połowa to weterani SQL Servera i SSIS. Dyskusja robi się gorąca, jakby chodziło o wybór systemu operacyjnego.\n\nDobra wiadomość: w Fabric to dużo mniej dramatyczny wybór, niż się wydaje. Oba elementy zapisują dane w tym samym formacie, w tym samym jeziorze i czytają je tym samym silnikiem SQL. W tej lekcji zobaczysz, gdzie naprawdę leży różnica i jak wybierać bez kłótni."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Dwa wejścia do tego samego budynku",
+     "text": "Wyobraź sobie budynek z dwoma wejściami. **Wejście Spark** (\"Lakehouse\") prowadzi przez warsztat: przyjmiesz tam każdą dostawę, także nietypowe paczki, i obrobisz ją narzędziami (Python, Spark SQL). **Wejście T-SQL** (\"Warehouse\") prowadzi przez elegancką recepcję: wszystko jest uporządkowane, jest księga transakcji, a recepcjonista mówi w języku, który zna każdy analityk SQL.\n\nZa obydwoma wejściami stoją jednak **te same regały** (Delta w \"OneLake\"). Możesz wejść jednym, a oglądać towar przez drugie."
+    },
+    {
+     "type": "heading",
+     "text": "Czym jest Fabric Warehouse"
+    },
+    {
+     "type": "text",
+     "text": "\"Warehouse\" to w pełni transakcyjna hurtownia danych rozwijana w **T-SQL**. Tworzysz tabele, ładujesz je przez `COPY INTO`, `INSERT`, `CTAS` czy `MERGE`, piszesz procedury składowane i masz **transakcje wielotabelowe** (ACID). Nie zarządzasz przy tym indeksami, dystrybucjami ani rozmiarem klastra: silnik sam skaluje się w ramach \"capacity\".\n\nPod spodem dane są zapisywane jako **tabele Delta (Parquet) w \"OneLake\"**. To duża zmiana w stosunku do Synapse dedicated SQL pool czy SQL Servera, gdzie format był zamknięty. Każdy inny silnik Fabric (Spark, \"Direct Lake\") może te tabele czytać."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Lakehouse",
+      "points": [
+       "Zapis przez Spark (PySpark, Spark SQL, Scala, R)",
+       "Dane ustrukturyzowane i nieustrukturyzowane (Files)",
+       "Transakcje ACID na pojedynczej tabeli Delta",
+       "SQL tylko do odczytu przez \"SQL analytics endpoint\"",
+       "Naturalny dla inżynierów danych i data science"
+      ]
+     },
+     "right": {
+      "title": "Warehouse",
+      "points": [
+       "Zapis przez T-SQL (DDL i DML)",
+       "Tylko dane ustrukturyzowane (tabele)",
+       "Transakcje wielotabelowe: `BEGIN TRAN ... COMMIT`",
+       "Pełny T-SQL read-write, procedury i schematy",
+       "Naturalny dla deweloperów SQL i zespołów BI"
+      ]
+     }
+    },
+    {
+     "type": "diagram",
+     "kind": "nested",
+     "title": "Co jest wspólne, a co różne",
+     "caption": "Od zewnątrz: wspólna platforma i storage, w środku te same pliki Delta. Różnica to silnik zapisu.",
+     "items": [
+      {
+       "label": "OneLake",
+       "sub": "jeden magazyn dla całego tenanta"
+      },
+      {
+       "label": "Delta Lake / Parquet",
+       "sub": "wspólny, otwarty format"
+      },
+      {
+       "label": "Silnik SQL Fabric DW",
+       "sub": "ten sam dla WH i SQL endpoint"
+      },
+      {
+       "label": "Kto pisze?",
+       "sub": "LH: Spark  |  WH: T-SQL"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Przewodnik decyzyjny Microsoftu"
+    },
+    {
+     "type": "text",
+     "text": "Oficjalny przewodnik (Fabric decision guide) sprowadza wybór do trzech pytań. Wynik to **punkt wyjścia**, a nie wyrok."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Pytanie",
+      "Odpowiedź",
+      "Kierunek"
+     ],
+     "rows": [
+      [
+       "Jak chcesz rozwijać rozwiązanie?",
+       "Spark (Python, Scala, Spark SQL, R)",
+       "Lakehouse"
+      ],
+      [
+       "",
+       "T-SQL",
+       "Warehouse"
+      ],
+      [
+       "Potrzebujesz transakcji wielotabelowych?",
+       "Tak",
+       "Warehouse"
+      ],
+      [
+       "",
+       "Nie",
+       "Lakehouse"
+      ],
+      [
+       "Jakie dane analizujesz?",
+       "Ustrukturyzowane i nieustrukturyzowane albo nie wiesz",
+       "Lakehouse"
+      ],
+      [
+       "",
+       "Tylko ustrukturyzowane",
+       "Warehouse"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Transakcje wielotabelowe w praktyce",
+     "text": "Wyobraź sobie ładowanie nocne: najpierw `dim_customer`, potem `fact_sales`. Jeśli ładowanie faktów padnie w połowie, w \"Lakehouse\" wymiar jest już zaktualizowany, a fakty nie, więc raport przez chwilę widzi niespójny stan. W \"Warehouse\" obejmujesz oba kroki jedną transakcją: albo oba się udadzą, albo żaden. Dla finansów i księgowości bywa to argument rozstrzygający."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f04-l1-c1",
+      "type": "single",
+      "question": "Zespół finansów zna tylko T-SQL, ładuje dane do kilkunastu powiązanych tabel i wymaga, by księgowanie było atomowe (wszystko albo nic). Co wskazuje przewodnik?",
+      "options": [
+       "Warehouse",
+       "Eventhouse",
+       "Plik Excel w OneLake",
+       "Lakehouse"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "T-SQL jako język pracy i wymóg transakcji wielotabelowych to dwa najmocniejsze argumenty za \"Warehouse\". \"Lakehouse\" daje transakcje na pojedynczej tabeli Delta, a \"Eventhouse\" służy do danych strumieniowych i szeregów czasowych."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Wspólne fundamenty, czyli dlaczego wybór nie jest ostateczny"
+    },
+    {
+     "type": "text",
+     "text": "Ponieważ oba elementy przechowują Delta w \"OneLake\", możesz je swobodnie łączyć. Zapytanie w \"Warehouse\" może czytać tabele \"Lakehouse\" przez nazwy trzyczęściowe (lekcja 3). Notebook Spark może czytać tabele \"Warehouse\". Model \"Direct Lake\" może korzystać z obu.\n\nJest jedno ważne ograniczenie: **tabele \"Warehouse\" zapisuje tylko silnik \"Warehouse\"**, a tabele \"Lakehouse\" tylko Spark (i inne silniki zapisujące Delta). Dzięki temu każdy element ma jednego właściciela zapisu i nie ma konfliktów."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Hybryda: najczęstszy wzorzec w praktyce",
+     "caption": "Spark obrabia surowe dane w Lakehouse, Warehouse buduje gold w T-SQL, Power BI czyta gold przez Direct Lake.",
+     "height": 55,
+     "nodes": [
+      {
+       "id": "src",
+       "label": "Źródła",
+       "sub": "ERP, API, pliki",
+       "x": 8,
+       "y": 50
+      },
+      {
+       "id": "lh",
+       "label": "Lakehouse",
+       "sub": "bronze + silver (Spark)",
+       "x": 32,
+       "y": 50
+      },
+      {
+       "id": "wh",
+       "label": "Warehouse",
+       "sub": "gold (T-SQL, procedury)",
+       "x": 58,
+       "y": 50
+      },
+      {
+       "id": "pbi",
+       "label": "Power BI",
+       "sub": "Direct Lake",
+       "x": 84,
+       "y": 28
+      },
+      {
+       "id": "sql",
+       "label": "Analitycy SQL",
+       "sub": "SSMS, Excel",
+       "x": 84,
+       "y": 75
+      }
+     ],
+     "edges": [
+      {
+       "from": "src",
+       "to": "lh",
+       "label": "pipeline"
+      },
+      {
+       "from": "lh",
+       "to": "wh",
+       "label": "INSERT...SELECT"
+      },
+      {
+       "from": "wh",
+       "to": "pbi"
+      },
+      {
+       "from": "wh",
+       "to": "sql"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Scenariusz",
+      "Wybór",
+      "Dlaczego"
+     ],
+     "rows": [
+      [
+       "Logi JSON, obrazy, pliki z API",
+       "Lakehouse",
+       "Dane nieustrukturyzowane, Spark"
+      ],
+      [
+       "Zespół BI z SQL Servera buduje gwiazdę",
+       "Warehouse",
+       "T-SQL, procedury, transakcje"
+      ],
+      [
+       "Data science i ML na surowych danych",
+       "Lakehouse",
+       "Python, notebooki, Files"
+      ],
+      [
+       "Migracja z Synapse dedicated pool",
+       "Warehouse",
+       "Ten sam język i model pracy (moduł 4, lekcja 6)"
+      ],
+      [
+       "Aplikacja zapisuje pojedyncze rekordy (OLTP)",
+       "SQL database in Fabric",
+       "Baza transakcyjna, nie hurtownia"
+      ],
+      [
+       "Nie wiesz jeszcze",
+       "Lakehouse",
+       "Najbardziej elastyczny start według przewodnika"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Warehouse to nie baza OLTP",
+     "text": "\"Warehouse\" jest zoptymalizowany pod analitykę: duże zapisy wsadowe i skanowanie milionów wierszy. Nie nadaje się do tysięcy pojedynczych `INSERT` na sekundę z aplikacji. Do takich zastosowań Fabric ma \"SQL database in Fabric\" (oparty na silniku Azure SQL Database, GA od listopada 2025), o którym powiemy w lekcji 6."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj cechę do elementu",
+     "pairs": [
+      {
+       "left": "Zapis przez Spark",
+       "right": "Lakehouse"
+      },
+      {
+       "left": "Transakcje wielotabelowe",
+       "right": "Warehouse"
+      },
+      {
+       "left": "Sekcja Files na dowolne pliki",
+       "right": "Lakehouse"
+      },
+      {
+       "left": "Procedury z DML i MERGE",
+       "right": "Warehouse"
+      },
+      {
+       "left": "Pojedyncze rekordy z aplikacji",
+       "right": "SQL database in Fabric"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twoja firma ma zespół inżynierów danych (Python) i zespół BI (T-SQL, SSIS). Zaproponuj podział pracy między \"Lakehouse\" a \"Warehouse\" i wyjaśnij, gdzie zespoły się spotykają.",
+     "answer": "Rozsądny podział: inżynierowie danych odpowiadają za bronze i silver w \"Lakehouse\" (Spark świetnie radzi sobie z surowymi plikami, API i dużymi wolumenami). Zespół BI buduje gold w \"Warehouse\": wymiary, fakty, procedury ładujące i bezpieczeństwo w T-SQL. Spotykają się na tabelach silver: \"Warehouse\" czyta je nazwami trzyczęściowymi bez kopiowania przez pośredników. Power BI czyta gold przez \"Direct Lake\". Kontraktem między zespołami jest schemat tabel silver."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "\"LH czy WH?\" (najczęstsze pytanie na kickoffie). \"Robimy hybrydę: lakehouse do silver, warehouse na gold\". \"To nie jest decyzja na zawsze, wszystko i tak jest w Delta\". \"Endpoint jest read-only, jak chcesz pisać w T-SQL, idź do warehouse'u\". \"DW\" lub \"FDW\" to skróty od Fabric Data Warehouse."
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: Warehouse vs Lakehouse",
+     "cards": [
+      {
+       "front": "Warehouse",
+       "back": "Transakcyjna hurtownia w Fabric rozwijana w T-SQL; tabele jako Delta w OneLake"
+      },
+      {
+       "front": "Transakcja wielotabelowa",
+       "back": "Kilka operacji na różnych tabelach zatwierdzanych lub wycofywanych razem"
+      },
+      {
+       "front": "Decision guide",
+       "back": "Trzy pytania: język (Spark/T-SQL), transakcje wielotabelowe, typ danych"
+      },
+      {
+       "front": "Single writer",
+       "back": "Tabele Warehouse zapisuje tylko silnik Warehouse, tabele Lakehouse tylko Spark i inne silniki Delta"
+      },
+      {
+       "front": "Hybryda",
+       "back": "Lakehouse na bronze/silver, Warehouse na gold, Direct Lake na górze"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"Warehouse\" i \"Lakehouse\" dzielą \"OneLake\", format Delta i silnik SQL. Różnią się tym, kto i jak pisze dane.",
+      "\"Warehouse\": T-SQL read-write, transakcje wielotabelowe, procedury, brak indeksów i dystrybucji do strojenia.",
+      "\"Lakehouse\": Spark, dane nieustrukturyzowane, SQL tylko do odczytu przez endpoint.",
+      "Przewodnik: Spark, brak transakcji wielotabelowych lub dane nieustrukturyzowane to \"Lakehouse\". T-SQL, transakcje i dane ustrukturyzowane to \"Warehouse\".",
+      "Hybryda (LH na bronze i silver, WH na gold) jest częsta i w pełni wspierana.",
+      "Do OLTP służy \"SQL database in Fabric\", a nie \"Warehouse\"."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Warehouse",
+     "definition": "Element Fabric Data Warehouse: transakcyjna hurtownia rozwijana w T-SQL, przechowująca tabele jako Delta w OneLake."
+    },
+    {
+     "term": "Fabric Data Warehouse",
+     "definition": "Workload Fabric obejmujący Warehouse i SQL analytics endpoint, oparty na wspólnym silniku SQL."
+    },
+    {
+     "term": "Multi-table transaction",
+     "definition": "Transakcja obejmująca operacje na wielu tabelach, zatwierdzana lub wycofywana w całości."
+    },
+    {
+     "term": "ACID",
+     "definition": "Właściwości transakcji: atomowość, spójność, izolacja i trwałość."
+    },
+    {
+     "term": "Decision guide",
+     "definition": "Oficjalny przewodnik Microsoft pomagający wybrać między Lakehouse a Warehouse (i innymi magazynami)."
+    },
+    {
+     "term": "OLTP",
+     "definition": "Przetwarzanie transakcyjne: wiele małych, szybkich operacji zapisu i odczytu z aplikacji."
+    },
+    {
+     "term": "OLAP",
+     "definition": "Przetwarzanie analityczne: duże zapytania skanujące i agregujące wiele wierszy."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Microsoft Fabric decision guide: choose between Warehouse and Lakehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-lakehouse-warehouse",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Oficjalne trzy pytania i tabela porównawcza Warehouse vs SQL analytics endpoint."
+    },
+    {
+     "title": "What is Fabric Data Warehouse?",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/data-warehousing",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 12,
+     "note": "Przegląd możliwości Warehouse i SQL analytics endpoint."
+    },
+    {
+     "title": "Fabric decision guide: choose a data store",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-data-store",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 12,
+     "note": "Szerszy kontekst: Lakehouse, Warehouse, Eventhouse, SQL database i inne."
+    },
+    {
+     "title": "Same lake, different shores: Warehouse vs Lakehouse",
+     "url": "https://datamozart.substack.com/p/same-lake-different-shores-warehouse",
+     "kind": "article",
+     "source": "Data Mozart (Nikola Ilic)",
+     "minutes": 12,
+     "note": "Praktyczne spojrzenie: to nie wybór albo-albo, tylko kombinacja."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f04-l1-q1",
+     "type": "single",
+     "question": "Kolega twierdzi: \"Jak wybierzemy Warehouse, to dane będą w zamkniętym formacie i Spark ich nie przeczyta\". Co odpowiesz?",
+     "options": [
+      "Ma rację, ale można je wyeksportować do CSV",
+      "Nie ma racji, bo Warehouse przechowuje dane w Power BI",
+      "Ma rację, Warehouse używa własnego formatu",
+      "Nie ma racji: Warehouse zapisuje tabele jako Delta w OneLake, a Spark może je czytać"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Fabric \"Warehouse\" przechowuje tabele jako Delta/Parquet w \"OneLake\", więc inne silniki (Spark, \"Direct Lake\") mogą je czytać. Zapis jest zarezerwowany dla silnika \"Warehouse\"."
+    },
+    {
+     "id": "f04-l1-q2",
+     "type": "multi",
+     "question": "Które argumenty przemawiają za \"Warehouse\" według przewodnika decyzyjnego?",
+     "options": [
+      "Dane są wyłącznie ustrukturyzowane",
+      "Zespół pracuje w T-SQL",
+      "Potrzebne są transakcje wielotabelowe",
+      "Dane to głównie obrazy i pliki PDF"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "T-SQL, transakcje wielotabelowe i dane ustrukturyzowane wskazują na \"Warehouse\". Obrazy i PDF to dane nieustrukturyzowane, czyli domena \"Lakehouse\" (sekcja \"Files\")."
+    },
+    {
+     "id": "f04-l1-q3",
+     "type": "single",
+     "question": "Aplikacja webowa zapisuje tysiące pojedynczych zamówień na minutę i potrzebuje szybkich odczytów pojedynczych rekordów. Gdzie w Fabric?",
+     "options": [
+      "Lakehouse",
+      "SQL database in Fabric",
+      "Semantic model",
+      "Warehouse"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "To obciążenie OLTP. \"SQL database in Fabric\" (silnik Azure SQL Database) jest stworzony do takich operacji i replikuje dane do \"OneLake\" dla analityki. \"Warehouse\" i \"Lakehouse\" są zoptymalizowane pod analitykę."
+    },
+    {
+     "id": "f04-l1-q4",
+     "type": "truefalse",
+     "question": "Notebook Spark może bezpośrednio zapisywać (INSERT/UPDATE) dane do tabel w Fabric \"Warehouse\".",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Tabele \"Warehouse\" zapisuje tylko silnik \"Warehouse\" (T-SQL). Spark może je czytać, ale zapisuje do \"Lakehouse\". Dane do \"Warehouse\" wprowadzasz np. przez T-SQL, \"pipeline\" lub \"Dataflow Gen2\"."
+    },
+    {
+     "id": "f04-l1-q5",
+     "type": "single",
+     "question": "Który element jest wspólny dla \"Lakehouse\" i \"Warehouse\" w Fabric?",
+     "options": [
+      "Format Delta w OneLake i silnik SQL do odczytu",
+      "Sekcja Files",
+      "Obsługa transakcji wielotabelowych",
+      "Silnik Spark do zapisu"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Oba elementy przechowują Delta w \"OneLake\", a zapytania SQL obsługuje ten sam silnik (w Lakehouse przez endpoint). Spark i Files to cechy \"Lakehouse\", transakcje wielotabelowe to cecha \"Warehouse\"."
+    }
+   ]
+  },
+  {
+   "id": "f04-l2",
+   "title": "Budujemy \"Warehouse\": tabele, COPY INTO, CTAS i procedury",
+   "subtitle": "Znajomy T-SQL w nowym domu: co działa jak w SQL Serverze, a co trzeba zrobić inaczej.",
+   "minutes": 30,
+   "objectives": [
+    "Utworzysz tabele z typami danych wspieranymi przez Fabric \"Warehouse\"",
+    "Załadujesz dane przez `COPY INTO`, `CTAS` i `INSERT ... SELECT`",
+    "Napiszesz procedurę składowaną ładującą wymiar z użyciem `MERGE` i transakcji",
+    "Wskażesz różnice T-SQL w Fabric względem SQL Servera (typy, ALTER, IDENTITY, constraints)"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Masz za sobą lata pisania T-SQL w SQL Serverze. Otwierasz nowy \"Warehouse\", klikasz \"New SQL query\", wklejasz swój ulubiony skrypt tworzący tabelę z `NVARCHAR(200)`, `DATETIME` i `MONEY`... i dostajesz błąd. Witaj w Fabric: T-SQL jest ten sam w 90%, ale pozostałe 10% potrafi zaskoczyć.\n\nW tej lekcji przejdziesz pełną ścieżkę: od `CREATE TABLE`, przez ładowanie danych, po procedurę, która co noc odświeża wymiar."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Przeprowadzka do nowej kuchni",
+     "text": "Przeprowadzasz się do nowego mieszkania z nowoczesną kuchnią. Garnki i przepisy (T-SQL) zabierasz ze sobą, ale płyta jest indukcyjna: niektóre stare garnki (typy `NVARCHAR`, `DATETIME`, `MONEY`) na niej nie działają i trzeba je wymienić na nowe (`VARCHAR`, `DATETIME2`, `DECIMAL`). Za to zmywarka (statystyki, kompaktowanie, skalowanie) działa sama i nie musisz już jej programować (indeksy, dystrybucje)."
+    },
+    {
+     "type": "heading",
+     "text": "Tabele i typy danych"
+    },
+    {
+     "type": "text",
+     "text": "\"Warehouse\" przechowuje tabele jako Delta/Parquet, więc wspiera **podzbiór typów T-SQL** mających odpowiedniki w Parquet. Najważniejsze różnice: zamiast `NVARCHAR` i `NCHAR` używasz `VARCHAR` i `CHAR` (z kolacją UTF-8, więc polskie znaki są obsługiwane). Zamiast `DATETIME` i `SMALLDATETIME` używasz `DATETIME2` (do 6 cyfr precyzji). Zamiast `MONEY` używasz `DECIMAL`.\n\nW Fabric nie tworzysz indeksów (clustered columnstore, nonclustered) ani nie wybierasz dystrybucji (`HASH`, `ROUND_ROBIN`). Silnik sam dba o układ danych, statystyki i kompaktowanie plików."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "W SQL Server / Synapse",
+      "W Fabric Warehouse",
+      "Uwaga"
+     ],
+     "rows": [
+      [
+       "NVARCHAR(n), NCHAR(n)",
+       "VARCHAR(n), CHAR(n)",
+       "Kolacja UTF-8, polskie znaki działają"
+      ],
+      [
+       "DATETIME, SMALLDATETIME",
+       "DATETIME2(0-6)",
+       "Precyzja do 6 cyfr"
+      ],
+      [
+       "MONEY, SMALLMONEY",
+       "DECIMAL(p,s)",
+       "Bez jednostki walutowej"
+      ],
+      [
+       "DATETIMEOFFSET",
+       "DATETIME2 (+ AT TIME ZONE w zapytaniach)",
+       "Strefę trzeba obsłużyć osobno"
+      ],
+      [
+       "Indeksy, DISTRIBUTION = HASH",
+       "Brak, silnik zarządza sam",
+       "Usuń z DDL przy migracji"
+      ],
+      [
+       "PRIMARY KEY, FOREIGN KEY",
+       "Tylko NOT ENFORCED",
+       "Informacyjne, nie pilnują danych"
+      ],
+      [
+       "IDENTITY(1,1) na INT",
+       "IDENTITY tylko na BIGINT",
+       "Wartości unikalne, niekoniecznie kolejne"
+      ]
+     ]
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "T-SQL: tabela wymiaru w Warehouse",
+     "code": "CREATE TABLE dbo.dim_customer\n(\n    customer_key  BIGINT IDENTITY,        -- klucz zastępczy\n    customer_id   VARCHAR(20)   NOT NULL, -- klucz z CRM\n    customer_name VARCHAR(200)  NOT NULL,\n    country       VARCHAR(50)   NULL,\n    segment       VARCHAR(30)   NULL,\n    valid_from    DATETIME2(3)  NOT NULL,\n    is_current    BIT           NOT NULL\n);\n\nALTER TABLE dbo.dim_customer\n  ADD CONSTRAINT pk_dim_customer\n  PRIMARY KEY NONCLUSTERED (customer_key) NOT ENFORCED;",
+     "caption": "`IDENTITY` w Fabric działa tylko na `BIGINT` i generuje unikalne (niekoniecznie kolejne) wartości. Klucz główny dodajesz jako `NOT ENFORCED`: silnik go nie pilnuje, ale optymalizator i narzędzia (np. Power BI przy wykrywaniu relacji) mogą z niego korzystać. O unikalność dbasz sam w procesie ładowania."
+    },
+    {
+     "type": "heading",
+     "text": "Ładowanie danych: cztery główne drogi w T-SQL"
+    },
+    {
+     "type": "steps",
+     "title": "Sposoby ładowania w Warehouse",
+     "steps": [
+      {
+       "title": "COPY INTO",
+       "text": "Najszybsze ładowanie plików (Parquet, CSV) z konta Azure Storage do istniejącej tabeli. Obsługuje pomijanie nagłówków, odrzucone wiersze i uwierzytelnianie. Dla kodu z SQL Servera jest też `BULK INSERT`, ale `COPY INTO` to zalecana droga."
+      },
+      {
+       "title": "CTAS",
+       "text": "`CREATE TABLE ... AS SELECT` tworzy nową tabelę z wyniku zapytania w jednym kroku. Idealne do tabel pośrednich i przebudowy całych tabel."
+      },
+      {
+       "title": "INSERT ... SELECT",
+       "text": "Dopisuje wynik zapytania do istniejącej tabeli, także z innego \"Warehouse\" lub \"Lakehouse\" w tym samym \"workspace\" (lekcja 3)."
+      },
+      {
+       "title": "MERGE",
+       "text": "Jedno polecenie, które dla każdego wiersza źródła robi INSERT, UPDATE lub DELETE w tabeli docelowej. W Fabric \"Warehouse\" jest dostępne ogólnie (GA)."
+      },
+      {
+       "title": "Narzędzia spoza T-SQL",
+       "text": "\"Pipeline\" (aktywność Copy), \"Copy job\" i \"Dataflow Gen2\" też mogą zapisywać do \"Warehouse\". Szczegóły w module 5."
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "T-SQL: COPY INTO i CTAS",
+     "code": "-- 1. Ładowanie plików Parquet z Azure Storage\nCOPY INTO dbo.stg_sales\nFROM 'https://myaccount.blob.core.windows.net/raw/sales/2026/*.parquet'\nWITH (FILE_TYPE = 'PARQUET');\n\n-- 2. CTAS: nowa tabela z wyniku zapytania\nCREATE TABLE dbo.fact_sales_2026\nAS\nSELECT s.order_id, s.order_date, c.customer_key, s.net_amount\nFROM   dbo.stg_sales   AS s\nJOIN   dbo.dim_customer AS c ON c.customer_id = s.customer_id\nWHERE  c.is_current = 1;",
+     "caption": "`COPY INTO` ładuje wszystkie pliki Parquet pasujące do wzorca do tabeli staging (dla źródeł prywatnych dodajesz `CREDENTIAL`). Potem `CTAS` tworzy tabelę faktów, łącząc staging z wymiarem, by podmienić klucz z CRM na klucz zastępczy. Obie operacje są w pełni transakcyjne."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f04-l2-c1",
+      "type": "single",
+      "question": "Migrujesz skrypt z SQL Servera: `CREATE TABLE dbo.orders (amount MONEY, created DATETIME, note NVARCHAR(500))`. Co zmienisz?",
+      "options": [
+       "Nic, Fabric wspiera wszystkie typy SQL Servera",
+       "MONEY na DECIMAL, DATETIME na DATETIME2, NVARCHAR na VARCHAR",
+       "Tylko NVARCHAR na TEXT",
+       "Dodam DISTRIBUTION = HASH(amount)"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Fabric \"Warehouse\" nie wspiera w tabelach typów `MONEY`, `DATETIME` ani `NVARCHAR`. Zamienniki to `DECIMAL`, `DATETIME2` i `VARCHAR` (UTF-8). Dystrybucji w Fabric się nie definiuje."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Procedury składowane i transakcje"
+    },
+    {
+     "type": "text",
+     "text": "Logikę ładowania w \"Warehouse\" zamykasz zwykle w **procedurach składowanych** wywoływanych przez \"pipeline\" (aktywność \"Stored procedure\" lub \"Script\"). Fabric wspiera transakcje jawne (`BEGIN TRAN`, `COMMIT`, `ROLLBACK`) obejmujące wiele tabel, z izolacją snapshot. Nie ustawisz innego poziomu izolacji (`SET TRANSACTION ISOLATION LEVEL` nie jest wspierane).\n\nPrzykład poniżej to prosta aktualizacja wymiaru typu SCD1: zmienione atrybuty nadpisujemy, a nowych klientów dodajemy."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "T-SQL: procedura z MERGE i transakcją",
+     "code": "CREATE PROCEDURE dbo.load_dim_customer\nAS\nBEGIN\n  BEGIN TRANSACTION;\n    MERGE dbo.dim_customer AS t\n    USING dbo.stg_customer AS s\n      ON t.customer_id = s.customer_id\n    WHEN MATCHED AND (t.segment <> s.segment OR t.country <> s.country) THEN\n      UPDATE SET t.segment = s.segment, t.country = s.country\n    WHEN NOT MATCHED BY TARGET THEN\n      INSERT (customer_id, customer_name, country, segment, valid_from, is_current)\n      VALUES (s.customer_id, s.customer_name, s.country, s.segment, SYSUTCDATETIME(), 1);\n\n    TRUNCATE TABLE dbo.stg_customer;\n  COMMIT TRANSACTION;\nEND;",
+     "caption": "Procedura w jednej transakcji aktualizuje istniejących klientów (gdy zmienił się segment lub kraj), dodaje nowych i czyści tabelę staging. Jeśli coś się nie uda, żadna z tych zmian nie zostanie zatwierdzona. `customer_key` uzupełni się sam dzięki `IDENTITY`. Pełne SCD typu 2 (historia zmian) omówimy w module 6."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Zmiany schematu: ostrożnie",
+     "text": "`ALTER TABLE` w Fabric jest ograniczony: możesz dodać kolumnę dopuszczającą `NULL`, usunąć kolumnę i dodać lub usunąć ograniczenia `NOT ENFORCED`. Zmiana typu kolumny (`ALTER COLUMN`) jest w preview. Nazwę kolumny zmienisz przez `sp_rename`. Przy większych zmianach często łatwiej przebudować tabelę przez `CTAS` i podmienić nazwy."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Czego nie ma (lub jest inaczej)",
+     "text": "Według dokumentacji T-SQL surface area nie są wspierane m.in.: wyzwalacze (triggers), widoki zmaterializowane, synonimy, zapytania rekurencyjne, `SET ROWCOUNT` i `SET TRANSACTION ISOLATION LEVEL`. Tabele tymczasowe `#temp` są wspierane w obrębie sesji. Lista szybko się zmienia, więc przed migracją zawsze sprawdź aktualną stronę dokumentacji."
+    },
+    {
+     "type": "barchart",
+     "title": "Typowy podział ładowania danych do Warehouse (ilustracyjnie)",
+     "caption": "Przykładowy rozkład w projekcie BI średniej wielkości. Proporcje mocno zależą od zespołu.",
+     "bars": [
+      {
+       "label": "INSERT...SELECT z LH",
+       "value": 35
+      },
+      {
+       "label": "Procedury z MERGE",
+       "value": 25
+      },
+      {
+       "label": "COPY INTO z Storage",
+       "value": 15
+      },
+      {
+       "label": "Pipeline / Copy job",
+       "value": 15
+      },
+      {
+       "label": "Dataflow Gen2",
+       "value": 10
+      }
+     ],
+     "unit": "%"
+    },
+    {
+     "type": "order",
+     "title": "Ułóż kroki nocnego ładowania gwiazdy",
+     "prompt": "Procedury w \"Warehouse\" wywołuje \"pipeline\". Ułóż kroki w kolejności.",
+     "items": [
+      "Załaduj surowe dane do tabel staging (COPY INTO lub Copy)",
+      "Zaktualizuj wymiary procedurą z MERGE",
+      "Załaduj fakty, podmieniając klucze naturalne na zastępcze",
+      "Wyczyść tabele staging",
+      "Odśwież \"semantic model\" lub pozwól Direct Lake przejąć nową wersję"
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj polecenie do celu",
+     "pairs": [
+      {
+       "left": "COPY INTO",
+       "right": "Szybkie ładowanie plików z Azure Storage"
+      },
+      {
+       "left": "CTAS",
+       "right": "Nowa tabela z wyniku zapytania"
+      },
+      {
+       "left": "MERGE",
+       "right": "Insert, update i delete w jednym poleceniu"
+      },
+      {
+       "left": "sp_rename",
+       "right": "Zmiana nazwy kolumny"
+      },
+      {
+       "left": "TRUNCATE TABLE",
+       "right": "Szybkie wyczyszczenie tabeli staging"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "\"Zrób CTAS-em i podmień\" (przebudowa tabeli zamiast ALTER). \"Staging, potem MERGE do dimów\". \"Constrainty są NOT ENFORCED, pilnuj duplikatów w procesie\". \"Nie ma NVARCHAR, bierz VARCHAR, i tak jest UTF-8\". \"Sproc\" to slangowo stored procedure."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Dlaczego Fabric zrezygnował z indeksów i dystrybucji, które w Synapse dedicated pool były kluczowe dla wydajności? Co zyskujesz, a co tracisz?",
+     "answer": "Fabric jest SaaS z automatycznym zarządzaniem: silnik sam układa dane w plikach Delta (V-Order, kompaktowanie), tworzy statystyki i skaluje moc obliczeniową w ramach \"capacity\". Zyskujesz prostotę: nie musisz wiedzieć, jaki klucz dystrybucji wybrać, i nie popełnisz błędu, który rozwali wydajność. Tracisz część kontroli: nie dostroisz ręcznie układu pod jedno krytyczne zapytanie tak, jak w Synapse. Dla większości zespołów BI to bardzo opłacalna wymiana."
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Fabric \"Warehouse\" wspiera podzbiór typów T-SQL: `VARCHAR` zamiast `NVARCHAR`, `DATETIME2` zamiast `DATETIME`, `DECIMAL` zamiast `MONEY`.",
+      "Brak indeksów i dystrybucji. Klucze `PRIMARY KEY` i `FOREIGN KEY` tylko jako `NOT ENFORCED`. `IDENTITY` tylko na `BIGINT`.",
+      "Dane ładujesz przez `COPY INTO` (pliki z Azure Storage), `CTAS`, `INSERT ... SELECT`, `MERGE` (GA), a także \"pipeline\", \"Copy job\" i \"Dataflow Gen2\".",
+      "Procedury składowane i transakcje wielotabelowe to podstawa procesów ładowania.",
+      "`ALTER TABLE` jest ograniczony, a przy większych zmianach przebudowujesz tabelę przez `CTAS`."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "COPY INTO",
+     "definition": "Polecenie T-SQL do szybkiego ładowania plików (np. Parquet, CSV) z konta Azure Storage do tabeli Warehouse."
+    },
+    {
+     "term": "CTAS",
+     "definition": "CREATE TABLE AS SELECT: tworzy nową tabelę i wypełnia ją wynikiem zapytania w jednej operacji."
+    },
+    {
+     "term": "MERGE",
+     "definition": "Polecenie T-SQL łączące INSERT, UPDATE i DELETE na podstawie dopasowania źródła do celu; GA w Fabric Warehouse."
+    },
+    {
+     "term": "Stored procedure",
+     "definition": "Zapisany w bazie blok T-SQL z parametrami, zwykle zawierający logikę ładowania danych."
+    },
+    {
+     "term": "NOT ENFORCED constraint",
+     "definition": "Klucz główny, obcy lub unikalny zadeklarowany informacyjnie; silnik nie sprawdza poprawności danych."
+    },
+    {
+     "term": "IDENTITY",
+     "definition": "Właściwość kolumny BIGINT generująca automatycznie unikalne wartości, np. dla kluczy zastępczych."
+    },
+    {
+     "term": "Staging table",
+     "definition": "Tabela pośrednia na surowe dane przed przekształceniem i załadowaniem do wymiarów lub faktów."
+    },
+    {
+     "term": "Snapshot isolation",
+     "definition": "Poziom izolacji transakcji w Fabric Warehouse: każda transakcja widzi spójny stan danych z chwili rozpoczęcia."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Ingest data into the Warehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/ingest-data",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Przegląd metod ładowania: COPY, pipeline, dataflow, T-SQL."
+    },
+    {
+     "title": "Ingest data using the COPY statement",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/ingest-data-copy",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 12,
+     "note": "Przykłady COPY INTO dla Parquet i CSV z opcjami."
+    },
+    {
+     "title": "T-SQL surface area in Fabric Data Warehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/tsql-surface-area",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Aktualna lista tego, co działa, a co nie. Czytaj przed każdą migracją."
+    },
+    {
+     "title": "Load data into a Microsoft Fabric data warehouse",
+     "url": "https://learn.microsoft.com/en-us/training/modules/load-data-into-microsoft-fabric-data-warehouse/",
+     "kind": "course",
+     "source": "Microsoft Learn (DP-600)",
+     "minutes": 45,
+     "note": "Moduł z ćwiczeniem ładowania danych do Warehouse."
+    },
+    {
+     "title": "IDENTITY columns in Fabric Data Warehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/identity",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "Jak działają klucze zastępcze IDENTITY i ich ograniczenia."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f04-l2-q1",
+     "type": "single",
+     "question": "Który typ danych zastąpi `NVARCHAR(100)` w tabeli Fabric \"Warehouse\"?",
+     "options": [
+      "TEXT",
+      "VARCHAR(100)",
+      "NTEXT",
+      "SQL_VARIANT"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fabric \"Warehouse\" nie wspiera w tabelach `NVARCHAR`. Używasz `VARCHAR` z kolacją UTF-8, która obsługuje znaki narodowe (może zajmować więcej bajtów na znak)."
+    },
+    {
+     "id": "f04-l2-q2",
+     "type": "single",
+     "question": "Dodałeś `PRIMARY KEY ... NOT ENFORCED` na `customer_key`, a proces ładowania wstawił duplikat. Co się stanie?",
+     "options": [
+      "Fabric automatycznie usunie starszy wiersz",
+      "Tabela zostanie zablokowana",
+      "Wstawienie zakończy się błędem",
+      "Duplikat zostanie wstawiony, bo ograniczenie nie jest egzekwowane"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "`NOT ENFORCED` oznacza, że silnik nie sprawdza unikalności. Ograniczenie ma znaczenie informacyjne (optymalizator, narzędzia), a o jakość danych dbasz w procesie ładowania, np. przez MERGE."
+    },
+    {
+     "id": "f04-l2-q3",
+     "type": "multi",
+     "question": "Którymi poleceniami T-SQL załadujesz dane do tabel \"Warehouse\"?",
+     "options": [
+      "CREATE TABLE AS SELECT",
+      "INSERT ... SELECT",
+      "CREATE INDEX",
+      "COPY INTO"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "COPY INTO, CTAS i INSERT ... SELECT to podstawowe metody ładowania (plus MERGE). CREATE INDEX nie ładuje danych, a indeksów w Fabric \"Warehouse\" się nie tworzy."
+    },
+    {
+     "id": "f04-l2-q4",
+     "type": "truefalse",
+     "question": "W Fabric \"Warehouse\" możesz objąć jedną transakcją aktualizację wymiaru i załadowanie faktów, tak by w razie błędu wycofać obie operacje.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. \"Warehouse\" wspiera jawne transakcje wielotabelowe (`BEGIN TRAN`, `COMMIT`, `ROLLBACK`) z izolacją snapshot."
+    },
+    {
+     "id": "f04-l2-q5",
+     "type": "single",
+     "question": "Musisz zmienić typ kolumny w dużej tabeli produkcyjnej, a `ALTER COLUMN` jest u Ciebie niedostępne. Co jest typowym obejściem?",
+     "options": [
+      "Przebudowa tabeli przez CTAS z nowym typem i podmiana nazw",
+      "Dodanie indeksu",
+      "Ustawienie `SET TRANSACTION ISOLATION LEVEL SERIALIZABLE`",
+      "Utworzenie wyzwalacza"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "CTAS z rzutowaniem kolumny, a potem zmiana nazw tabel, to standardowy sposób na zmiany schematu w Fabric. Indeksy, poziomy izolacji i wyzwalacze nie są tu wspierane."
+    }
+   ]
+  },
+  {
+   "id": "f04-l3",
+   "title": "Zapytania międzybazowe: nazwy trzyczęściowe i łączenie Warehouse z Lakehouse",
+   "subtitle": "Jedno zapytanie, wiele elementów, zero kopiowania.",
+   "minutes": 30,
+   "objectives": [
+    "Napiszesz zapytanie łączące tabele z \"Warehouse\" i \"Lakehouse\" przez nazwy trzyczęściowe",
+    "Wyjaśnisz zasięg zapytań międzybazowych (ten sam \"workspace\") i jak go poszerzyć przez \"shortcut\"",
+    "Zaprojektujesz wzorzec ładowania gold w \"Warehouse\" z silver w \"Lakehouse\"",
+    "Ocenisz, kiedy widok międzybazowy wystarczy, a kiedy lepiej zmaterializować dane"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "W SQL Serverze napisanie `SELECT * FROM SalesDB.dbo.Orders o JOIN CrmDB.dbo.Customers c ON ...` było oczywiste, o ile obie bazy stały na tym samym serwerze. W Synapse czy w świecie Power BI łączenie źródeł oznaczało zwykle kopiowanie albo kombinowanie w Power Query.\n\nW Fabric wraca dobrze znany komfort: **zapytania międzybazowe** (cross-database queries). Tyle że \"bazami\" są tu elementy \"Warehouse\", \"Lakehouse\" (przez endpoint) i \"mirrored database\", a wszystkie czytają dane z tego samego \"OneLake\". Bez linked serverów i bez kopiowania."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Wspólna biblioteka miejska",
+     "text": "Wyobraź sobie, że każdy \"Warehouse\" i \"Lakehouse\" to osobna czytelnia w tym samym budynku biblioteki. Książki (pliki Delta) stoją we wspólnym magazynie (\"OneLake\"). Nazwa trzyczęściowa `element.schemat.tabela` to sygnatura: mówi, z której czytelni i z którego regału zamawiasz książkę. Bibliotekarz (silnik SQL) przynosi ją z magazynu, nie robiąc ksero."
+    },
+    {
+     "type": "heading",
+     "text": "Nazwy trzyczęściowe"
+    },
+    {
+     "type": "text",
+     "text": "W edytorze zapytań \"Warehouse\" możesz dodać do eksploratora inne elementy z tego samego \"workspace\" (\"+ Warehouses\"). Potem odwołujesz się do ich tabel pełną nazwą: `[nazwa_elementu].[schemat].[tabela]`. Dla \"Lakehouse\" nazwą elementu jest jego \"SQL analytics endpoint\", który nosi tę samą nazwę.\n\nWszystko działa w jednym silniku i w jednym zapytaniu: złączenia, agregacje, `INSERT ... SELECT`, widoki. Pamiętaj tylko o kierunku zapisu: piszesz do **bieżącego \"Warehouse\"**, a z \"Lakehouse\" przez endpoint tylko czytasz."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "T-SQL: łączenie Warehouse i Lakehouse",
+     "code": "-- Uruchamiane w wh_gold; lh_silver to Lakehouse w tym samym workspace\nSELECT  c.country,\n        SUM(o.net_amount) AS net_sales\nFROM    lh_silver.dbo.orders        AS o   -- Lakehouse (endpoint)\nJOIN    wh_gold.dbo.dim_customer    AS c   -- bieżący Warehouse\n        ON c.customer_id = o.customer_id\nWHERE   o.order_date >= '2026-01-01'\nGROUP BY c.country;",
+     "caption": "Jedno zapytanie łączy tabelę zamówień z warstwy silver w \"Lakehouse\" z wymiarem klienta w \"Warehouse\". Nie ma kopiowania ani linked servera: silnik czyta oba zestawy plików Delta z \"OneLake\". Nazwa `wh_gold` przy bieżącym elemencie jest opcjonalna, ale zwiększa czytelność."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Zasięg zapytań międzybazowych",
+     "caption": "W obrębie workspace: nazwy trzyczęściowe. Między workspace'ami: najpierw shortcut w Lakehouse, potem zapytanie.",
+     "height": 60,
+     "nodes": [
+      {
+       "id": "wh",
+       "label": "wh_gold",
+       "sub": "Warehouse (zapis T-SQL)",
+       "x": 30,
+       "y": 25
+      },
+      {
+       "id": "lh",
+       "label": "lh_silver",
+       "sub": "Lakehouse, endpoint",
+       "x": 30,
+       "y": 75
+      },
+      {
+       "id": "mir",
+       "label": "mirrored_crm",
+       "sub": "Mirrored database",
+       "x": 62,
+       "y": 75
+      },
+      {
+       "id": "q",
+       "label": "Zapytanie T-SQL",
+       "sub": "JOIN z nazwami 3-częściowymi",
+       "x": 62,
+       "y": 25
+      },
+      {
+       "id": "ext",
+       "label": "Inny workspace",
+       "sub": "lh_finance",
+       "x": 92,
+       "y": 50
+      }
+     ],
+     "edges": [
+      {
+       "from": "q",
+       "to": "wh",
+       "label": "czyta/pisze"
+      },
+      {
+       "from": "q",
+       "to": "lh",
+       "label": "czyta"
+      },
+      {
+       "from": "q",
+       "to": "mir",
+       "label": "czyta"
+      },
+      {
+       "from": "ext",
+       "to": "lh",
+       "label": "shortcut",
+       "dashed": true
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Granica: ten sam workspace",
+     "text": "Nazwy trzyczęściowe działają między elementami **w tym samym \"workspace\"**. Jeśli dane leżą w innym \"workspace\", typowym rozwiązaniem jest \"shortcut\" w \"Lakehouse\" w Twoim \"workspace\", wskazujący na tabelę źródłową. Tabela z shortcutu pojawia się w endpoincie i możesz ją łączyć jak lokalną. Uprawnienia sprawdzane są dla obu stron, więc użytkownik potrzebuje dostępu do danych źródłowych."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f04-l3-c1",
+      "type": "single",
+      "question": "Chcesz w `wh_gold` (workspace Sales) złączyć tabelę z `lh_finance` w workspace Finance. Nazwa trzyczęściowa `lh_finance.dbo.budget` nie działa. Co zrobisz?",
+      "options": [
+       "Utworzę \"shortcut\" do tabeli budżetu w \"Lakehouse\" w workspace Sales i odwołam się do niego",
+       "Skopiuję tabelę ręcznie przez Excel",
+       "Przeniosę cały workspace Finance do Sales",
+       "Utworzę linked server"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Zapytania międzybazowe działają w obrębie jednego \"workspace\". \"Shortcut\" udostępnia tabelę z innego \"workspace\" lokalnie, bez kopiowania. Linked serverów w Fabric nie ma."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Wzorzec: gold w Warehouse z silver w Lakehouse"
+    },
+    {
+     "type": "text",
+     "text": "To najczęstszy praktyczny scenariusz z lekcji 1. Inżynierowie utrzymują silver w \"Lakehouse\". Zespół BI ładuje gold w \"Warehouse\" procedurami, które czytają silver bezpośrednio przez nazwy trzyczęściowe. Nie ma pośredniego \"pipeline\" kopiującego dane między elementami ani tabel staging z kopią silver."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "T-SQL: ładowanie faktów z silver",
+     "code": "INSERT INTO wh_gold.dbo.fact_sales (date_key, customer_key, product_key, qty, net_amount)\nSELECT  CONVERT(INT, FORMAT(o.order_date, 'yyyyMMdd')) AS date_key,\n        c.customer_key,\n        p.product_key,\n        o.qty,\n        o.net_amount\nFROM    lh_silver.dbo.orders       AS o\nJOIN    wh_gold.dbo.dim_customer   AS c ON c.customer_id = o.customer_id AND c.is_current = 1\nJOIN    wh_gold.dbo.dim_product    AS p ON p.product_id  = o.product_id\nWHERE   o.load_date = CAST(GETDATE() AS DATE);",
+     "caption": "Procedura ładująca fakty czyta dzisiejsze zamówienia z \"Lakehouse\", podmienia klucze naturalne na zastępcze z wymiarów w \"Warehouse\" i dopisuje wynik do `fact_sales`. Jedno zapytanie, dwa elementy, transakcja po stronie \"Warehouse\"."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Przepływ hybrydowy krok po kroku",
+     "caption": "Kopiowanie jest tylko raz (ze źródła do bronze). Dalej dane płyną zapytaniami w obrębie OneLake.",
+     "items": [
+      {
+       "label": "Źródło → bronze",
+       "sub": "pipeline / Copy job"
+      },
+      {
+       "label": "bronze → silver",
+       "sub": "notebook Spark w LH"
+      },
+      {
+       "label": "silver → gold",
+       "sub": "INSERT...SELECT w WH"
+      },
+      {
+       "label": "gold → model",
+       "sub": "Direct Lake"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Widok czy tabela?"
+    },
+    {
+     "type": "text",
+     "text": "Kusi, żeby zamiast ładować gold, po prostu zrobić **widok międzybazowy** łączący tabele silver. Czasem to dobre rozwiązanie: dla analityków SQL, dla rzadkich zapytań i dla prototypów. Ale widok liczy się przy każdym zapytaniu, a model \"Direct Lake\" nie potrafi czytać widoków bez przejścia w DirectQuery."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Kryterium",
+      "Widok międzybazowy",
+      "Tabela materializowana w gold"
+     ],
+     "rows": [
+      [
+       "Świeżość",
+       "Zawsze aktualny",
+       "Aktualny po załadowaniu"
+      ],
+      [
+       "Koszt zapytania",
+       "Liczony przy każdym odczycie",
+       "Liczony raz przy ładowaniu"
+      ],
+      [
+       "Direct Lake",
+       "Fallback do DirectQuery",
+       "Pełny Direct Lake"
+      ],
+      [
+       "Utrzymanie",
+       "Brak procesu ładowania",
+       "Procedura lub pipeline"
+      ],
+      [
+       "Dobre dla",
+       "Analityków SQL, prototypów, rzadkich raportów",
+       "Modeli Power BI, częstych zapytań"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Pliki też da się odpytać",
+     "text": "Oprócz tabel Fabric Data Warehouse oferuje funkcję `OPENROWSET`, która pozwala czytać pliki (np. Parquet, CSV, JSON) bezpośrednio z magazynu bez tworzenia tabeli. Przydaje się do szybkiej eksploracji plików w \"Files\" lub w Azure Storage przed zaplanowaniem ładowania. Sprawdź w dokumentacji aktualne formaty i status funkcji w Twojej konfiguracji."
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj sytuację do rozwiązania",
+     "pairs": [
+      {
+       "left": "Tabele w tym samym workspace",
+       "right": "Nazwa trzyczęściowa"
+      },
+      {
+       "left": "Tabela w innym workspace",
+       "right": "Shortcut w Lakehouse"
+      },
+      {
+       "left": "Model Direct Lake na wyniku",
+       "right": "Tabela zmaterializowana"
+      },
+      {
+       "left": "Analityk sprawdza dane ad hoc",
+       "right": "Widok międzybazowy"
+      },
+      {
+       "left": "Zapis wyniku",
+       "right": "Do bieżącego Warehouse"
+      }
+     ]
+    },
+    {
+     "type": "barchart",
+     "title": "Ile kopii tych samych danych? (przykład)",
+     "caption": "Liczba fizycznych kopii zamówień w trzech architekturach dla tego samego scenariusza.",
+     "bars": [
+      {
+       "label": "Klasyczny ETL z kopiami",
+       "value": 4
+      },
+      {
+       "label": "Fabric z pipeline między elementami",
+       "value": 3
+      },
+      {
+       "label": "Fabric z zapytaniami 3-częściowymi",
+       "value": 2
+      }
+     ],
+     "unit": "kopie"
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twoja koleżanka proponuje, by cały gold był zestawem widoków nad silver w \"Lakehouse\", bez żadnych tabel w \"Warehouse\". Jakie pytania jej zadasz, zanim się zgodzisz?",
+     "answer": "Kto będzie czytał gold i jak? Jeśli głównym konsumentem są modele \"Direct Lake\", widoki oznaczają DirectQuery i utratę wydajności. Jak często i jak ciężkie są zapytania? Złożone złączenia liczone przy każdym odczycie kosztują CU. Czy potrzebna jest historia (SCD2) i stabilne klucze zastępcze? Widoki nie przechowują stanu. Czy dane muszą być spójne między tabelami w danym momencie? Widoki zawsze pokazują bieżący stan silver, także w trakcie jego ładowania. Widoki są świetne na start i dla analityków, ale gold dla Power BI zwykle warto materializować."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "\"Cross-db query\" lub \"three-part naming\". \"Dociągnij to z lakehouse'a trzyczęściową nazwą, nie kopiuj\". \"Zrób shortcut, bo to inny workspace\". \"Ten widok leci w DirectQuery, zmaterializuj go\". \"Zero-copy\" pada tu co drugie zdanie."
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: zapytania międzybazowe",
+     "cards": [
+      {
+       "front": "Three-part name",
+       "back": "element.schemat.tabela, np. lh_silver.dbo.orders"
+      },
+      {
+       "front": "Cross-database query",
+       "back": "Zapytanie T-SQL łączące tabele z wielu elementów w tym samym workspace"
+      },
+      {
+       "front": "Zasięg",
+       "back": "Ten sam workspace; inne workspace przez shortcut"
+      },
+      {
+       "front": "Kierunek zapisu",
+       "back": "Zapis tylko do bieżącego Warehouse; Lakehouse przez endpoint tylko odczyt"
+      },
+      {
+       "front": "OPENROWSET",
+       "back": "Funkcja do odczytu plików bezpośrednio, bez tworzenia tabeli"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Zapytania międzybazowe łączą \"Warehouse\", endpointy \"Lakehouse\" i \"mirrored database\" w jednym T-SQL, bez kopiowania.",
+      "Składnia: `element.schemat.tabela`. Zasięg: ten sam \"workspace\". Inny \"workspace\" udostępniasz przez \"shortcut\".",
+      "Zapis tylko do bieżącego \"Warehouse\". Tabele \"Lakehouse\" czytasz przez endpoint.",
+      "Wzorzec hybrydowy: silver w \"Lakehouse\", gold w \"Warehouse\" ładowany przez `INSERT ... SELECT`.",
+      "Widoki są dobre dla analityków i prototypów. Dla modeli \"Direct Lake\" materializuj tabele."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Cross-database query",
+     "definition": "Zapytanie T-SQL odwołujące się do tabel z wielu elementów (Warehouse, SQL analytics endpoint, mirrored database) w tym samym workspace."
+    },
+    {
+     "term": "Three-part name",
+     "definition": "Pełna nazwa obiektu w postaci element.schemat.tabela."
+    },
+    {
+     "term": "Mirrored database",
+     "definition": "Element Fabric z niemal bieżącą repliką bazy źródłowej w OneLake, dostępny przez SQL analytics endpoint."
+    },
+    {
+     "term": "Zero-copy",
+     "definition": "Zasada dostępu do danych bez fizycznego kopiowania, np. przez zapytania międzybazowe lub shortcuts."
+    },
+    {
+     "term": "OPENROWSET",
+     "definition": "Funkcja T-SQL pozwalająca czytać pliki (np. Parquet, CSV) bezpośrednio, bez tworzenia tabeli."
+    },
+    {
+     "term": "Materialization",
+     "definition": "Zapisanie wyniku zapytania jako fizycznej tabeli zamiast liczenia go przy każdym odczycie."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Query the Warehouse or SQL analytics endpoint",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/query-warehouse",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Edytor zapytań i zapytania międzybazowe w praktyce."
+    },
+    {
+     "title": "Query a data warehouse in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/training/modules/query-data-warehouse-microsoft-fabric/",
+     "kind": "course",
+     "source": "Microsoft Learn",
+     "minutes": 40,
+     "note": "Moduł z ćwiczeniami pisania zapytań w Warehouse."
+    },
+    {
+     "title": "Data warehouse tutorial: introduction",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/tutorial-introduction",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 60,
+     "note": "Tutorial end-to-end z zapytaniami między Warehouse i Lakehouse."
+    },
+    {
+     "title": "Shortcuts in a lakehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-shortcuts",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "Jak udostępnić dane z innego workspace bez kopiowania."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f04-l3-q1",
+     "type": "single",
+     "question": "Jak odwołasz się z `wh_gold` do tabeli `orders` w schemacie `dbo` w \"Lakehouse\" `lh_silver` w tym samym \"workspace\"?",
+     "options": [
+      "`[linked_server].lh_silver.dbo.orders`",
+      "Nie da się, trzeba skopiować tabelę",
+      "`lh_silver.dbo.orders`",
+      "`OPENQUERY(lh_silver, 'SELECT * FROM orders')`"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "W obrębie \"workspace\" używasz nazwy trzyczęściowej `element.schemat.tabela`. Linked serverów i OPENQUERY w Fabric nie ma, a kopiowanie jest zbędne."
+    },
+    {
+     "id": "f04-l3-q2",
+     "type": "truefalse",
+     "question": "Z poziomu \"Warehouse\" możesz wykonać `INSERT INTO lh_silver.dbo.orders ...`, by dopisać dane do tabeli w \"Lakehouse\".",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Tabele \"Lakehouse\" są przez endpoint tylko do odczytu. Zapisujesz do bieżącego \"Warehouse\", a do \"Lakehouse\" piszesz Sparkiem."
+    },
+    {
+     "id": "f04-l3-q3",
+     "type": "single",
+     "question": "Dane leżą w innym \"workspace\". Jak najprościej użyć ich w zapytaniu międzybazowym bez kopiowania?",
+     "options": [
+      "Zmiana \"capacity\"",
+      "Linked server",
+      "\"Shortcut\" w \"Lakehouse\" w bieżącym \"workspace\"",
+      "Eksport do CSV"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "\"Shortcut\" udostępnia tabelę z innego \"workspace\" lokalnie, a wtedy możesz ją złączyć nazwą trzyczęściową przez endpoint."
+    },
+    {
+     "id": "f04-l3-q4",
+     "type": "single",
+     "question": "Model \"Direct Lake\" ma korzystać z wyniku złożonego złączenia silver i gold. Co jest lepsze?",
+     "options": [
+      "Raport z Power Query na każdym pliku",
+      "Tabela tymczasowa `#temp`",
+      "Widok międzybazowy",
+      "Tabela zmaterializowana w gold (np. INSERT...SELECT lub CTAS)"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "\"Direct Lake\" czyta tabele Delta. Widok wymusiłby DirectQuery, a `#temp` żyje tylko w sesji. Materializacja w gold daje pełną wydajność Direct Lake."
+    },
+    {
+     "id": "f04-l3-q5",
+     "type": "multi",
+     "question": "Które elementy możesz odpytać w jednym zapytaniu T-SQL przez nazwy trzyczęściowe (w tym samym \"workspace\")?",
+     "options": [
+      "\"SQL analytics endpoint\" elementu \"Lakehouse\"",
+      "\"SQL analytics endpoint\" elementu \"mirrored database\"",
+      "Raport Power BI",
+      "Inny \"Warehouse\""
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Zapytania międzybazowe obejmują elementy z silnikiem SQL: \"Warehouse\" i endpointy \"Lakehouse\" lub \"mirrored database\". Raport nie jest źródłem danych SQL."
+    }
+   ]
+  },
+  {
+   "id": "f04-l4",
+   "title": "Supermoce \"Warehouse\": clone, time travel, snapshots i statystyki",
+   "subtitle": "Kopiowanie tabel w sekundę, zapytania w przeszłość i stabilny obraz danych na czas ładowania.",
+   "minutes": 30,
+   "objectives": [
+    "Utworzysz klon tabeli (zero-copy clone) z bieżącego lub przeszłego momentu",
+    "Odpytasz dane w przeszłości składnią `FOR TIMESTAMP AS OF` i znasz limity retencji",
+    "Rozróżnisz \"warehouse snapshot\", \"restore point\" i klon tabeli oraz dobierzesz je do scenariusza",
+    "Wyjaśnisz rolę statystyk i \"cold start\" w wydajności zapytań"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Piątek, 16:40. Ktoś uruchomił na produkcji procedurę z błędem w `WHERE` i zaktualizował ceny wszystkich produktów. W SQL Serverze oznaczałoby to telefon do DBA, odtwarzanie backupu na osobny serwer i ręczne przenoszenie danych. Weekend przepadł.\n\nW Fabric \"Warehouse\" piszesz jedno zapytanie, żeby zobaczyć, jak tabela wyglądała o 16:30, a drugim tworzysz jej klon z tamtej chwili. Pięć minut później jesteś w drodze do domu. Ta lekcja pokazuje wszystkie \"supermoce\", które to umożliwiają."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Wehikuł czasu i kserokopiarka kwantowa",
+     "text": "Delta pod spodem zachowuje wersje danych przez okres retencji. **Time travel** to wehikuł czasu: zaglądasz do przeszłości, ale niczego tam nie zmieniasz (tylko odczyt). **Clone** to kserokopiarka, która nie zużywa papieru: nowa tabela wskazuje na te same pliki, więc powstaje w sekundę i prawie nic nie kosztuje. **Snapshot** to zdjęcie całej hurtowni w danym momencie, które możesz pokazać gościom, podczas gdy w środku trwa remont (ETL)."
+    },
+    {
+     "type": "heading",
+     "text": "Fundament: retencja danych"
+    },
+    {
+     "type": "text",
+     "text": "Wszystkie te funkcje opierają się na tym, że \"Warehouse\" automatycznie przechowuje historię zmian (inserty, update'y, delete'y) przez **okres retencji**. Domyślnie to 30 dni kalendarzowych i można go skonfigurować w zakresie od 1 do 120 dni. Time travel z 30-dniową retencją jest dostępny ogólnie (GA).\n\nWażna różnica względem \"Lakehouse\": w \"Warehouse\" retencją zarządza sam silnik, nie uruchamiasz ręcznie `VACUUM`. W endpoincie \"Lakehouse\" (gdzie time travel jest w preview) zasięg historii zależy od ustawień `VACUUM` dla tabel Delta, które poznałeś w module 3."
+    },
+    {
+     "type": "heading",
+     "text": "Time travel: zapytania w przeszłość"
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "T-SQL: time travel",
+     "code": "-- Jak wyglądały ceny o 16:30 UTC?\nSELECT product_id, list_price\nFROM   dbo.dim_product\nWHERE  category = 'Bikes'\nOPTION (FOR TIMESTAMP AS OF '2026-12-11T16:30:00');\n\n-- Porównanie: zmienione ceny teraz vs przed incydentem\nSELECT product_id, list_price\nFROM   dbo.dim_product\nEXCEPT\nSELECT product_id, list_price\nFROM   dbo.dim_product_before_fix;  -- klon z kolejnego przykładu",
+     "caption": "Wskazówka `OPTION (FOR TIMESTAMP AS OF ...)` dotyczy całego zapytania, łącznie ze wszystkimi złączonymi tabelami, a czas podajesz w UTC. Wynik jest tylko do odczytu: nie użyjesz go w `INSERT`, `UPDATE` ani `DELETE`. Uwaga: zapytanie widzi bieżący schemat tabeli, więc nie odwołuj się do kolumn, które dodano po wskazanym momencie."
+    },
+    {
+     "type": "heading",
+     "text": "Clone: zero-copy kopia tabeli"
+    },
+    {
+     "type": "text",
+     "text": "`CREATE TABLE ... AS CLONE OF` tworzy klon tabeli, kopiując **tylko metadane**. Pliki Parquet pozostają wspólne, więc klon powstaje niemal natychmiast i prawie nie zajmuje miejsca. Od chwili utworzenia klon żyje własnym życiem: zmiany w źródle nie wpływają na klon i odwrotnie.\n\nKlon możesz utworzyć w tym samym lub innym schemacie tego samego \"Warehouse\", ze stanu bieżącego albo z dowolnego momentu w okresie retencji. Klon dziedziczy uprawnienia obiektowe, RLS i maskowanie danych ze źródła."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "T-SQL: klony tabel",
+     "code": "-- Klon ze stanu sprzed incydentu (UTC)\nCREATE TABLE dbo.dim_product_before_fix\nAS CLONE OF dbo.dim_product\nAT '2026-12-11T16:30:00';\n\n-- Klon bieżącego stanu do schematu testowego\nCREATE TABLE test.fact_sales\nAS CLONE OF dbo.fact_sales;",
+     "caption": "Pierwszy klon odtwarza wymiar produktów z chwili przed błędem: możesz z niego naprawić ceny przez `UPDATE ... FROM` albo podmienić tabele. Drugi tworzy pełną kopię faktów do testów nowej procedury, bez kopiowania gigabajtów danych i bez ryzyka dla produkcji."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f04-l4-c1",
+      "type": "single",
+      "question": "Chcesz przetestować nową procedurę ładującą na prawdziwych danych `fact_sales` (800 GB), nie dotykając produkcji. Co jest najszybsze i najtańsze?",
+      "options": [
+       "Time travel z `UPDATE`",
+       "`CTAS` kopiujący całą tabelę",
+       "Klon tabeli (`AS CLONE OF`) w schemacie testowym",
+       "Eksport do CSV i import"
+      ],
+      "answer": [
+       2
+      ],
+      "explanation": "Klon kopiuje tylko metadane, więc powstaje w sekundę i nie duplikuje 800 GB. CTAS fizycznie kopiuje dane, a time travel jest tylko do odczytu."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Snapshots i restore points"
+    },
+    {
+     "type": "text",
+     "text": "**Warehouse snapshot** (GA) to tylko do odczytu, osobny element podrzędny \"Warehouse\", pokazujący całą hurtownię w ustalonym momencie. Możesz go \"przesunąć do przodu\" (roll forward) jednym poleceniem, a zmiana jest natychmiastowa i atomowa. Typowe użycie: raporty i analitycy łączą się ze snapshotem, który pokazuje stan po ostatnim udanym ładowaniu, a ETL spokojnie pracuje na właściwym \"Warehouse\". Po udanym ładowaniu przesuwasz snapshot na nowy czas.\n\n**Restore points** to punkty przywracania całego \"Warehouse\". System tworzy je automatycznie co 8 godzin (gdy \"Warehouse\" jest aktywny), a Ty możesz tworzyć własne, np. przed dużym wdrożeniem. **Restore in place** nadpisuje \"Warehouse\" stanem z wybranego punktu, co przydaje się przy poważnej awarii."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Funkcja",
+      "Zakres",
+      "Zapis?",
+      "Typowe użycie"
+     ],
+     "rows": [
+      [
+       "Time travel",
+       "Zapytanie (wszystkie tabele w nim)",
+       "Tylko odczyt",
+       "Audyt, porównania, raport na stan z wczoraj"
+      ],
+      [
+       "Table clone",
+       "Jedna lub kilka tabel",
+       "Klon jest zapisywalny",
+       "Testy, naprawa po błędzie, archiwum stanu"
+      ],
+      [
+       "Warehouse snapshot",
+       "Cały Warehouse",
+       "Tylko odczyt",
+       "Stabilne raporty w trakcie ETL"
+      ],
+      [
+       "Restore point + restore in place",
+       "Cały Warehouse",
+       "Nadpisuje Warehouse",
+       "Odtworzenie po awarii lub złym wdrożeniu"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Którą supermoc wybrać?",
+     "caption": "Szybka ściąga decyzyjna.",
+     "root": {
+      "label": "Czego potrzebujesz?",
+      "children": [
+       {
+        "label": "Podgląd przeszłości",
+        "children": [
+         {
+          "label": "Time travel",
+          "sub": "OPTION FOR TIMESTAMP AS OF"
+         }
+        ]
+       },
+       {
+        "label": "Kopii tabeli do pracy",
+        "children": [
+         {
+          "label": "Table clone",
+          "sub": "AS CLONE OF [AT ...]"
+         }
+        ]
+       },
+       {
+        "label": "Stabilnego widoku na ETL",
+        "children": [
+         {
+          "label": "Warehouse snapshot",
+          "sub": "roll forward po ładowaniu"
+         }
+        ]
+       },
+       {
+        "label": "Cofnąć cały Warehouse",
+        "children": [
+         {
+          "label": "Restore in place",
+          "sub": "z restore point"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Statystyki i wydajność"
+    },
+    {
+     "type": "text",
+     "text": "Optymalizator zapytań wybiera plan na podstawie **statystyk** (histogramy wartości, liczba wierszy, średnie długości kolumn). Fabric tworzy i aktualizuje je **automatycznie** w momencie zapytania. Możesz też ręcznie tworzyć i odświeżać statystyki jednokolumnowe (`CREATE STATISTICS`, `UPDATE STATISTICS`), np. po dużym ładowaniu, żeby pierwsze zapytania użytkowników nie czekały na ich wyliczenie.\n\nPierwsze wykonanie zapytania bywa wolniejsze. To **cold start**: dane są pobierane z \"OneLake\" do pamięci i dysku lokalnego, statystyki są liczone, a węzły uruchamiane. Kolejne wykonania korzystają z cache. Tabele w \"Warehouse\" są domyślnie zapisywane z V-Order, a kompaktowanie plików odbywa się automatycznie."
+    },
+    {
+     "type": "linechart",
+     "title": "Cold start vs warm cache (ilustracyjnie)",
+     "caption": "Czas tego samego zapytania w kolejnych wykonaniach. Pierwsze płaci za cache i statystyki.",
+     "xLabel": "Numer wykonania",
+     "yLabel": "Czas (s)",
+     "series": [
+      {
+       "name": "Bez ręcznych statystyk",
+       "points": [
+        [
+         1,
+         14
+        ],
+        [
+         2,
+         4
+        ],
+        [
+         3,
+         3.2
+        ],
+        [
+         4,
+         3
+        ],
+        [
+         5,
+         3
+        ]
+       ]
+      },
+      {
+       "name": "Statystyki odświeżone po ładowaniu",
+       "points": [
+        [
+         1,
+         9
+        ],
+        [
+         2,
+         3.8
+        ],
+        [
+         3,
+         3.1
+        ],
+        [
+         4,
+         3
+        ],
+        [
+         5,
+         3
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Typy danych to też wydajność",
+     "text": "Dokumentacja wydajności podkreśla dopasowanie typów w złączeniach i filtrach: jeśli łączysz `customer_id` typu `VARCHAR` z kolumną `INT`, silnik musi konwertować miliony wartości. Używaj najmniejszych sensownych typów (`INT` zamiast `BIGINT`, `VARCHAR(50)` zamiast `VARCHAR(MAX)`) i tych samych typów po obu stronach złączenia."
+    },
+    {
+     "type": "order",
+     "title": "Ułóż kroki naprawy po błędnym UPDATE",
+     "prompt": "Ktoś zepsuł ceny w `dim_product` o 16:35 UTC. Ułóż kroki naprawy.",
+     "items": [
+      "Ustal moment sprzed błędu (np. z historii zapytań)",
+      "Sprawdź dane time travelem na ten moment",
+      "Utwórz klon tabeli z tego momentu",
+      "Napraw ceny w tabeli produkcyjnej na podstawie klonu",
+      "Usuń klon, gdy nie jest już potrzebny"
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "\"Zrób klona i testuj\" (zero-copy clone przed eksperymentem). \"Cofnij się time travelem na wczoraj\". \"Raporty wiszą na snapshocie, przesuwamy go po ETL-u\". \"Zrób restore point przed deploymentem\". \"Pierwsze zapytanie zawsze muli, to cold start\"."
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: supermoce Warehouse",
+     "cards": [
+      {
+       "front": "Retencja",
+       "back": "Domyślnie 30 dni, konfigurowalna 1-120 dni; ogranicza time travel i klony w przeszłość"
+      },
+      {
+       "front": "FOR TIMESTAMP AS OF",
+       "back": "Wskazówka OPTION do odczytu danych z przeszłości (UTC, tylko odczyt)"
+      },
+      {
+       "front": "AS CLONE OF",
+       "back": "Zero-copy klon tabeli: kopiuje metadane, pliki wspólne, klon niezależny"
+      },
+      {
+       "front": "Warehouse snapshot",
+       "back": "Tylko do odczytu obraz całego Warehouse w danym momencie, z możliwością roll forward"
+      },
+      {
+       "front": "Restore point",
+       "back": "Punkt przywracania Warehouse: systemowy co 8 h lub tworzony przez użytkownika"
+      },
+      {
+       "front": "Cold start",
+       "back": "Wolniejsze pierwsze wykonanie zapytania z powodu ładowania cache i statystyk"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "\"Warehouse\" przechowuje historię zmian przez okres retencji: domyślnie 30 dni, konfigurowalnie od 1 do 120.",
+      "Time travel (`OPTION (FOR TIMESTAMP AS OF ...)`) czyta przeszłość, tylko do odczytu.",
+      "Clone (`AS CLONE OF`) tworzy niezależną kopię tabeli bez kopiowania plików, także z momentu w przeszłości.",
+      "\"Warehouse snapshot\" daje stabilny obraz całej hurtowni na czas ETL, a restore points i restore in place cofają cały \"Warehouse\".",
+      "Statystyki są automatyczne, ale ręczne odświeżenie po dużym ładowaniu skraca cold start."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Time travel",
+     "definition": "Odpytywanie danych w stanie z przeszłości, w Warehouse przez OPTION (FOR TIMESTAMP AS OF ...)."
+    },
+    {
+     "term": "Data retention (Warehouse)",
+     "definition": "Okres przechowywania historii zmian w Warehouse; domyślnie 30 dni, konfigurowalny od 1 do 120 dni."
+    },
+    {
+     "term": "Zero-copy clone",
+     "definition": "Klon tabeli tworzony przez skopiowanie metadanych; pliki danych są współdzielone do czasu zmian."
+    },
+    {
+     "term": "Warehouse snapshot",
+     "definition": "Tylko do odczytu, podrzędny element pokazujący cały Warehouse w danym momencie; można go przesunąć do przodu."
+    },
+    {
+     "term": "Restore point",
+     "definition": "Punkt przywracania Warehouse, tworzony automatycznie przez system lub ręcznie przez użytkownika."
+    },
+    {
+     "term": "Restore in place",
+     "definition": "Operacja nadpisująca Warehouse stanem z wybranego restore point."
+    },
+    {
+     "term": "Statistics",
+     "definition": "Obiekty opisujące rozkład danych w kolumnach, używane przez optymalizator do wyboru planu zapytania."
+    },
+    {
+     "term": "Cold start",
+     "definition": "Wolniejsze pierwsze wykonanie zapytania, gdy dane i statystyki nie są jeszcze w pamięci podręcznej."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Clone table in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/clone-table",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak działa zero-copy clone, uprawnienia i dziedziczenie zabezpieczeń."
+    },
+    {
+     "title": "Query data as it existed in the past (time travel)",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/time-travel",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Składnia, retencja i scenariusze time travel."
+    },
+    {
+     "title": "Warehouse snapshots",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/warehouse-snapshot",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Czym jest snapshot, roll forward i porównanie z SQL analytics endpoint."
+    },
+    {
+     "title": "Restore in-place of a warehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/restore-in-place",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "Restore points systemowe i użytkownika oraz przywracanie."
+    },
+    {
+     "title": "Statistics in Fabric Data Warehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/statistics",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Statystyki automatyczne i ręczne w Warehouse."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f04-l4-q1",
+     "type": "single",
+     "question": "Domyślna retencja wynosi 30 dni. Analityk chce utworzyć klon tabeli ze stanu sprzed 45 dni. Co się stanie?",
+     "options": [
+      "Fabric utworzy klon z najstarszego dostępnego momentu bez ostrzeżenia",
+      "Klon powstanie, ale będzie pusty",
+      "Klon zostanie utworzony",
+      "Operacja zakończy się błędem, bo moment jest poza okresem retencji"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Klon w przeszłość jest możliwy tylko w okresie retencji. Żądanie spoza okresu kończy się błędem. Jeśli taka historia jest potrzebna, trzeba wcześniej wydłużyć retencję (maksymalnie do 120 dni)."
+    },
+    {
+     "id": "f04-l4-q2",
+     "type": "truefalse",
+     "question": "Wynik zapytania z `OPTION (FOR TIMESTAMP AS OF ...)` można bezpośrednio wykorzystać w poleceniu `UPDATE` tabeli.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Time travel jest tylko do odczytu, więc w takiej instrukcji nie użyjesz `INSERT`, `UPDATE` ani `DELETE`. Jeśli chcesz pracować na danych z przeszłości, utwórz klon z tego momentu."
+    },
+    {
+     "id": "f04-l4-q3",
+     "type": "single",
+     "question": "Raporty mają pokazywać spójny stan po ostatnim udanym ładowaniu, nawet gdy nocny ETL trwa kilka godzin. Co wybierzesz?",
+     "options": [
+      "Klon każdej tabeli co godzinę",
+      "Restore in place co noc",
+      "Wyłączenie ETL w godzinach pracy",
+      "Warehouse snapshot przesuwany po każdym udanym ładowaniu"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Snapshot daje tylko do odczytu, stabilny obraz całego \"Warehouse\", który przesuwasz do przodu po udanym ładowaniu. Klony wszystkich tabel są uciążliwe, a restore in place nadpisuje hurtownię."
+    },
+    {
+     "id": "f04-l4-q4",
+     "type": "multi",
+     "question": "Które stwierdzenia o zero-copy clone w Fabric \"Warehouse\" są prawdziwe?",
+     "options": [
+      "Kopiuje metadane, a pliki danych są współdzielone",
+      "Zmiany w źródle po utworzeniu klonu są widoczne w klonie",
+      "Można go utworzyć ze stanu w przeszłości w okresie retencji",
+      "Dziedziczy RLS i maskowanie danych ze źródła"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "Klon kopiuje metadane, może pochodzić z przeszłości w okresie retencji i dziedziczy zabezpieczenia. Po utworzeniu jest niezależny, więc zmiany w źródle nie są w nim widoczne."
+    },
+    {
+     "id": "f04-l4-q5",
+     "type": "single",
+     "question": "Po dużym nocnym ładowaniu pierwsze poranne zapytania użytkowników są wyraźnie wolniejsze. Co pomoże?",
+     "options": [
+      "Ręczne `UPDATE STATISTICS` dla kluczowych kolumn po ładowaniu",
+      "Utworzenie indeksów klastrowanych",
+      "Wyłączenie V-Order",
+      "Skrócenie retencji do 1 dnia"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Odświeżenie statystyk po ładowaniu sprawia, że zapytania nie muszą ich liczyć przy pierwszym wykonaniu, co skraca cold start. Indeksów w Fabric \"Warehouse\" się nie tworzy, a V-Order i retencja nie są tu przyczyną."
+    }
+   ]
+  },
+  {
+   "id": "f04-l5",
+   "title": "Bezpieczeństwo w \"Warehouse\": obiekty, wiersze, kolumny i maskowanie",
+   "subtitle": "GRANT, RLS, CLS i DDM: znajome narzędzia z SQL Servera, nowe konsekwencje dla Power BI.",
+   "minutes": 30,
+   "objectives": [
+    "Opiszesz warstwy dostępu: role \"workspace\", uprawnienia elementu i uprawnienia SQL",
+    "Skonfigurujesz bezpieczeństwo na poziomie obiektów, wierszy (RLS) i kolumn (CLS)",
+    "Zastosujesz dynamic data masking i wyjaśnisz, dlaczego to nie jest szyfrowanie",
+    "Przewidzisz wpływ RLS i CLS w \"Warehouse\" na modele \"Direct Lake\""
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Dyrektor HR pyta: \"Czy kierownik regionu Północ zobaczy w raportach wynagrodzenia z regionu Południe?\". W Power BI odpowiedziałbyś: \"Nie, mamy RLS w modelu\". Ale w Fabric analitycy mogą też odpytać \"Warehouse\" bezpośrednio z SSMS albo Excela, z pominięciem modelu.\n\nDlatego bezpieczeństwo danych trzeba umieć ustawić także na poziomie SQL. W tej lekcji poznasz cztery narzędzia: uprawnienia do obiektów, RLS, CLS i maskowanie. Zobaczysz też, jak wpływają na Power BI."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Biurowiec z kartami dostępu",
+     "text": "Rola w \"workspace\" to **karta wstępu do budynku**. Uprawnienia do elementu to **klucz do konkretnego piętra**. **Object-level security** decyduje, do których pokoi wejdziesz. **Row-level security** sprawia, że w szafie widzisz tylko segregatory swojego działu. **Column-level security** zakleja w dokumentach całe rubryki. **Dynamic data masking** to czarny marker na części numeru: widzisz `XXXX-XXXX-1234`, ale oryginał w archiwum jest nienaruszony."
+    },
+    {
+     "type": "heading",
+     "text": "Warstwy dostępu"
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Warstwy bezpieczeństwa Warehouse",
+     "caption": "Od ogółu do szczegółu. Każda kolejna warstwa zawęża to, co pozwoliła poprzednia.",
+     "items": [
+      {
+       "label": "Role w workspace",
+       "sub": "Admin, Member, Contributor, Viewer"
+      },
+      {
+       "label": "Uprawnienia elementu",
+       "sub": "Read, ReadData, ReadAll, Write..."
+      },
+      {
+       "label": "Object-level security",
+       "sub": "GRANT/DENY na tabele, widoki"
+      },
+      {
+       "label": "Row-level security",
+       "sub": "filtr wierszy per użytkownik"
+      },
+      {
+       "label": "Column-level + masking",
+       "sub": "ukryte lub zamaskowane kolumny"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Role w \"workspace\" (Admin, Member, Contributor) dają bardzo szerokie uprawnienia, w tym pełny dostęp do danych. Rola Viewer pozwala czytać dane przez SQL. Dlatego konsumentów danych często **nie dodaje się do \"workspace\"**, tylko **udostępnia się im konkretny element** (Share) z wybranymi uprawnieniami, a szczegóły zawęża T-SQL-em.\n\nPrzy udostępnianiu \"Warehouse\" wybierasz m.in., czy odbiorca może czytać dane przez SQL (ReadData), czytać pliki w \"OneLake\" (ReadAll, np. Sparkiem) i budować raporty na domyślnym modelu (Build). To ważne, bo reguły T-SQL działają tylko dla dostępu przez SQL."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Uprawnienia SQL nie chronią plików",
+     "text": "RLS, CLS i maskowanie w \"Warehouse\" działają **tylko dla zapytań przez silnik SQL**. Jeśli ktoś ma uprawnienie ReadAll i czyta pliki Delta bezpośrednio z \"OneLake\" (np. Sparkiem), reguły SQL go nie ograniczą. Wrażliwe dane chroń więc także uprawnieniami elementu, rolami i \"OneLake security\" (moduł 2 i 10)."
+    },
+    {
+     "type": "heading",
+     "text": "Object-level security: GRANT, DENY, REVOKE"
+    },
+    {
+     "type": "text",
+     "text": "Klasyczny T-SQL działa tak jak w SQL Serverze. `GRANT SELECT ON SCHEMA::gold TO [analitycy@firma.pl]` daje odczyt całego schematu. `DENY SELECT ON dbo.salaries TO ...` blokuje tabelę, nawet jeśli dostęp wynikałby z innej reguły. Można nadawać uprawnienia do tabel, widoków, funkcji, procedur i schematów, a także tworzyć role bazodanowe. Użytkownicy to tożsamości Microsoft Entra ID (użytkownicy, grupy, service principals)."
+    },
+    {
+     "type": "heading",
+     "text": "Row-level security"
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "T-SQL: RLS według regionu",
+     "code": "CREATE SCHEMA sec;\nGO\nCREATE FUNCTION sec.fn_region_filter(@region VARCHAR(20))\nRETURNS TABLE WITH SCHEMABINDING\nAS RETURN\n  SELECT 1 AS ok\n  FROM   dbo.user_region AS ur\n  WHERE  ur.region = @region\n    AND  ur.user_email = USER_NAME();\nGO\nCREATE SECURITY POLICY sec.region_policy\n  ADD FILTER PREDICATE sec.fn_region_filter(region) ON dbo.fact_sales\n  WITH (STATE = ON);",
+     "caption": "Funkcja predykatu zwraca wiersz tylko wtedy, gdy region z tabeli faktów jest przypisany do zalogowanego użytkownika w tabeli mapującej `user_region` (`USER_NAME()` zwraca jego login Entra). Polityka bezpieczeństwa podpina ją jako filtr do `fact_sales`. Od teraz każde zapytanie SQL zwraca tylko wiersze z regionów użytkownika. To ten sam wzorzec, który znasz z dynamicznego RLS w DAX z `USERPRINCIPALNAME()`."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f04-l5-c1",
+      "type": "single",
+      "question": "Ustawiłeś RLS na `fact_sales` w \"Warehouse\". Kierownik z rolą Viewer czyta dane przez SSMS. Co zobaczy?",
+      "options": [
+       "Błąd dostępu do tabeli",
+       "Wszystkie wiersze, ale zamaskowane",
+       "Wszystkie wiersze, bo Viewer omija RLS",
+       "Tylko wiersze z regionów przypisanych mu w tabeli mapującej"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "RLS filtruje wiersze dla zapytań przez SQL, niezależnie od narzędzia klienckiego. Kierownik zobaczy tylko swoje regiony. RLS nie zgłasza błędu, tylko po cichu filtruje."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Column-level security i dynamic data masking"
+    },
+    {
+     "type": "text",
+     "text": "**CLS** realizujesz zwykłym `GRANT SELECT` z listą kolumn, np. `GRANT SELECT ON dbo.employees (employee_id, name, department) TO [analitycy]`. Kolumny spoza listy są niedostępne: `SELECT *` zakończy się błędem, a zapytanie o dozwolone kolumny zadziała.\n\n**Dynamic data masking (DDM)** nie blokuje kolumny, tylko **maskuje jej wartości** w wynikach zapytań dla użytkowników bez uprawnienia `UNMASK`. Masz do wyboru funkcje `default()`, `email()`, `random()` i `partial()`. Dane w tabeli pozostają niezmienione."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Mechanizm",
+      "Co robi",
+      "Przykład",
+      "Uwaga"
+     ],
+     "rows": [
+      [
+       "Object-level (GRANT/DENY)",
+       "Dostęp do całych obiektów",
+       "DENY SELECT ON dbo.salaries",
+       "Najprostszy i najmocniejszy"
+      ],
+      [
+       "RLS",
+       "Filtruje wiersze",
+       "Kierownik widzi swój region",
+       "Cichy filtr, bez błędu"
+      ],
+      [
+       "CLS",
+       "Blokuje wybrane kolumny",
+       "Brak dostępu do kolumny salary",
+       "SELECT * kończy się błędem"
+      ],
+      [
+       "DDM",
+       "Maskuje wartości w wyniku",
+       "jXXX@XXXX.com, XXXX-1234",
+       "To nie szyfrowanie, tylko maska wyniku"
+      ]
+     ]
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "T-SQL: CLS i maskowanie",
+     "code": "-- CLS: analitycy widzą tylko wybrane kolumny\nGRANT SELECT ON dbo.employees (employee_id, full_name, department)\n  TO [hr_analysts@contoso.com];\n\n-- DDM: maskowanie e-maila i numeru telefonu\nALTER TABLE dbo.customers\n  ALTER COLUMN email ADD MASKED WITH (FUNCTION = 'email()');\nALTER TABLE dbo.customers\n  ALTER COLUMN phone ADD MASKED WITH (FUNCTION = 'partial(0,\"XXX-XXX-\",3)');\n\n-- Wybrani mogą zobaczyć oryginał\nGRANT UNMASK TO [customer_service@contoso.com];",
+     "caption": "Pierwsze polecenie ogranicza grupę HR do trzech kolumn tabeli pracowników. Kolejne dodają maski: e-mail w formacie `aXXX@XXXX.com` i telefon z widocznymi tylko trzema ostatnimi cyframi. Na końcu dział obsługi klienta dostaje `UNMASK`, więc widzi pełne dane."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Maskowanie to nie szyfrowanie",
+     "text": "DDM ukrywa wartości w wynikach, ale użytkownik z prawem do zapytań ad hoc może próbować wnioskować wartości, np. filtrując `WHERE salary > 10000`. DDM chroni przed przypadkowym podglądem, a nie przed zdeterminowanym atakującym. Naprawdę wrażliwe kolumny chroń przez CLS lub nie udostępniaj ich wcale."
+    },
+    {
+     "type": "heading",
+     "text": "Konsekwencje dla Power BI"
+    },
+    {
+     "type": "text",
+     "text": "To najważniejsza część dla Ciebie. Dokumentacja mówi jasno: gdy model Power BI w trybie \"Direct Lake\" czyta tabelę z \"Warehouse\", na której jest RLS lub CLS, zapytania **przechodzą w DirectQuery**, żeby uszanować reguły SQL (to dotyczy Direct Lake on SQL). Tracisz wtedy wydajność Direct Lake.\n\nDlatego w wielu projektach stosuje się zasadę: **RLS dla raportów definiuj w \"semantic model\"** (role DAX, jak dotąd), a RLS i CLS w \"Warehouse\" stosuj dla dostępu SQL (analitycy, narzędzia, aplikacje). Szczegółowo porównamy te podejścia w modułach 8 i 10."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "RLS w semantic model (DAX)",
+      "points": [
+       "Działa dla raportów i zapytań przez model",
+       "Zachowuje wydajność Direct Lake",
+       "Nie chroni przed bezpośrednim dostępem SQL",
+       "Znane narzędzie dla dewelopera Power BI"
+      ]
+     },
+     "right": {
+      "title": "RLS w Warehouse (T-SQL)",
+      "points": [
+       "Działa dla każdego zapytania przez SQL",
+       "Dla Direct Lake on SQL wymusza DirectQuery",
+       "Chroni dane w SSMS, Excelu i aplikacjach",
+       "Jedno miejsce definicji dla wszystkich narzędzi SQL"
+      ]
+     }
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj wymaganie do mechanizmu",
+     "pairs": [
+      {
+       "left": "Nikt poza HR nie widzi tabeli salaries",
+       "right": "DENY / brak GRANT"
+      },
+      {
+       "left": "Kierownik widzi tylko swój region",
+       "right": "Row-level security"
+      },
+      {
+       "left": "Analitycy nie widzą kolumny PESEL",
+       "right": "Column-level security"
+      },
+      {
+       "left": "Konsultanci widzą e-mail częściowo",
+       "right": "Dynamic data masking"
+      },
+      {
+       "left": "Dostęp tylko do jednego elementu",
+       "right": "Share z uprawnieniami elementu"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Firma chce, by kierownicy regionów widzieli tylko swoje dane zarówno w raportach Power BI (Direct Lake), jak i w Excelu podłączonym do \"Warehouse\". Jak to zaprojektujesz, żeby nie stracić wydajności raportów?",
+     "answer": "Jedna tabela mapująca użytkowników na regiony w gold (źródło prawdy). Na jej podstawie: (1) RLS w \"semantic model\" (rola DAX z `USERPRINCIPALNAME()`), dzięki czemu raporty zostają w Direct Lake. (2) RLS w \"Warehouse\" (security policy) dla dostępu SQL z Excela i SSMS. Model łączy się z \"Warehouse\" tożsamością (np. fixed identity lub connection z kontem technicznym) wyłączoną z RLS w SQL albo z dostępem do wszystkich wierszy, żeby nie wpaść w DirectQuery, a filtrowanie dla użytkowników raportów robi rola DAX. Szczegóły tożsamości i trybów Direct Lake poznasz w module 8."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "\"Daj im share na warehouse, nie dodawaj do workspace'u\". \"RLS robimy w modelu, w SQL tylko dla power userów\". \"Po włączeniu RLS w warehouse Direct Lake poleciał w DirectQuery\". \"Zamaskuj PII\" (PII to dane osobowe). \"Mamy tabelę security mapping\"."
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: bezpieczeństwo Warehouse",
+     "cards": [
+      {
+       "front": "GRANT / DENY / REVOKE",
+       "back": "Polecenia nadające, blokujące i cofające uprawnienia do obiektów"
+      },
+      {
+       "front": "Security policy",
+       "back": "Obiekt RLS podpinający funkcję predykatu jako filtr do tabeli"
+      },
+      {
+       "front": "CLS",
+       "back": "GRANT SELECT z listą kolumn; pozostałe kolumny są niedostępne"
+      },
+      {
+       "front": "DDM",
+       "back": "Maskowanie wartości w wynikach; UNMASK pozwala zobaczyć oryginał"
+      },
+      {
+       "front": "ReadAll",
+       "back": "Uprawnienie do odczytu plików w OneLake, omijające reguły SQL"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Bezpieczeństwo jest warstwowe: role \"workspace\", uprawnienia elementu (Share), uprawnienia T-SQL.",
+      "Object-level security (GRANT/DENY) kontroluje dostęp do tabel, widoków i procedur.",
+      "RLS to funkcja predykatu i security policy, CLS to GRANT na kolumny, DDM maskuje wartości (nie szyfruje).",
+      "Reguły SQL nie chronią przed dostępem do plików w \"OneLake\" (np. przez ReadAll i Sparka).",
+      "RLS i CLS w \"Warehouse\" powodują, że \"Direct Lake on SQL\" przechodzi w DirectQuery. Dla raportów często lepiej definiować RLS w \"semantic model\"."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Object-level security",
+     "definition": "Kontrola dostępu do obiektów bazy (tabel, widoków, procedur, schematów) za pomocą GRANT, DENY i REVOKE."
+    },
+    {
+     "term": "Row-level security (RLS)",
+     "definition": "Filtrowanie wierszy zwracanych użytkownikowi na podstawie funkcji predykatu podpiętej przez security policy."
+    },
+    {
+     "term": "Column-level security (CLS)",
+     "definition": "Ograniczenie dostępu do wybranych kolumn tabeli przez GRANT SELECT z listą kolumn."
+    },
+    {
+     "term": "Dynamic data masking (DDM)",
+     "definition": "Maskowanie wartości kolumn w wynikach zapytań dla użytkowników bez uprawnienia UNMASK; dane w tabeli się nie zmieniają."
+    },
+    {
+     "term": "Security policy",
+     "definition": "Obiekt T-SQL, który łączy funkcję predykatu z tabelą i włącza RLS."
+    },
+    {
+     "term": "Item permissions",
+     "definition": "Uprawnienia nadawane do konkretnego elementu Fabric przy udostępnianiu (np. ReadData, ReadAll, Build)."
+    },
+    {
+     "term": "UNMASK",
+     "definition": "Uprawnienie pozwalające widzieć oryginalne wartości kolumn objętych maskowaniem."
+    },
+    {
+     "term": "PII",
+     "definition": "Personally identifiable information: dane pozwalające zidentyfikować osobę, np. e-mail, PESEL, telefon."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Secure your Fabric Data Warehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/security",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Przegląd wszystkich warstw bezpieczeństwa Warehouse."
+    },
+    {
+     "title": "Row-level security in Fabric Data Warehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/row-level-security",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "RLS, predykaty i wpływ na Direct Lake."
+    },
+    {
+     "title": "Column-level security in Fabric Data Warehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/column-level-security",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 8,
+     "note": "CLS przez GRANT na kolumny."
+    },
+    {
+     "title": "Dynamic data masking in Fabric Data Warehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/dynamic-data-masking",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Funkcje maskujące i uprawnienie UNMASK."
+    },
+    {
+     "title": "Secure a Microsoft Fabric data warehouse",
+     "url": "https://learn.microsoft.com/en-us/training/modules/secure-data-warehouse-in-microsoft-fabric/",
+     "kind": "course",
+     "source": "Microsoft Learn (DP-600)",
+     "minutes": 45,
+     "note": "Moduł z ćwiczeniami RLS, CLS i DDM."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f04-l5-q1",
+     "type": "single",
+     "question": "Analityk z uprawnieniem ReadAll czyta pliki Delta tabeli `fact_sales` z \"Warehouse\" w notebooku Sparka. Na tabeli jest RLS. Co zobaczy?",
+     "options": [
+      "Zamaskowane wartości",
+      "Tylko swoje wiersze, bo RLS działa wszędzie",
+      "Wszystkie wiersze, bo RLS w Warehouse działa tylko dla zapytań przez SQL",
+      "Błąd, bo Spark nie czyta Warehouse"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Reguły T-SQL obowiązują tylko przy dostępie przez silnik SQL. Odczyt plików w \"OneLake\" (ReadAll) je omija, dlatego uprawnienia do plików trzeba nadawać ostrożnie."
+    },
+    {
+     "id": "f04-l5-q2",
+     "type": "single",
+     "question": "Model \"Direct Lake on SQL\" korzysta z tabeli z RLS w \"Warehouse\". Czego się spodziewać?",
+     "options": [
+      "Zapytania przejdą w DirectQuery, by uszanować RLS",
+      "RLS zostanie zignorowany",
+      "Model nie da się zapisać",
+      "RLS zamieni się automatycznie w rolę DAX"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Dokumentacja Microsoft mówi, że w takiej sytuacji zapytania Power BI przechodzą w DirectQuery, żeby egzekwować RLS. Dlatego RLS dla raportów często definiuje się w modelu."
+    },
+    {
+     "id": "f04-l5-q3",
+     "type": "truefalse",
+     "question": "Dynamic data masking szyfruje dane w tabeli, więc nawet administrator nie zobaczy oryginalnych wartości.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. DDM maskuje tylko wyniki zapytań dla użytkowników bez `UNMASK`. Dane w tabeli są niezmienione, a uprzywilejowani użytkownicy widzą oryginał."
+    },
+    {
+     "id": "f04-l5-q4",
+     "type": "single",
+     "question": "Grupa analityków nie może widzieć kolumny `salary`, ale ma korzystać z reszty tabeli `employees`. Najprostsze rozwiązanie w T-SQL to:",
+     "options": [
+      "Column-level security: GRANT SELECT na liście dozwolonych kolumn",
+      "Row-level security",
+      "Usunięcie kolumny z tabeli",
+      "Dynamic data masking z funkcją random()"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "CLS ogranicza dostęp do wybranych kolumn. RLS filtruje wiersze, usunięcie kolumny psuje innych odbiorców, a maskowanie wciąż pozwala na wnioskowanie wartości przez filtry."
+    },
+    {
+     "id": "f04-l5-q5",
+     "type": "multi",
+     "question": "Które elementy budują RLS w Fabric \"Warehouse\"?",
+     "options": [
+      "CREATE SECURITY POLICY z FILTER PREDICATE",
+      "Rola DAX w modelu",
+      "Tabela mapująca użytkowników na zakres danych (typowy wzorzec)",
+      "Funkcja tabelaryczna inline (predykat)"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "RLS w T-SQL to funkcja predykatu i security policy, a typowy wzorzec korzysta z tabeli mapującej. Rola DAX to RLS w \"semantic model\", czyli osobny mechanizm."
+    }
+   ]
+  },
+  {
+   "id": "f04-l6",
+   "title": "Migracje i \"SQL database in Fabric\": co gdzie pasuje",
+   "subtitle": "Z Synapse, z SQL Servera, z Datamartu, a dla aplikacji: baza operacyjna w Fabric.",
+   "minutes": 30,
+   "objectives": [
+    "Zaplanujesz migrację z Azure Synapse dedicated SQL pool lub hurtowni SQL Server do Fabric \"Warehouse\"",
+    "Opiszesz rolę \"Migration Assistant\" i typowe zmiany w kodzie T-SQL przy migracji",
+    "Wyjaśnisz, czym jest \"SQL database in Fabric\" i czym różni się od \"Warehouse\" oraz \"Mirroring\"",
+    "Dobierzesz właściwy element do scenariusza: OLTP, OLAP, replika istniejącej bazy"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Twoja firma ma trzy \"dziedzictwa\": hurtownię w Azure Synapse dedicated SQL pool z 400 procedurami, hurtownię na SQL Server 2016 on-premises zasilaną przez SSIS i dwa \"Datamarty\" w Power BI, które ktoś kiedyś zrobił \"na szybko\". Do tego zespół aplikacyjny pyta, czy może trzymać bazę nowej aplikacji \"gdzieś w Fabric\".\n\nTa lekcja to mapa: co przenieść do \"Warehouse\", czego nie ruszać, a co odbić lustrzanie, i kiedy sięgnąć po \"SQL database in Fabric\". Głębszym historiom migracji poświęcimy jeszcze lekcję w module 12."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Przeprowadzka firmy do nowego biurowca",
+     "text": "Archiwum (hurtownia Synapse, SQL Server DW) przenosisz w całości do nowego **archiwum** w biurowcu (\"Warehouse\"), zostawiając stare regały (indeksy, dystrybucje), bo nowe są samoorganizujące się. Kancelaria, która stale wystawia dokumenty (aplikacja OLTP), dostaje własne **biuro obsługi klienta** (\"SQL database in Fabric\"). A oddział, który zostaje w starym budynku (baza źródłowa, której nie przenosisz), dostaje **kamerę z podglądem na żywo** (\"Mirroring\"): widzisz, co się dzieje, bez przeprowadzki."
+    },
+    {
+     "type": "heading",
+     "text": "Gdzie co pasuje"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Scenariusz",
+      "Element Fabric",
+      "Dlaczego"
+     ],
+     "rows": [
+      [
+       "Hurtownia analityczna (Synapse dedicated, SQL Server DW)",
+       "Warehouse",
+       "T-SQL, transakcje, OLAP, Delta w OneLake"
+      ],
+      [
+       "Nowa aplikacja z zapisami pojedynczych rekordów",
+       "SQL database in Fabric",
+       "Silnik Azure SQL Database, OLTP, auto-replikacja do OneLake"
+      ],
+      [
+       "Istniejąca baza (Azure SQL, SQL Server, Snowflake), która zostaje",
+       "Mirroring",
+       "Replika near real-time bez migracji źródła"
+      ],
+      [
+       "Datamart w Power BI",
+       "Warehouse (+ semantic model)",
+       "Datamarty są wycofywane; Warehouse to następca"
+      ],
+      [
+       "Surowe pliki i data science",
+       "Lakehouse",
+       "Spark, Files, notebooki"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "Rodzina SQL w Fabric",
+     "caption": "Wszystkie te elementy mają SQL analytics endpoint i przechowują dane analityczne jako Delta w OneLake.",
+     "items": [
+      {
+       "label": "Warehouse",
+       "sub": "OLAP, T-SQL read-write"
+      },
+      {
+       "label": "SQL database",
+       "sub": "OLTP, silnik Azure SQL"
+      },
+      {
+       "label": "Mirrored database",
+       "sub": "replika zewnętrznej bazy"
+      },
+      {
+       "label": "Lakehouse",
+       "sub": "endpoint read-only nad Delta"
+      },
+      {
+       "label": "Warehouse snapshot",
+       "sub": "obraz WH w czasie"
+      }
+     ],
+     "center": "OneLake + silnik SQL"
+    },
+    {
+     "type": "heading",
+     "text": "Migracja z Synapse dedicated SQL pool"
+    },
+    {
+     "type": "text",
+     "text": "Synapse dedicated SQL pool to najbliższy krewny Fabric \"Warehouse\": ten sam dialekt T-SQL, podobne procedury, ten sam styl pracy. Główne różnice: w Fabric **nie ma dystrybucji ani indeksów**, typy danych są nieco węższe (lekcja 2), a niektóre konstrukcje (np. wyzwalacze, widoki zmaterializowane) nie są wspierane.\n\nMicrosoft udostępnia **Migration Assistant for Fabric Data Warehouse** (dostępny ogólnie). Importujesz projekt bazy (plik DACPAC), asystent konwertuje schemat i obiekty, wskazuje problemy i proponuje poprawki (także z pomocą Copilota). Dane kopiujesz osobno, np. przez \"Copy job\". Bezpośrednie połączenie ze źródłem zamiast DACPAC jest według dokumentacji w preview."
+    },
+    {
+     "type": "steps",
+     "title": "Migracja hurtowni krok po kroku",
+     "steps": [
+      {
+       "title": "Inwentaryzacja",
+       "text": "Lista obiektów (tabele, widoki, procedury, funkcje), wolumeny, zależności, raporty i procesy korzystające z hurtowni. Oznacz konstrukcje niewspierane w Fabric."
+      },
+      {
+       "title": "Schemat i kod",
+       "text": "Eksport DACPAC i import do \"Migration Assistant\". Usuń `DISTRIBUTION`, indeksy, zamień typy (`NVARCHAR` na `VARCHAR`, `DATETIME` na `DATETIME2`), popraw procedury według raportu asystenta."
+      },
+      {
+       "title": "Dane",
+       "text": "Kopiowanie historii przez \"Copy job\" lub \"pipeline\" (zwykle przez pliki Parquet w storage). Dla dużych tabel planuj kopiowanie partiami."
+      },
+      {
+       "title": "Procesy ETL",
+       "text": "Przepnij ładowanie na \"pipeline\", procedury i \"Copy job\". Pakiety SSIS możesz przepisać lub, tymczasowo, wywoływać z \"pipeline\"."
+      },
+      {
+       "title": "Walidacja",
+       "text": "Porównaj liczności i sumy kontrolne tabel między starą a nową hurtownią. Uruchom kluczowe raporty na obu."
+      },
+      {
+       "title": "Przełączenie",
+       "text": "Przepnij raporty i modele (najlepiej na \"Direct Lake\"), zamroź starą hurtownię, a po okresie przejściowym ją wyłącz."
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Przed i po: DDL z Synapse do Fabric",
+     "code": "-- Synapse dedicated SQL pool\nCREATE TABLE dbo.fact_sales (\n  order_id BIGINT NOT NULL, order_date DATETIME,\n  amount MONEY, note NVARCHAR(400)\n)\nWITH (DISTRIBUTION = HASH(order_id), CLUSTERED COLUMNSTORE INDEX);\n\n-- Fabric Warehouse\nCREATE TABLE dbo.fact_sales (\n  order_id BIGINT NOT NULL, order_date DATETIME2(3),\n  amount DECIMAL(19,4), note VARCHAR(400)\n);",
+     "caption": "Klauzula `WITH (DISTRIBUTION ..., CLUSTERED COLUMNSTORE INDEX)` znika, bo Fabric sam zarządza układem danych. `DATETIME` zamieniasz na `DATETIME2`, `MONEY` na `DECIMAL(19,4)` (tę samą precyzję), a `NVARCHAR` na `VARCHAR` (UTF-8). \"Migration Assistant\" robi większość takich zmian automatycznie, ale warto rozumieć, co i dlaczego się zmienia."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f04-l6-c1",
+      "type": "single",
+      "question": "Zespół migruje hurtownię z Synapse dedicated SQL pool. Co zrobi z klauzulą `DISTRIBUTION = HASH(customer_id)`?",
+      "options": [
+       "Zostawi ją bez zmian",
+       "Usunie ją, bo w Fabric Warehouse nie definiuje się dystrybucji",
+       "Zamieni na `PARTITION BY customer_id`",
+       "Zamieni na indeks klastrowany"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Fabric \"Warehouse\" nie ma dystrybucji ani indeksów, bo silnik sam zarządza układem danych. Klauzulę po prostu się usuwa, co robi też \"Migration Assistant\"."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "SQL Server on-premises i Datamarty"
+    },
+    {
+     "type": "text",
+     "text": "Hurtownię na **SQL Server** traktujesz podobnie jak Synapse: \"Migration Assistant\" obsługuje także bazy SQL Server i inne platformy T-SQL używane analitycznie. Dochodzi kwestia łączności: dane on-premises przenosisz przez on-premises data gateway (moduł 5). Jeśli bazę na razie zostawiasz, rozważ \"Mirroring\" dla SQL Server (GA), który utrzymuje replikę w \"OneLake\" bez przenoszenia źródła.\n\n**Datamarty** (funkcja Power BI Premium z wbudowaną bazą Azure SQL) są wycofywane. Microsoft zaleca przeniesienie ich do \"Warehouse\", który oferuje wszystko to, co Datamart, i dużo więcej."
+    },
+    {
+     "type": "heading",
+     "text": "SQL database in Fabric: baza operacyjna"
+    },
+    {
+     "type": "text",
+     "text": "**SQL database in Fabric** to transakcyjna baza danych (OLTP) w modelu SaaS, oparta na **tym samym silniku co Azure SQL Database**. Jest dostępna ogólnie od Ignite w listopadzie 2025. Tworzysz ją jak każdy element w \"workspace\", bez konfigurowania serwerów, a automatyczne strojenie (np. tworzenie indeksów) jest domyślnie włączone.\n\nNajważniejsza cecha: dane z bazy są **automatycznie replikowane do \"OneLake\" jako Delta** niemal w czasie rzeczywistym, a baza ma własny \"SQL analytics endpoint\". Aplikacja pisze do bazy OLTP, a analityka (Spark, \"Warehouse\", Power BI) czyta replikę, nie obciążając bazy produkcyjnej."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Warehouse",
+      "points": [
+       "OLAP: duże zapytania analityczne, ładowanie wsadowe",
+       "Dane zapisywane jako Delta w OneLake",
+       "Brak indeksów, dystrybucji i triggerów",
+       "Typy danych dopasowane do Parquet"
+      ]
+     },
+     "right": {
+      "title": "SQL database in Fabric",
+      "points": [
+       "OLTP: wiele małych transakcji z aplikacji",
+       "Silnik Azure SQL Database, indeksy, pełniejszy T-SQL",
+       "Auto-replikacja do OneLake jako Delta",
+       "Do aplikacji, formularzy, metadanych i konfiguracji ETL"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Praktyczne zastosowanie dla zespołu BI",
+     "text": "\"SQL database in Fabric\" świetnie nadaje się na **tabele konfiguracyjne i metadane** procesów: lista tabel do kopiowania w metadata-driven \"pipeline\", log uruchomień, ręczne korekty wprowadzane przez aplikację lub formularz (np. Power Apps). To miejsce na drobne, częste zapisy, które w \"Warehouse\" byłyby nieefektywne."
+    },
+    {
+     "type": "barchart",
+     "title": "Dopasowanie do obciążenia (ilustracyjnie, 1-10)",
+     "caption": "Subiektywna ocena dopasowania do typowego OLTP: tysiące małych zapisów z aplikacji.",
+     "bars": [
+      {
+       "label": "SQL database in Fabric",
+       "value": 10
+      },
+      {
+       "label": "Mirrored database (odczyt)",
+       "value": 3
+      },
+      {
+       "label": "Warehouse",
+       "value": 3
+      },
+      {
+       "label": "Lakehouse",
+       "value": 2
+      }
+     ],
+     "unit": "pkt"
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj scenariusz do elementu",
+     "pairs": [
+      {
+       "left": "Aplikacja zamówień z zapisami co sekundę",
+       "right": "SQL database in Fabric"
+      },
+      {
+       "left": "Snowflake zostaje, potrzebna analityka w Fabric",
+       "right": "Mirroring"
+      },
+      {
+       "left": "Hurtownia z Synapse dedicated pool",
+       "right": "Warehouse"
+      },
+      {
+       "left": "Stary Datamart w Power BI",
+       "right": "Warehouse + semantic model"
+      },
+      {
+       "left": "Logi JSON do data science",
+       "right": "Lakehouse"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Wróć do trzech \"dziedzictw\" z początku lekcji i zespołu aplikacyjnego. Zaproponuj docelowe miejsce dla każdego i kolejność prac.",
+     "answer": "Synapse dedicated pool do \"Warehouse\" przez \"Migration Assistant\" (DACPAC) i \"Copy job\" dla danych. To naturalny pierwszy krok, bo dialekt i model pracy są najbliższe. SQL Server DW: na start \"Mirroring\" lub kopiowanie przez gateway, żeby szybko mieć dane w \"OneLake\", a potem migracja logiki do \"Warehouse\" i wyłączenie SSIS. Datamarty: przeniesienie do \"Warehouse\" plus nowy \"semantic model\", bo funkcja jest wycofywana. Nowa aplikacja: \"SQL database in Fabric\" z automatyczną replikacją do \"OneLake\". Kolejność: najpierw to, co jest wycofywane (Datamarty) lub najdroższe (Synapse), potem SQL Server, a aplikacja może startować równolegle."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "\"Lift and shift z Synapse do Fabric DW\". \"Wrzuć DACPAC do Migration Assistanta\". \"Nie migrujemy bazy, tylko ją mirrorujemy\". \"Fabric SQL DB na metadane pipeline'ów\". \"Datamarty idą do kosza, przenosimy je do warehouse'u\"."
+    },
+    {
+     "type": "flashcards",
+     "title": "Fiszki: migracje i bazy",
+     "cards": [
+      {
+       "front": "Migration Assistant",
+       "back": "Narzędzie Fabric do migracji schematu i kodu hurtowni T-SQL (np. z DACPAC) do Warehouse"
+      },
+      {
+       "front": "DACPAC",
+       "back": "Plik z definicją schematu i obiektów bazy SQL, używany do migracji i wdrożeń"
+      },
+      {
+       "front": "SQL database in Fabric",
+       "back": "Baza OLTP w Fabric na silniku Azure SQL Database, z auto-replikacją do OneLake"
+      },
+      {
+       "front": "Mirroring",
+       "back": "Replika near real-time zewnętrznej bazy w OneLake, bez migracji źródła"
+      },
+      {
+       "front": "Datamart",
+       "back": "Wycofywana funkcja Power BI; następcą jest Warehouse"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Podsumowanie"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Hurtownie analityczne (Synapse dedicated, SQL Server DW) migrujesz do \"Warehouse\". Aplikacje OLTP trafiają do \"SQL database in Fabric\".",
+      "\"Migration Assistant\" (GA) konwertuje schemat i kod z DACPAC. Dane kopiujesz osobno, np. przez \"Copy job\".",
+      "Przy migracji usuwasz dystrybucje i indeksy oraz zamieniasz typy: `NVARCHAR` na `VARCHAR`, `DATETIME` na `DATETIME2`, `MONEY` na `DECIMAL`.",
+      "\"Mirroring\" to alternatywa, gdy źródło zostaje na miejscu.",
+      "\"SQL database in Fabric\" (GA od listopada 2025) to silnik Azure SQL z automatyczną replikacją do \"OneLake\" i własnym endpointem.",
+      "Datamarty są wycofywane, a ich następcą jest \"Warehouse\"."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Migration Assistant",
+     "definition": "Narzędzie Fabric Data Warehouse do migracji schematu i obiektów T-SQL (np. z pliku DACPAC) z Synapse dedicated SQL pool, SQL Server i innych."
+    },
+    {
+     "term": "DACPAC",
+     "definition": "Data-tier application package: plik z definicją schematu i obiektów bazy SQL."
+    },
+    {
+     "term": "Synapse dedicated SQL pool",
+     "definition": "Hurtownia MPP w Azure Synapse Analytics z dystrybucjami i indeksami; częste źródło migracji do Fabric Warehouse."
+    },
+    {
+     "term": "SQL database in Fabric",
+     "definition": "Transakcyjna baza danych SaaS w Fabric oparta na silniku Azure SQL Database, z automatyczną replikacją do OneLake."
+    },
+    {
+     "term": "Mirroring",
+     "definition": "Mechanizm utrzymujący niemal bieżącą replikę zewnętrznej bazy danych w OneLake jako Delta."
+    },
+    {
+     "term": "Datamart",
+     "definition": "Funkcja Power BI z wbudowaną bazą SQL, obecnie wycofywana na rzecz Fabric Warehouse."
+    },
+    {
+     "term": "Lift and shift",
+     "definition": "Migracja przenosząca rozwiązanie z minimalnymi zmianami logiki."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Migration Assistant for Fabric Data Warehouse",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/migration-assistant",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Jak działa asystent migracji, co migruje i czego nie."
+    },
+    {
+     "title": "Migration planning: Azure Synapse dedicated SQL pools to Fabric",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/migration-synapse-dedicated-sql-pool-planning",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Strategia i planowanie migracji z Synapse."
+    },
+    {
+     "title": "SQL database in Microsoft Fabric overview",
+     "url": "https://learn.microsoft.com/en-us/fabric/database/sql/overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Czym jest baza OLTP w Fabric i jak replikuje dane do OneLake."
+    },
+    {
+     "title": "Get started with data warehouses in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/training/modules/get-started-data-warehouse/",
+     "kind": "course",
+     "source": "Microsoft Learn (DP-600)",
+     "minutes": 40,
+     "note": "Podstawy Warehouse z ćwiczeniem, dobre przed migracją."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f04-l6-q1",
+     "type": "single",
+     "question": "Zespół aplikacyjny potrzebuje bazy dla nowej aplikacji z tysiącami małych transakcji na minutę, a dane mają być też dostępne do analityki w Fabric. Co polecasz?",
+     "options": [
+      "Datamart",
+      "Warehouse",
+      "SQL database in Fabric",
+      "Lakehouse z notebookiem zapisującym rekordy"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "\"SQL database in Fabric\" to baza OLTP na silniku Azure SQL z automatyczną replikacją do \"OneLake\". \"Warehouse\" i \"Lakehouse\" są analityczne, a Datamarty są wycofywane."
+    },
+    {
+     "id": "f04-l6-q2",
+     "type": "single",
+     "question": "Firma chce analizować w Fabric dane z bazy Snowflake, ale nie planuje jej migrować. Co wybrać?",
+     "options": [
+      "Mirroring",
+      "SQL database in Fabric",
+      "Ręczny eksport CSV co tydzień",
+      "Migration Assistant"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "\"Mirroring\" utrzymuje replikę near real-time w \"OneLake\" bez migracji źródła. \"Migration Assistant\" służy do przenoszenia hurtowni T-SQL."
+    },
+    {
+     "id": "f04-l6-q3",
+     "type": "multi",
+     "question": "Które zmiany są typowe przy migracji DDL z Synapse dedicated SQL pool do Fabric \"Warehouse\"?",
+     "options": [
+      "Usunięcie definicji indeksów",
+      "Zamiana `DATETIME` na `DATETIME2`",
+      "Dodanie `PARTITION BY` do każdej tabeli",
+      "Usunięcie klauzuli `DISTRIBUTION`"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Dystrybucje i indeksy znikają, a typy dopasowujesz do wspieranych. Partycjonowanie tabel w Warehouse nie jest wymagane, bo silnik sam zarządza układem."
+    },
+    {
+     "id": "f04-l6-q4",
+     "type": "truefalse",
+     "question": "\"Migration Assistant for Fabric Data Warehouse\" przenosi schemat i obiekty, a dane kopiuje się osobnym krokiem, np. przez \"Copy job\".",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Asystent koncentruje się na schemacie i kodzie (np. z DACPAC). Dokumentacja wskazuje kopiowanie danych przez \"Copy job\" w Fabric Data Factory."
+    },
+    {
+     "id": "f04-l6-q5",
+     "type": "single",
+     "question": "Co zrobić z istniejącym \"Datamartem\" w Power BI?",
+     "options": [
+      "Zamienić go na \"Eventhouse\"",
+      "Przenieść dane do pliku Excel",
+      "Nic, Datamarty są przyszłością Fabric",
+      "Przenieść go do \"Warehouse\" (i zbudować na nim \"semantic model\")"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Datamarty są wycofywane, a Microsoft wskazuje \"Warehouse\" jako następcę z szerszymi możliwościami T-SQL i integracją z OneLake."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Fabric Data Warehouse",
+  "description": "15 pytań obejmujących wszystkie lekcje o Fabric Warehouse.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "f04-cp-q1",
+    "type": "single",
+    "question": "Zespół zna tylko T-SQL i potrzebuje transakcji obejmujących kilka tabel. Który element wybierzesz?",
+    "options": [
+     "Lakehouse",
+     "Warehouse",
+     "Eventhouse",
+     "Semantic model"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "T-SQL i transakcje wielotabelowe to główne kryteria wyboru \"Warehouse\" według przewodnika decyzyjnego."
+   },
+   {
+    "id": "f04-cp-q2",
+    "type": "truefalse",
+    "question": "Tabele Fabric \"Warehouse\" są przechowywane jako Delta w OneLake, więc Spark może je czytać.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Prawda. To jedna z kluczowych cech Fabric: wspólny, otwarty format. Zapis jest jednak zarezerwowany dla silnika Warehouse."
+   },
+   {
+    "id": "f04-cp-q3",
+    "type": "single",
+    "question": "Który typ zastąpi `DATETIME` w tabeli \"Warehouse\"?",
+    "options": [
+     "SMALLDATETIME",
+     "TIMESTAMP",
+     "DATE",
+     "DATETIME2"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Fabric Warehouse wspiera DATETIME2 (do 6 cyfr precyzji). DATETIME i SMALLDATETIME nie są wspierane w tabelach."
+   },
+   {
+    "id": "f04-cp-q4",
+    "type": "single",
+    "question": "Do czego służy `COPY INTO` w Fabric \"Warehouse\"?",
+    "options": [
+     "Do tworzenia snapshotów",
+     "Do klonowania tabel",
+     "Do szybkiego ładowania plików z Azure Storage do tabeli",
+     "Do kopiowania uprawnień"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "COPY INTO to zalecany sposób wysokowydajnego ładowania plików (np. Parquet, CSV) do istniejących tabel."
+   },
+   {
+    "id": "f04-cp-q5",
+    "type": "single",
+    "question": "Klucz główny w Fabric \"Warehouse\" deklarujesz jako:",
+    "options": [
+     "Nie da się go zadeklarować",
+     "ENFORCED",
+     "NOT ENFORCED",
+     "CLUSTERED INDEX"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Ograniczenia PRIMARY KEY, UNIQUE i FOREIGN KEY są wspierane tylko jako NOT ENFORCED: informacyjnie, bez sprawdzania danych."
+   },
+   {
+    "id": "f04-cp-q6",
+    "type": "multi",
+    "question": "Które operacje możesz wykonać w zapytaniu uruchomionym w \"Warehouse\" względem \"Lakehouse\" z tego samego \"workspace\"?",
+    "options": [
+     "UPDATE tabeli Lakehouse",
+     "SELECT z nazwą trzyczęściową",
+     "JOIN z tabelą Warehouse",
+     "INSERT INTO tabeli Warehouse SELECT z tabeli Lakehouse"
+    ],
+    "answer": [
+     1,
+     2,
+     3
+    ],
+    "explanation": "Tabele Lakehouse czytasz przez endpoint (tylko odczyt) i możesz je łączyć oraz ładować do Warehouse. Zapis do Lakehouse wymaga Sparka."
+   },
+   {
+    "id": "f04-cp-q7",
+    "type": "single",
+    "question": "Dane potrzebne w zapytaniu leżą w innym \"workspace\". Jak je udostępnić bez kopiowania?",
+    "options": [
+     "OPENQUERY",
+     "Restore in place",
+     "Linked server",
+     "Shortcut w Lakehouse w bieżącym workspace"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Zapytania międzybazowe działają w obrębie workspace. Shortcut udostępnia dane z innego workspace lokalnie."
+   },
+   {
+    "id": "f04-cp-q8",
+    "type": "single",
+    "question": "Model \"Direct Lake\" ma korzystać z wyniku złączenia kilku tabel. Najlepiej:",
+    "options": [
+     "Zmaterializować wynik jako tabelę w gold",
+     "Użyć tabeli #temp",
+     "Liczyć to w każdym raporcie",
+     "Użyć widoku SQL"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Direct Lake czyta tabele Delta. Widok wymusza DirectQuery, a #temp istnieje tylko w sesji."
+   },
+   {
+    "id": "f04-cp-q9",
+    "type": "single",
+    "question": "Ile domyślnie wynosi okres retencji danych w Fabric \"Warehouse\"?",
+    "options": [
+     "365 dni",
+     "7 dni",
+     "30 dni",
+     "90 dni"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Domyślnie 30 dni kalendarzowych, z możliwością konfiguracji od 1 do 120 dni."
+   },
+   {
+    "id": "f04-cp-q10",
+    "type": "single",
+    "question": "Potrzebujesz kopii tabeli 1 TB do testów, natychmiast i bez kosztu storage. Co wybierasz?",
+    "options": [
+     "Zero-copy clone (AS CLONE OF)",
+     "Eksport do Parquet",
+     "Warehouse snapshot",
+     "CTAS"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Klon kopiuje tylko metadane i jest zapisywalny. CTAS kopiuje dane fizycznie, a snapshot jest tylko do odczytu i dotyczy całego Warehouse."
+   },
+   {
+    "id": "f04-cp-q11",
+    "type": "truefalse",
+    "question": "Warehouse snapshot jest zapisywalną kopią całego \"Warehouse\".",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Fałsz. Snapshot jest tylko do odczytu i pokazuje Warehouse w danym momencie. Można go przesunąć do przodu (roll forward)."
+   },
+   {
+    "id": "f04-cp-q12",
+    "type": "single",
+    "question": "Kierownik ma widzieć tylko wiersze swojego regionu przy zapytaniach SQL do \"Warehouse\". Którego mechanizmu użyjesz?",
+    "options": [
+     "Row-level security z security policy",
+     "Dynamic data masking",
+     "DENY SELECT na tabeli",
+     "Column-level security"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "RLS filtruje wiersze przez funkcję predykatu podpiętą security policy. CLS dotyczy kolumn, DDM maskuje wartości, a DENY blokuje całą tabelę."
+   },
+   {
+    "id": "f04-cp-q13",
+    "type": "single",
+    "question": "Co się dzieje z modelem \"Direct Lake on SQL\", gdy tabela w \"Warehouse\" ma RLS?",
+    "options": [
+     "Działa bez zmian w Direct Lake",
+     "Zapytania przechodzą w DirectQuery",
+     "Model przestaje działać",
+     "RLS jest ignorowany"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Aby uszanować RLS z SQL, zapytania Power BI przechodzą w DirectQuery. Dlatego RLS dla raportów często definiuje się w modelu."
+   },
+   {
+    "id": "f04-cp-q14",
+    "type": "single",
+    "question": "Nowa aplikacja potrzebuje bazy OLTP, a dane mają trafiać do analityki w OneLake. Co wybierasz?",
+    "options": [
+     "SQL database in Fabric",
+     "Lakehouse",
+     "Datamart",
+     "Warehouse"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "SQL database in Fabric to baza OLTP (silnik Azure SQL) z automatyczną replikacją do OneLake."
+   },
+   {
+    "id": "f04-cp-q15",
+    "type": "multi",
+    "question": "Które kroki są typowe przy migracji z Synapse dedicated SQL pool do Fabric?",
+    "options": [
+     "Kopiowanie danych np. przez Copy job",
+     "Utworzenie triggerów odtwarzających logikę",
+     "Import DACPAC do Migration Assistant",
+     "Usunięcie dystrybucji i indeksów z DDL"
+    ],
+    "answer": [
+     0,
+     2,
+     3
+    ],
+    "explanation": "Migration Assistant, czyszczenie DDL i osobne kopiowanie danych to standard. Triggery nie są wspierane w Fabric Warehouse."
+   }
+  ]
+ }
+}

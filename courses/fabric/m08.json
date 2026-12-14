@@ -1,0 +1,3397 @@
+{
+ "id": "f08",
+ "number": 8,
+ "title": "Power BI w Fabric: Direct Lake",
+ "subtitle": "Szybkość Import bez importu – i wszystko, co musisz wiedzieć, by działało na produkcji",
+ "description": "Zrozumiesz od środka, jak działa \"Direct Lake\": framing, transcoding, guardrails i DirectQuery fallback, a także różnicę między \"Direct Lake on OneLake\" i \"Direct Lake on SQL\". Nauczysz się projektować modele na warstwie gold, pracować w web modeling, edycji na żywo i \"TMDL view\" oraz świadomie wybierać między Import a Direct Lake w realnych projektach.",
+ "icon": "📊",
+ "color": "#EAB308",
+ "lessons": [
+  {
+   "id": "f08-l1",
+   "title": "Tryby przechowywania od nowa: Import, DirectQuery, Dual i Direct Lake",
+   "subtitle": "Znasz trzy kafelki na pamięć. Fabric dokłada czwarty – i zmienia reguły gry.",
+   "minutes": 30,
+   "objectives": [
+    "Porównasz Import, DirectQuery, Dual i Direct Lake pod kątem miejsca danych, silnika, świeżości i kosztu odświeżania",
+    "Wyjaśnisz jednym zdaniem, czym Direct Lake różni się od Import i od DirectQuery",
+    "Rozróżnisz dwa warianty: \"Direct Lake on OneLake\" i \"Direct Lake on SQL\"",
+    "Określisz wymagania licencyjne Direct Lake i ich konsekwencje dla odbiorców raportów"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Przez lata Twoja pierwsza decyzja przy każdym modelu brzmiała: **Import czy DirectQuery?** Import – szybko, ale trzeba odświeżać i pilnować limitów pamięci. DirectQuery – świeżo, ale wolno i z obciążeniem źródła. Do tego Dual dla wymiarów i modele złożone (*composite*), gdy chciałeś mieć jedno i drugie.\n\nFabric dokłada do tej listy czwarty tryb: \"Direct Lake\". Najkrócej: **szybkość Import bez importowania danych**. Ten moduł jest dla Ciebie najważniejszy w całym kursie, bo dotyka dokładnie tego, co robisz na co dzień – modeli i raportów."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Lodówka, restauracja i spiżarnia",
+     "text": "**Import** to lodówka pełna zakupów: wszystko pod ręką i szybko, ale co jakiś czas musisz jechać do sklepu (odświeżenie) – a lodówka ma ograniczoną pojemność.\n\n**DirectQuery** to zamawianie z restauracji za każdym razem, gdy zgłodniejesz: zawsze świeże, ale czekasz na dostawę, a restauracja (źródło) dostaje każde zamówienie.\n\n**Direct Lake** to lodówka podpięta do spiżarni (OneLake), którą uzupełnia ktoś inny (ETL). Gdy gotujesz, z półki znika do lodówki tylko to, czego potrzebujesz – i od tej chwili masz to pod ręką."
+    },
+    {
+     "type": "heading",
+     "text": "Szybka powtórka: Import, DirectQuery, Dual"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Tryb",
+      "Gdzie są dane",
+      "Kto liczy zapytania",
+      "Świeżość",
+      "Główny koszt"
+     ],
+     "rows": [
+      [
+       "Import",
+       "Kopia w modelu (VertiPaq)",
+       "VertiPaq w pamięci",
+       "Stan z ostatniego odświeżenia",
+       "Czas i CU odświeżania, pamięć"
+      ],
+      [
+       "DirectQuery",
+       "W źródle",
+       "Źródło (DAX tłumaczony na SQL)",
+       "Na żywo",
+       "Wolniejsze zapytania, obciążenie źródła"
+      ],
+      [
+       "Dual",
+       "Kopia w modelu i dostęp do źródła",
+       "VertiPaq albo źródło – zależnie od zapytania",
+       "Jak Import / jak DQ",
+       "Jak Import + złożoność"
+      ],
+      [
+       "Direct Lake",
+       "Delta/Parquet w OneLake",
+       "VertiPaq w pamięci",
+       "Stan z ostatniego framingu (zwykle automatycznie)",
+       "Przygotowanie danych w OneLake, pamięć"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Pamiętaj, że tryb przechowywania jest **właściwością tabeli**, nie całego modelu. Gdy w modelu mieszasz tabele w różnych trybach, powstaje **model złożony** (*composite model*). Klasyczny przykład z Power BI: fakty w DirectQuery, wymiary w Dual, a do tego tabela agregatów w Import. Direct Lake wpisuje się w tę logikę – i, jak zobaczysz, ma własne zasady łączenia z innymi trybami."
+    },
+    {
+     "type": "heading",
+     "text": "Direct Lake: nowy gracz"
+    },
+    {
+     "type": "text",
+     "text": "W trybie \"Direct Lake\" dane **nie są kopiowane** do modelu podczas odświeżenia. Leżą w OneLake jako tabele Delta, czyli pliki Parquet z dziennikiem transakcji. Gdy wizualizacja wyśle zapytanie DAX, silnik VertiPaq – ten sam co w Import – **ładuje do pamięci tylko potrzebne kolumny** prosto z plików Parquet. Od tego momentu zapytania działają z pamięci, z wydajnością zbliżoną do Import.\n\nA odświeżenie? W Direct Lake nazywa się **framing** i kopiuje wyłącznie **metadane**: model zapamiętuje, które pliki Parquet tworzą aktualną wersję każdej tabeli. Trwa to zwykle kilka sekund, nawet przy miliardach wierszy."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Trzy drogi danych do raportu",
+     "caption": "Import kopiuje dane przy odświeżeniu. DirectQuery przy każdym visualu pyta źródło. Direct Lake czyta Parquet z OneLake na żądanie i trzyma kolumny w pamięci VertiPaq.",
+     "height": 75,
+     "nodes": [
+      {
+       "id": "isrc",
+       "label": "Źródło danych",
+       "sub": "SQL, pliki, API",
+       "x": 8,
+       "y": 15
+      },
+      {
+       "id": "ivp",
+       "label": "VertiPaq: Import",
+       "sub": "kopia odświeżana planem",
+       "x": 42,
+       "y": 15
+      },
+      {
+       "id": "dsrc",
+       "label": "Baza źródłowa",
+       "sub": "SQL Server, Snowflake…",
+       "x": 8,
+       "y": 50
+      },
+      {
+       "id": "deng",
+       "label": "DirectQuery",
+       "sub": "DAX → SQL przy każdym visualu",
+       "x": 42,
+       "y": 50
+      },
+      {
+       "id": "lsrc",
+       "label": "OneLake: Delta",
+       "sub": "pliki Parquet + log",
+       "x": 8,
+       "y": 85
+      },
+      {
+       "id": "lvp",
+       "label": "VertiPaq: Direct Lake",
+       "sub": "kolumny ładowane na żądanie",
+       "x": 42,
+       "y": 85
+      },
+      {
+       "id": "rep",
+       "label": "Raport Power BI",
+       "sub": "zapytania DAX",
+       "x": 85,
+       "y": 50
+      }
+     ],
+     "edges": [
+      {
+       "from": "isrc",
+       "to": "ivp",
+       "label": "kopia przy refresh"
+      },
+      {
+       "from": "ivp",
+       "to": "rep"
+      },
+      {
+       "from": "dsrc",
+       "to": "deng",
+       "label": "SQL na żądanie",
+       "dashed": true
+      },
+      {
+       "from": "deng",
+       "to": "rep"
+      },
+      {
+       "from": "lsrc",
+       "to": "lvp",
+       "label": "transcoding"
+      },
+      {
+       "from": "lvp",
+       "to": "rep"
+      }
+     ]
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Direct Lake a Import",
+      "points": [
+       "Ten sam silnik VertiPaq i podobna wydajność zapytań na „rozgrzanym” modelu",
+       "Brak kopiowania danych przy odświeżeniu – framing trwa sekundy",
+       "Brak Power Query w modelu: transformacje robisz wcześniej, w OneLake",
+       "Dane w OneLake mogą być współdzielone przez wiele modeli i silników",
+       "Pierwsze zapytanie po framingu może być wolniejsze (ładowanie kolumn)"
+      ]
+     },
+     "right": {
+      "title": "Direct Lake a DirectQuery",
+      "points": [
+       "Zapytania nie są tłumaczone na SQL – liczy je VertiPaq w pamięci",
+       "Zwykle dużo szybszy dla zapytań interaktywnych",
+       "Dane widoczne do chwili ostatniego framingu, nie „na żywo”",
+       "Nie obciąża źródła zapytaniami użytkowników",
+       "Wariant „on SQL” może awaryjnie przejść w DirectQuery (fallback)"
+      ]
+     }
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Możliwość",
+      "Direct Lake on OneLake",
+      "Direct Lake on SQL",
+      "Import",
+      "DirectQuery"
+     ],
+     "rows": [
+      [
+       "Licencja",
+       "Tylko capacity Fabric (F/P)",
+       "Tylko capacity Fabric (F/P)",
+       "Dowolna",
+       "Dowolna"
+      ],
+      [
+       "Źródło",
+       "Jeden lub wiele elementów Fabric z tabelami Delta",
+       "Jedno źródło z SQL analytics endpoint",
+       "Dowolny konektor",
+       "Konektory z DQ"
+      ],
+      [
+       "Widoki SQL",
+       "Nie (użyj Import lub materialized lake view)",
+       "Tak, ale z fallbackiem do DQ",
+       "Tak",
+       "Tak"
+      ],
+      [
+       "Łączenie z innymi trybami w modelu",
+       "Tak, z Import (i DQ przez narzędzia XMLA)",
+       "Nie",
+       "Tak",
+       "Tak"
+      ],
+      [
+       "Kolumny wyliczane",
+       "Preview, z ograniczeniami",
+       "Nie",
+       "Tak",
+       "Tak"
+      ],
+      [
+       "Incremental refresh, partycje w modelu",
+       "Nie (partycjonujesz tabelę Delta)",
+       "Nie",
+       "Tak",
+       "Nie"
+      ],
+      [
+       "Power Query w modelu",
+       "Nie dla tabel Direct Lake",
+       "Nie",
+       "Tak",
+       "Tak"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Direct Lake nie usuwa pracy – przesuwa ją w lewo",
+     "text": "Chris Webb z zespołu Power BI zwraca uwagę, że tani „refresh” Direct Lake to tylko połowa rachunku: dane trzeba najpierw przygotować w OneLake – w warstwie gold, z V-Order i sensownym układem plików. Zysk polega na tym, że robią to silniki stworzone do przetwarzania danych (Spark, T-SQL, Dataflow Gen2), a te same tabele może czytać wiele modeli. To przesunięcie wysiłku „w lewo” (*shift left*), od modelu do jeziora."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f08-l1-c1",
+      "type": "single",
+      "question": "Kolega mówi: „Direct Lake to po prostu DirectQuery do Lakehouse'a”. Co mu odpowiesz?",
+      "options": [
+       "Ma rację – każde zapytanie DAX jest tłumaczone na SQL",
+       "Nie do końca – zapytania liczy VertiPaq w pamięci, a dane są ładowane z plików Parquet na żądanie, bez tłumaczenia na SQL",
+       "Nie – Direct Lake kopiuje wszystkie dane przy każdym odświeżeniu, jak Import",
+       "Nie – Direct Lake działa tylko na danych z Excela w OneLake"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Direct Lake wykorzystuje silnik VertiPaq, jak Import, ale nie kopiuje danych przy odświeżeniu – ładuje kolumny z Parquet na żądanie. DirectQuery (do którego może awaryjnie przejść tylko wariant „on SQL”) tłumaczy DAX na SQL. Import kopiuje dane przy każdym odświeżeniu."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Dwa smaki Direct Lake"
+    },
+    {
+     "type": "text",
+     "text": "Dziś Direct Lake występuje w dwóch wariantach. **\"Direct Lake on OneLake\"** czyta tabele Delta prosto z OneLake – może łączyć tabele z **wielu** elementów Fabric (np. dwóch Lakehouse'ów i Warehouse), łączyć się w jednym modelu z tabelami Import i **nigdy nie przechodzi w DirectQuery**. Microsoft rekomenduje go dla nowych modeli – to on powstaje domyślnie, gdy tworzysz model z Power BI Desktop lub z \"OneLake catalog\".\n\n**\"Direct Lake on SQL\"** (pełna nazwa: *Direct Lake on SQL analytics endpoints*) to wariant starszy. Korzysta z \"SQL analytics endpoint\" jednego Lakehouse'a lub Warehouse'u do odkrywania tabel i sprawdzania uprawnień, a gdy nie może czegoś wczytać – np. tabela jest widokiem SQL – przechodzi w DirectQuery. Szczegóły i pułapki poznasz w lekcji 3."
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "Krótka historia trybu",
+     "text": "Direct Lake zadebiutował razem z Microsoft Fabric w maju 2023 r. i przez pierwsze lata oznaczał wariant oparty na SQL analytics endpoint – stąd mechanizm fallbacku do DirectQuery. Wariant \"Direct Lake on OneLake\" pojawił się w 2025 r. jako preview, a w dokumentacji z 2026 r. figuruje jako zalecana opcja dla nowych modeli. Jeśli czytasz starsze artykuły i blogi, sprawdź, o którym wariancie mówi autor – wiele „prawd” o Direct Lake dotyczy tylko wersji „on SQL”."
+    },
+    {
+     "type": "heading",
+     "text": "Licencje i wymagania"
+    },
+    {
+     "type": "text",
+     "text": "Direct Lake wymaga **capacity Fabric** (SKU F, a także wygaszanych P). Nie zbudujesz modelu Direct Lake w obszarze roboczym tylko z licencjami Pro lub Premium Per User, ani w „My workspace”. Odbiorcy raportów podlegają zwykłym zasadom Power BI: na capacity **F64 i większych** użytkownicy z darmową licencją mogą oglądać treści, na mniejszych SKU (F2–F32) każdy odbiorca potrzebuje licencji Pro lub PPU. O SKU i kosztach więcej w modułach 1 i 11."
+    },
+    {
+     "type": "barchart",
+     "title": "Ile trwa „odświeżenie”? (ilustracja)",
+     "caption": "Przykładowy model z tabelą faktów 800 mln wierszy. Import kopiuje dane, Direct Lake tylko aktualizuje metadane. Pamiętaj, że w Direct Lake czas przygotowania tabel w OneLake przesuwa się do ETL – porównuj całą ścieżkę, nie tylko sam refresh.",
+     "bars": [
+      {
+       "label": "Import: pełny refresh",
+       "value": 52
+      },
+      {
+       "label": "Import: incremental refresh",
+       "value": 9
+      },
+      {
+       "label": "Direct Lake: framing",
+       "value": 0.2
+      }
+     ],
+     "unit": "min"
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj scenariusz do trybu",
+     "pairs": [
+      {
+       "left": "Duża tabela faktów w gold Lakehouse'a, częste zmiany",
+       "right": "Direct Lake on OneLake"
+      },
+      {
+       "left": "Analityk bez dostępu do jeziora, dane z Excela i SharePointa",
+       "right": "Import"
+      },
+      {
+       "left": "Dane muszą być na żywo z zewnętrznej bazy operacyjnej",
+       "right": "DirectQuery"
+      },
+      {
+       "left": "Wymiar używany przez tabele Import i DirectQuery",
+       "right": "Dual"
+      },
+      {
+       "left": "Model oparty na widokach SQL jednego Warehouse'u",
+       "right": "Direct Lake on SQL (z fallbackiem) lub Import"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Masz model Import 12 GB, odświeżany 4 razy dziennie, którego refresh trwa 70 minut i czasem pada na limicie pamięci. Dane źródłowe już leżą w Lakehouse. Jakie argumenty za i przeciw przejściu na Direct Lake zbierzesz?",
+     "answer": "**Za**: framing trwa sekundy zamiast 70 minut, znikają błędy pamięci podczas odświeżania, dane mogą być aktualizowane automatycznie po każdym zapisie, a te same tabele gold mogą służyć innym modelom. **Przeciw / do sprawdzenia**: czy model korzysta z kolumn i tabel wyliczanych oraz Power Query, które trzeba będzie przenieść do warstwy gold; czy tabele mieszczą się w guardrailach danego SKU (pliki, row groups, wiersze); jak zachowa się pierwsze zapytanie po framingu; czy zespół umie utrzymać tabele Delta (V-Order, OPTIMIZE). Najlepiej zrobić krótki POC i porównać koszt CU całej ścieżki: ETL + framing kontra refresh Import."
+    },
+    {
+     "type": "flashcards",
+     "title": "Cztery tryby w pigułce",
+     "cards": [
+      {
+       "front": "Import",
+       "back": "Kopia danych w VertiPaq. Szybko, ale wymaga odświeżania i pamięci."
+      },
+      {
+       "front": "DirectQuery",
+       "back": "DAX tłumaczony na zapytania do źródła. Świeżo, ale wolniej i z obciążeniem źródła."
+      },
+      {
+       "front": "Dual",
+       "back": "Tabela działa jak Import albo DirectQuery, zależnie od zapytania – zwykle wymiary w modelach złożonych."
+      },
+      {
+       "front": "Direct Lake",
+       "back": "VertiPaq czyta kolumny z Delta w OneLake na żądanie; odświeżenie to framing metadanych."
+      },
+      {
+       "front": "Framing",
+       "back": "„Refresh” w Direct Lake: wskazanie aktualnej wersji plików Parquet tabel Delta, zwykle w kilka sekund."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "„Ten model jest na *DL-OL* czy na *DL-SQL*?” – skróty od Direct Lake on OneLake i Direct Lake on SQL.\n\n„Direct Lake to *Import bez importu*” – najczęstsze jednozdaniowe wyjaśnienie.\n\n„Zrób *reframe* po ETL” – odśwież (wykonaj framing) modelu po załadowaniu gold.\n\n„*Shift left*: przenieś Power Query do Lakehouse'a”.\n\n„Na F32 nie damy rady, mamy 2 miliardy wierszy w fakcie” – rozmowa o guardrailach (lekcja 2)."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Tryb przechowywania to właściwość tabeli; mieszanie trybów daje model złożony.",
+      "Direct Lake = VertiPaq jak w Import + dane czytane na żądanie z Delta w OneLake, bez kopiowania przy odświeżeniu.",
+      "Odświeżenie w Direct Lake to framing: aktualizacja metadanych, zwykle w kilka sekund.",
+      "\"Direct Lake on OneLake\": wiele źródeł, łączenie z Import, bez fallbacku – zalecany dla nowych modeli. \"Direct Lake on SQL\": jedno źródło przez SQL endpoint, z fallbackiem do DQ.",
+      "Direct Lake wymaga capacity Fabric; transformacje przenosisz z Power Query do warstwy gold."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Direct Lake",
+     "definition": "Tryb przechowywania tabel w modelu semantycznym Power BI, w którym VertiPaq ładuje kolumny na żądanie z tabel Delta w OneLake, bez kopiowania danych przy odświeżeniu."
+    },
+    {
+     "term": "Direct Lake on OneLake",
+     "definition": "Wariant Direct Lake czytający Delta bezpośrednio z OneLake; obsługuje wiele źródeł, łączenie z tabelami Import i nie przechodzi w DirectQuery."
+    },
+    {
+     "term": "Direct Lake on SQL",
+     "definition": "Wariant Direct Lake korzystający z SQL analytics endpoint jednego źródła do odkrywania tabel i uprawnień; może przejść w DirectQuery (fallback)."
+    },
+    {
+     "term": "Storage mode",
+     "definition": "Tryb przechowywania tabeli w modelu: Import, DirectQuery, Dual lub Direct Lake."
+    },
+    {
+     "term": "Composite model",
+     "definition": "Model semantyczny zawierający tabele w różnych trybach przechowywania."
+    },
+    {
+     "term": "Dual",
+     "definition": "Tryb tabeli, która może działać jak Import lub jak DirectQuery, zależnie od zapytania; typowy dla wymiarów."
+    },
+    {
+     "term": "VertiPaq",
+     "definition": "Kolumnowy silnik w pamięci, który liczy zapytania w trybach Import i Direct Lake."
+    },
+    {
+     "term": "Framing",
+     "definition": "Operacja odświeżenia w Direct Lake: model zapamiętuje aktualną wersję plików Parquet każdej tabeli Delta; kopiuje tylko metadane."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Direct Lake overview",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 25,
+     "note": "Najważniejszy dokument modułu: porównanie trybów, oba warianty Direct Lake, guardrails i ograniczenia."
+    },
+    {
+     "title": "Storage mode in Power BI Desktop",
+     "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-storage-mode",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Powtórka Import, DirectQuery i Dual oraz modeli złożonych."
+    },
+    {
+     "title": "What is the right choice between Direct Lake and Import mode in Power BI?",
+     "url": "https://www.sqlbi.com/blog/marco/2024/04/06/direct-lake-vs-import-mode-in-power-bi/",
+     "kind": "article",
+     "source": "SQLBI (Marco Russo)",
+     "minutes": 15,
+     "note": "Krytyczne spojrzenie: kiedy Import wciąż wygrywa. Czytaj z aktualizacjami autora, bo część ograniczeń z 2024 r. już zniesiono."
+    },
+    {
+     "title": "The benefits of using Direct Lake mode in Power BI",
+     "url": "https://blog.crossjoin.co.uk/2026/07/12/the-benefits-of-using-direct-lake-mode-in-power-bi/",
+     "kind": "article",
+     "source": "Chris Webb's BI Blog",
+     "minutes": 10,
+     "note": "Rzeczowe podsumowanie realnych korzyści Direct Lake (koszt, limity odświeżania, współdzielenie tabel) bez marketingu."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f08-l1-q1",
+     "type": "single",
+     "question": "Który opis najlepiej oddaje działanie Direct Lake?",
+     "options": [
+      "Dane są kopiowane do modelu przy każdym odświeżeniu, jak w Import",
+      "Każde zapytanie DAX jest tłumaczone na SQL i wysyłane do Lakehouse'a",
+      "VertiPaq ładuje potrzebne kolumny z plików Parquet w OneLake na żądanie, a odświeżenie aktualizuje tylko metadane",
+      "Dane są przechowywane w pliku PBIX i synchronizowane z OneLake"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Direct Lake łączy silnik VertiPaq z czytaniem kolumn z Delta w OneLake na żądanie, a framing kopiuje tylko metadane. Kopiowanie przy refreshu to Import, tłumaczenie na SQL to DirectQuery, a plik PBIX nie jest miejscem przechowywania danych Direct Lake."
+    },
+    {
+     "id": "f08-l1-q2",
+     "type": "single",
+     "question": "Zespół ma workspace na licencjach Pro, bez capacity Fabric. Czy może zbudować model Direct Lake?",
+     "options": [
+      "Tak, Direct Lake działa z każdą licencją",
+      "Nie – Direct Lake wymaga capacity Fabric (SKU F lub P)",
+      "Tak, jeśli wszyscy mają licencję PPU",
+      "Tak, ale tylko w My workspace"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Direct Lake wymaga capacity Fabric. Licencje Pro czy PPU tego nie zastąpią, a tworzenie modeli Direct Lake w My workspace nie jest obsługiwane."
+    },
+    {
+     "id": "f08-l1-q3",
+     "type": "multi",
+     "question": "Które cechy dotyczą wariantu Direct Lake on OneLake? (zaznacz wszystkie poprawne)",
+     "options": [
+      "Może korzystać z tabel z wielu elementów Fabric",
+      "Nie przechodzi w DirectQuery (brak fallbacku)",
+      "Może być łączony z tabelami Import w jednym modelu",
+      "Wymaga, by każda tabela była widokiem SQL"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Direct Lake on OneLake obsługuje wiele źródeł, nie ma fallbacku i pozwala dodawać tabele Import. Nie obsługuje natomiast tabel opartych na niezmaterializowanych widokach SQL – to domena wariantu „on SQL” (z fallbackiem)."
+    },
+    {
+     "id": "f08-l1-q4",
+     "type": "truefalse",
+     "question": "W modelu Direct Lake możesz w Power Query dodać krok, który przekształca tabelę faktów przed załadowaniem do VertiPaq.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Tabele Direct Lake nie mają kroków Power Query w modelu – transformacje wykonujesz wcześniej, w OneLake (Spark, T-SQL, Dataflow Gen2). Power Query jest dostępne dla tabel Import w modelu złożonym."
+    },
+    {
+     "id": "f08-l1-q5",
+     "type": "single",
+     "question": "Organizacja ma capacity F32. Kto może oglądać raporty oparte na modelu Direct Lake?",
+     "options": [
+      "Wszyscy, także użytkownicy z darmową licencją",
+      "Użytkownicy z licencją Pro lub PPU – darmowi użytkownicy oglądają treści dopiero na F64 i większych",
+      "Tylko administratorzy capacity",
+      "Nikt – Direct Lake działa dopiero od F64"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Direct Lake działa na każdym SKU F, ale zasady oglądania treści są standardowe: poniżej F64 odbiorca potrzebuje Pro lub PPU, od F64 wystarczy licencja darmowa. Direct Lake nie wymaga F64."
+    }
+   ]
+  },
+  {
+   "id": "f08-l2",
+   "title": "Jak działa Direct Lake: framing, transcoding i guardrails",
+   "subtitle": "Dlaczego pierwsze kliknięcie trwało 9 sekund, a drugie 0,4 – i ile danych zmieści Twoje SKU.",
+   "minutes": 30,
+   "objectives": [
+    "Opiszesz trzy mechanizmy Direct Lake: framing, transcoding (ładowanie kolumn) i eviction",
+    "Wyjaśnisz stany modelu: cold, semiwarm, warm i hot, oraz ich wpływ na czas zapytań",
+    "Zdecydujesz, kiedy zostawić automatyczne aktualizacje, a kiedy wywołać framing po ETL",
+    "Przeczytasz tabelę guardrails dla SKU i wiesz, co się dzieje po ich przekroczeniu"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Wdrażasz nowy model Direct Lake. Pierwszy użytkownik otwiera raport – strona ładuje się 9 sekund. Odświeża ją – 0,4 sekundy. Godzinę później ETL dopisuje nowe dane i znów jedno zapytanie jest wolniejsze.\n\nTo nie błąd, tylko architektura. Kiedy zrozumiesz trzy mechanizmy – **framing**, **transcoding** i **eviction** – będziesz wiedzieć, skąd te liczby, jak je przewidywać i jak im zapobiegać."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Biblioteka z magazynem",
+     "text": "Wyobraź sobie bibliotekę z małą czytelnią i ogromnym magazynem. **Framing** to aktualizacja katalogu: bibliotekarz zapisuje, które wydania książek są obowiązujące – nie przenosi żadnej książki. **Transcoding** to przyniesienie z magazynu tylko tych tomów, o które poprosił czytelnik; potem leżą w czytelni i kolejna osoba dostaje je od ręki. **Eviction** to odniesienie do magazynu tomów, których nikt dawno nie czytał, gdy w czytelni brakuje miejsca."
+    },
+    {
+     "type": "heading",
+     "text": "Trzy ruchy: framing, transcoding, eviction"
+    },
+    {
+     "type": "diagram",
+     "kind": "cycle",
+     "title": "Cykl życia danych w modelu Direct Lake",
+     "caption": "Framing ustala, które pliki są aktualne. Zapytania ładują potrzebne kolumny do pamięci. Nieużywane lub nieaktualne kolumny są usuwane – i cykl się powtarza.",
+     "items": [
+      {
+       "label": "Framing",
+       "sub": "nowa wersja plików Delta"
+      },
+      {
+       "label": "Zapytanie DAX",
+       "sub": "z wizualizacji w raporcie"
+      },
+      {
+       "label": "Transcoding",
+       "sub": "brakujące kolumny z Parquet"
+      },
+      {
+       "label": "Kolumny w pamięci",
+       "sub": "kolejne zapytania z RAM"
+      },
+      {
+       "label": "Eviction",
+       "sub": "brak użycia lub presja pamięci"
+      }
+     ],
+     "center": "Direct Lake"
+    },
+    {
+     "type": "heading",
+     "text": "Framing: odświeżenie, które kopiuje tylko metadane"
+    },
+    {
+     "type": "text",
+     "text": "Tabela Delta to zbiór plików Parquet i dziennik transakcji (`_delta_log`), który mówi, które pliki tworzą aktualną wersję. **Framing** polega na odczytaniu dziennika i zapamiętaniu w modelu: „tabela Sales to teraz te konkretne pliki”. Od tej chwili wszystkie zapytania widzą dane **dokładnie z tego momentu** – nawet jeśli ETL w międzyczasie dopisze nowe pliki. Nowe dane będą widoczne po następnym framingu.\n\nFraming jest **przyrostowy**: silnik analizuje dziennik Delta i usuwa z pamięci tylko segmenty kolumn, których dotyczą zmiany. Słowniki kolumn zwykle zostają i są uzupełniane o nowe wartości. Jeśli tabela się nie zmieniła, nic nie trzeba przeładowywać."
+    },
+    {
+     "type": "text",
+     "text": "Domyślnie model ma włączone ustawienie **„Keep your Direct Lake data up to date”** (sekcja odświeżania w ustawieniach modelu). Gdy Fabric wykryje zmiany w tabelach Delta, sam wykona framing – tylko dla zmienionych tabel. Microsoft zaleca zostawić je włączone, zwłaszcza dla małych i średnich modeli z wymaganiem niskiego opóźnienia. Jeśli odświeżanie zacznie kończyć się nienaprawialnym błędem, automatyczne aktualizacje są wstrzymywane – i wracają po pierwszym udanym odświeżeniu na żądanie."
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Kiedy wyłączyć automatyczne aktualizacje",
+     "text": "Twój pipeline najpierw ładuje `fact_sales`, a 20 minut później `dim_product` z nowymi produktami. Przy automatycznych aktualizacjach model zobaczy nowe fakty **przed** nowymi produktami – sprzedaż trafi do wiersza „(Blank)” w wizualizacjach. Rozwiązanie: wyłącz automatyczne aktualizacje i na końcu pipeline'u dodaj aktywność odświeżenia modelu semantycznego (albo wywołaj refresh przez REST API lub semantic link). Wtedy framing obejmie spójny stan wszystkich tabel naraz – to jedna z największych zalet framingu."
+    },
+    {
+     "type": "heading",
+     "text": "Transcoding: kolumny na żądanie"
+    },
+    {
+     "type": "text",
+     "text": "Gdy przychodzi zapytanie DAX, silnik ustala, **które kolumny są potrzebne**: użyte w wizualizacji, w miarach i w relacjach. Zwykle to niewielka część modelu. Brakujące kolumny są ładowane z OneLake – w całości, dla wszystkich wierszy z bieżącej ramki. To właśnie **transcoding**: lokalne słowniki z plików Parquet są łączone w globalny słownik VertiPaq, segmenty kolumn trafiają do pamięci, a dla relacji budowane są indeksy złączeń.\n\nTo dlatego na tempo transcodingu tak mocno wpływa jakość plików: **V-Order** (sortowanie i kompresja zgodne z VertiPaq), duże **row groups** i rozsądne typy danych. Na plikach z V-Order silnik może wręcz liczyć bez rozpakowywania danych."
+    },
+    {
+     "type": "steps",
+     "title": "Pierwsze zapytanie do „zimnego” modelu",
+     "steps": [
+      {
+       "title": "Analiza zapytania",
+       "text": "Silnik ustala kolumny potrzebne do wizualizacji, miar i relacji – np. 6 z 80 kolumn modelu."
+      },
+      {
+       "title": "Sprawdzenie pamięci",
+       "text": "Żadna z nich nie jest jeszcze w pamięci (model jest „cold”)."
+      },
+      {
+       "title": "Słowniki",
+       "text": "Lokalne słowniki z plików Parquet są scalane w globalny słownik VertiPaq dla każdej kolumny."
+      },
+      {
+       "title": "Segmenty",
+       "text": "Dane kolumn są ładowane jako segmenty VertiPaq; dla V-Order to szybkie przemapowanie."
+      },
+      {
+       "title": "Indeksy złączeń",
+       "text": "Dla relacji między tabelami budowane są indeksy złączeń."
+      },
+      {
+       "title": "Wynik",
+       "text": "Zapytanie się wykonuje. Kolejne, korzystające z tych samych kolumn, idą już z pamięci."
+      }
+     ]
+    },
+    {
+     "type": "linechart",
+     "title": "Czas zapytań w sesji użytkownika (ilustracja)",
+     "caption": "Pierwsze zapytania po wdrożeniu lub pełnym przeładowaniu płacą za transcoding. Po framingu przyrostowym ładowane są tylko zmienione dane, więc „karny” czas jest dużo mniejszy.",
+     "xLabel": "Kolejne zapytanie w sesji",
+     "yLabel": "Czas (s)",
+     "series": [
+      {
+       "name": "Model cold (pierwsze otwarcie)",
+       "points": [
+        [
+         1,
+         9.0
+        ],
+        [
+         2,
+         3.1
+        ],
+        [
+         3,
+         0.6
+        ],
+        [
+         4,
+         0.5
+        ],
+        [
+         5,
+         0.4
+        ],
+        [
+         6,
+         0.4
+        ],
+        [
+         7,
+         0.4
+        ],
+        [
+         8,
+         0.4
+        ]
+       ]
+      },
+      {
+       "name": "Po framingu przyrostowym",
+       "points": [
+        [
+         1,
+         1.4
+        ],
+        [
+         2,
+         0.6
+        ],
+        [
+         3,
+         0.4
+        ],
+        [
+         4,
+         0.4
+        ],
+        [
+         5,
+         0.4
+        ],
+        [
+         6,
+         0.4
+        ],
+        [
+         7,
+         0.4
+        ],
+        [
+         8,
+         0.4
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Stan modelu",
+      "Co jest w pamięci",
+      "Wydajność"
+     ],
+     "rows": [
+      [
+       "Cold",
+       "Nic – wszystkie potrzebne kolumny trzeba załadować z Delta",
+       "Najwolniej"
+      ],
+      [
+       "Semiwarm",
+       "Większość danych; po framingu doładowywane są tylko zmienione lub nowe fragmenty",
+       "Dobrze, z krótkim doładowaniem"
+      ],
+      [
+       "Warm",
+       "Wszystkie kolumny potrzebne do zapytania są już w pamięci",
+       "Szybko"
+      ],
+      [
+       "Hot",
+       "Kolumny w pamięci i rozgrzane cache silnika – zapytania trafiają w cache",
+       "Najszybciej"
+      ]
+     ]
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Które kolumny są w pamięci? (DMV, np. w DAX Studio)",
+     "code": "SELECT DIMENSION_NAME, COLUMN_ID, ISRESIDENT, TEMPERATURE, LAST_ACCESSED\nFROM $SYSTEM.DISCOVER_STORAGE_TABLE_COLUMN_SEGMENTS\nWHERE ISRESIDENT = TRUE",
+     "caption": "Zapytanie DMV (składnia podobna do SQL) pokazuje segmenty kolumn: `ISRESIDENT` mówi, czy segment jest w pamięci, `TEMPERATURE` – jak „gorący” jest (jak często używany), a `LAST_ACCESSED` – kiedy ostatnio go użyto. Uruchom je w DAX Studio podłączonym do modelu przez XMLA, żeby zobaczyć, co faktycznie załadował raport."
+    },
+    {
+     "type": "heading",
+     "text": "Eviction i pamięć"
+    },
+    {
+     "type": "text",
+     "text": "Kolumna zostaje w pamięci, dopóki nie ma powodu, by ją usunąć (*evict*). Powody są trzy: framing po zmianie danych w źródle, **brak użycia** przez dłuższy czas oraz **presja pamięci** na capacity, np. gdy jednocześnie pracuje wiele modeli. SKU wyznacza maksymalną pamięć, jaką może zająć jeden model Direct Lake. To nie jest twardy limit danych – model może być większy niż pamięć, bo nigdy nie ładuje wszystkich kolumn naraz – ale gdy często potrzebujesz więcej, silnik zaczyna w kółko ładować i wyrzucać kolumny (*paging*), a zapytania zwalniają."
+    },
+    {
+     "type": "heading",
+     "text": "Guardrails dla SKU"
+    },
+    {
+     "type": "text",
+     "text": "Każde SKU ma **guardrails** – limity, w których tabele muszą się mieścić, żeby Direct Lake działał normalnie. Dotyczą liczby plików Parquet, liczby *row groups* i liczby wierszy w tabeli oraz rozmiaru modelu na dysku. Wartości poniżej pochodzą z dokumentacji Microsoft Learn (stan na koniec 2026 r.) – zawsze sprawdzaj aktualną tabelę, bo bywa zmieniana."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "SKU",
+      "Pliki Parquet / tabela",
+      "Row groups / tabela",
+      "Wiersze / tabela",
+      "Model na dysku",
+      "Maks. pamięć"
+     ],
+     "rows": [
+      [
+       "F2–F8",
+       "1 000",
+       "1 000",
+       "300 mln",
+       "10 GB",
+       "3 GB"
+      ],
+      [
+       "F16",
+       "1 000",
+       "1 000",
+       "300 mln",
+       "20 GB",
+       "5 GB"
+      ],
+      [
+       "F32",
+       "1 000",
+       "1 000",
+       "300 mln",
+       "40 GB",
+       "10 GB"
+      ],
+      [
+       "F64 / P1",
+       "5 000",
+       "5 000",
+       "1,5 mld",
+       "bez limitu",
+       "25 GB"
+      ],
+      [
+       "F128 / P2",
+       "5 000",
+       "5 000",
+       "3 mld",
+       "bez limitu",
+       "50 GB"
+      ],
+      [
+       "F256 / P3",
+       "5 000",
+       "5 000",
+       "6 mld",
+       "bez limitu",
+       "100 GB"
+      ],
+      [
+       "F512 / P4",
+       "10 000",
+       "10 000",
+       "12 mld",
+       "bez limitu",
+       "200 GB"
+      ],
+      [
+       "F1024 i więcej",
+       "10 000",
+       "10 000",
+       "24 mld",
+       "bez limitu",
+       "400 GB"
+      ]
+     ]
+    },
+    {
+     "type": "barchart",
+     "title": "Maksymalna pamięć na model Direct Lake",
+     "caption": "Górny limit pamięci, jaką może zająć jeden model Direct Lake, według SKU (Microsoft Learn). Przekroczenie nie blokuje modelu, ale powoduje kosztowne wyrzucanie i doładowywanie kolumn.",
+     "bars": [
+      {
+       "label": "F2–F8",
+       "value": 3
+      },
+      {
+       "label": "F16",
+       "value": 5
+      },
+      {
+       "label": "F32",
+       "value": 10
+      },
+      {
+       "label": "F64",
+       "value": 25
+      },
+      {
+       "label": "F128",
+       "value": 50
+      },
+      {
+       "label": "F256",
+       "value": 100
+      },
+      {
+       "label": "F512",
+       "value": 200
+      },
+      {
+       "label": "F1024+",
+       "value": 400
+      }
+     ],
+     "unit": "GB"
+    },
+    {
+     "type": "text",
+     "text": "Co się dzieje po przekroczeniu guardrails, zależy od wariantu. W **Direct Lake on OneLake** – podobnie jak w Import – odświeżenie (framing) kończy się błędem, a modelu nie da się odpytywać, dopóki tabele nie zostaną zoptymalizowane. W **Direct Lake on SQL** model przechodzi w DirectQuery (jeśli fallback jest dozwolony): odświeżenie kończy się ostrzeżeniem, raporty działają, ale wolniej. Limit rozmiaru modelu na dysku jest sprawdzany dla całego modelu, pozostałe – dla tabel użytych w zapytaniu. Wystarczy jedna tabela poza limitem, żeby problem dotknął całego modelu."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "1000 plików przychodzi szybciej, niż myślisz",
+     "text": "Na F2–F32 tabela może mieć najwyżej 1 000 plików Parquet. Tabela zasilana co 5 minut małymi porcjami (np. ze strumienia) albo przez ETL bez kompaktowania przekroczy ten limit w kilka dni. Rozwiązanie to regularna konserwacja: **OPTIMIZE** łączy małe pliki w duże (i może nałożyć V-Order), a **VACUUM** usuwa pliki, które nie należą już do aktualnej wersji tabeli. Szczegóły konserwacji tabel opisuje moduł 3."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Konserwacja tabeli pod Direct Lake (Spark SQL w notebooku)",
+     "code": "-- połącz małe pliki i zastosuj V-Order\nOPTIMIZE fact_sales VORDER;\n\n-- usuń nieużywane pliki starsze niż 7 dni\nVACUUM fact_sales RETAIN 168 HOURS;",
+     "caption": "`OPTIMIZE ... VORDER` kompaktuje małe pliki Parquet w większe i zapisuje je w układzie V-Order, który najlepiej czyta VertiPaq. `VACUUM` usuwa pliki spoza aktualnej wersji tabeli starsze niż 168 godzin (7 dni) – krótszy okres utrudniłby time travel i równoległe odczyty. Uruchamiaj to cyklicznie, np. w pipeline po ETL."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f08-l2-c1",
+      "type": "single",
+      "question": "Model Direct Lake on OneLake na F16 nagle przestał się odświeżać, a raporty zwracają błąd. Tabela faktów jest zasilana co 10 minut. Co sprawdzisz najpierw?",
+      "options": [
+       "Czy ktoś nie usunął licencji Pro",
+       "Liczbę plików Parquet i row groups w tabeli faktów względem guardrails (1 000 na F16)",
+       "Czy raport ma za dużo stron",
+       "Czy Power Query ma błąd w kroku Source"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Częste małe zapisy szybko zwiększają liczbę plików i row groups. Na F16 limit to 1 000; po przekroczeniu w wariancie on OneLake framing kończy się błędem i modelu nie da się odpytywać. Pomoże OPTIMIZE (i VACUUM). Licencja, liczba stron czy Power Query (którego tabele Direct Lake nie mają) nie są tu przyczyną."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Co się dzieje po zakończeniu ETL?",
+     "prompt": "Ułóż zdarzenia w kolejności, w jakiej zachodzą, gdy ETL dopisze dane do tabeli, a model ma włączone automatyczne aktualizacje.",
+     "items": [
+      "ETL zapisuje nowe pliki Parquet i wpis w dzienniku Delta",
+      "Fabric wykrywa zmianę w tabeli Delta",
+      "Framing aktualizuje metadane modelu dla zmienionej tabeli",
+      "Nieaktualne segmenty kolumn są usuwane z pamięci",
+      "Użytkownik klika w raport i wysyła zapytanie DAX",
+      "Transcoding doładowuje tylko nowe dane potrzebnych kolumn"
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Mechanika Direct Lake",
+     "cards": [
+      {
+       "front": "Framing",
+       "back": "Zapamiętanie aktualnej wersji plików Delta; refresh Direct Lake, zwykle w sekundy."
+      },
+      {
+       "front": "Transcoding",
+       "back": "Ładowanie kolumn z Parquet do VertiPaq przy pierwszym zapytaniu, które ich potrzebuje."
+      },
+      {
+       "front": "Eviction",
+       "back": "Usunięcie kolumny z pamięci: po framingu, z braku użycia lub z powodu presji pamięci."
+      },
+      {
+       "front": "Guardrails",
+       "back": "Limity SKU dla tabel (pliki, row groups, wiersze) i modelu (rozmiar na dysku)."
+      },
+      {
+       "front": "V-Order",
+       "back": "Optymalizacja zapisu Parquet zgodna z VertiPaq: lepsza kompresja i szybszy transcoding."
+      },
+      {
+       "front": "Keep your Direct Lake data up to date",
+       "back": "Ustawienie modelu włączające automatyczny framing po zmianach w Delta."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "„Model jest *zimny* po deployu, rozgrzej go” – wyślij kilka typowych zapytań po framingu, zanim przyjdą użytkownicy.\n\n„Mamy *small file problem*” – za dużo małych plików Parquet, zbliżamy się do guardrails.\n\n„Odpal *OPTIMIZE z V-Orderem* w nocy”.\n\n„Wyłącz *auto-update* i reframe'uj na końcu pipeline'u” – spójny stan wielu tabel.\n\n„Model *paguje*” – kolumny są ciągle wyrzucane i doładowywane, bo brakuje pamięci na danym SKU."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Framing = refresh Direct Lake: zapamiętanie aktualnych plików Delta, przyrostowy, zwykle w sekundach; dane widoczne są na moment framingu.",
+      "Automatyczne aktualizacje są domyślnie włączone; wyłącz je, gdy potrzebujesz spójnego stanu wielu tabel po ETL.",
+      "Transcoding ładuje tylko kolumny potrzebne zapytaniu; jego tempo zależy od V-Order, row groups i typów danych.",
+      "Stany modelu: cold → semiwarm → warm → hot; pierwsze zapytania po wdrożeniu są wolniejsze.",
+      "Guardrails (pliki, row groups, wiersze, rozmiar modelu) zależą od SKU; po przekroczeniu DL on OneLake zwraca błąd, DL on SQL przechodzi w DirectQuery.",
+      "Regularne OPTIMIZE (z V-Order) i VACUUM to obowiązek przy tabelach pod Direct Lake."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Transcoding",
+     "definition": "Ładowanie danych kolumny z plików Parquet w OneLake do pamięci VertiPaq przy pierwszym zapytaniu, które jej potrzebuje."
+    },
+    {
+     "term": "Incremental framing",
+     "definition": "Framing, który na podstawie dziennika Delta usuwa z pamięci tylko segmenty dotknięte zmianami, zachowując słowniki."
+    },
+    {
+     "term": "Eviction",
+     "definition": "Usunięcie kolumny z pamięci modelu Direct Lake z powodu framingu, braku użycia lub presji pamięci."
+    },
+    {
+     "term": "Guardrails",
+     "definition": "Limity zależne od SKU: liczba plików Parquet, row groups i wierszy w tabeli oraz rozmiar modelu na dysku."
+    },
+    {
+     "term": "Row group",
+     "definition": "Poziomy fragment pliku Parquet z danymi wszystkich kolumn dla zakresu wierszy; dla Direct Lake najlepiej 1–16 mln wierszy."
+    },
+    {
+     "term": "V-Order",
+     "definition": "Optymalizacja czasu zapisu plików Parquet (sortowanie, kodowanie, kompresja) zgodna z VertiPaq, przyspieszająca odczyt."
+    },
+    {
+     "term": "Cold / warm / hot model",
+     "definition": "Stany modelu Direct Lake: od braku danych w pamięci (cold) do kolumn w pamięci i rozgrzanych cache (hot)."
+    },
+    {
+     "term": "OPTIMIZE",
+     "definition": "Polecenie Delta Lake kompaktujące małe pliki Parquet w większe; w Fabric może dodatkowo zastosować V-Order."
+    },
+    {
+     "term": "VACUUM",
+     "definition": "Polecenie Delta Lake usuwające pliki, które nie należą już do aktualnej wersji tabeli i są starsze niż okres retencji."
+    }
+   ],
+   "resources": [
+    {
+     "title": "How Direct Lake works",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-how-it-works",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Oficjalny opis transcodingu, framingu, automatycznych aktualizacji i fallbacku."
+    },
+    {
+     "title": "Understand Direct Lake query performance",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-understand-storage",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Głęboko o stanach cold/semiwarm/warm/hot, V-Order, row groups i wpływie wzorców aktualizacji."
+    },
+    {
+     "title": "Direct Lake overview: Fabric capacity requirements",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-overview",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Aktualna tabela guardrails dla każdego SKU i opis skutków ich przekroczenia."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f08-l2-q1",
+     "type": "single",
+     "question": "ETL dopisał nowe wiersze do tabeli Delta, ale model ma wyłączone automatyczne aktualizacje i nikt go nie odświeżył. Co zobaczą użytkownicy?",
+     "options": [
+      "Nowe dane, bo Direct Lake czyta pliki na żywo",
+      "Dane z chwili ostatniego framingu – nowe wiersze pojawią się po kolejnym odświeżeniu",
+      "Błąd, bo tabela się zmieniła",
+      "Połowę nowych danych, zależnie od kolumny"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Framing ustala punkt w czasie: zapytania widzą tylko pliki z chwili ostatniego framingu. Nowe pliki nie są widoczne do następnego odświeżenia, więc nie ma ani „żywych” danych, ani błędu, ani częściowego stanu."
+    },
+    {
+     "id": "f08-l2-q2",
+     "type": "single",
+     "question": "Dlaczego pierwsze zapytanie po wdrożeniu modelu Direct Lake jest zauważalnie wolniejsze od kolejnych?",
+     "options": [
+      "Bo model kopiuje wszystkie tabele do pamięci przy pierwszym zapytaniu",
+      "Bo potrzebne kolumny muszą zostać załadowane z Parquet (transcoding), zanim zapytanie się wykona",
+      "Bo pierwsze zapytanie zawsze idzie przez DirectQuery",
+      "Bo Power BI kompiluje raport"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Model jest „zimny”: przy pierwszym zapytaniu ładowane są tylko potrzebne kolumny (transcoding) i budowane indeksy złączeń. Nie kopiuje się wszystkich tabel. Fallback do DirectQuery dotyczy tylko wariantu on SQL i ma inne przyczyny."
+    },
+    {
+     "id": "f08-l2-q3",
+     "type": "multi",
+     "question": "Co przyspiesza transcoding? (zaznacz wszystkie poprawne)",
+     "options": [
+      "V-Order na plikach Parquet",
+      "Duże row groups (1–16 mln wierszy) i mało plików",
+      "Typy całkowite zamiast tekstu dla kluczy",
+      "Włączenie DirectQueryOnly"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "V-Order, sensowny układ plików i row groups oraz właściwe typy danych przyspieszają ładowanie kolumn. DirectQueryOnly wyłącza Direct Lake i kieruje zapytania do SQL endpoint – to nie przyspieszenie, tylko inny tryb."
+    },
+    {
+     "id": "f08-l2-q4",
+     "type": "truefalse",
+     "question": "„Maks. pamięć” w tabeli guardrails oznacza, że model Direct Lake nie może zawierać więcej danych niż ta wartość.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Max memory to górny limit pamięci, jaką model może zająć, a nie limit danych – model ładuje tylko potrzebne kolumny. Gdy potrzeba więcej, silnik wyrzuca i doładowuje kolumny (paging), co spowalnia zapytania."
+    },
+    {
+     "id": "f08-l2-q5",
+     "type": "single",
+     "question": "Tabela faktów na F32 ma 420 mln wierszy. Co się stanie w modelu Direct Lake on OneLake?",
+     "options": [
+      "Nic – na F32 nie ma limitu wierszy",
+      "Tabela przekracza guardrail 300 mln wierszy; framing zakończy się błędem i trzeba zmniejszyć tabelę lub przejść na wyższe SKU",
+      "Model automatycznie przejdzie w DirectQuery",
+      "Model załaduje tylko pierwsze 300 mln wierszy"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Na F2–F32 limit to 300 mln wierszy na tabelę. W wariancie on OneLake przekroczenie powoduje błąd odświeżania i brak możliwości odpytywania modelu – trzeba np. agregować dane lub zwiększyć SKU (F64: 1,5 mld). Automatyczny fallback do DirectQuery istnieje tylko w wariancie on SQL, a obcinania wierszy nie ma."
+    }
+   ]
+  },
+  {
+   "id": "f08-l3",
+   "title": "DirectQuery fallback oraz Direct Lake on SQL kontra on OneLake",
+   "subtitle": "Raport był szybki w poniedziałek, a w czwartek zwolnił. Nikt nic nie zmieniał… prawda?",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, czym jest \"DirectQuery fallback\", kiedy występuje i dlaczego dotyczy tylko \"Direct Lake on SQL\"",
+    "Ustawisz właściwość \"Direct Lake behavior\" (Automatic, DirectLakeOnly, DirectQueryOnly) zależnie od środowiska",
+    "Wykryjesz fallback i jego przyczynę za pomocą `TABLETRAITS()` i narzędzi diagnostycznych",
+    "Wybierzesz między \"Direct Lake on OneLake\" a \"Direct Lake on SQL\", znając skutki dla bezpieczeństwa"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Poniedziałek: raport sprzedaży otwiera się w sekundę. Czwartek: te same strony ładują się po 15 sekund, a zespół administratorów pyta, dlaczego SQL analytics endpoint Lakehouse'a jest tak obciążony. Nikt nie zmieniał raportu.\n\nPrzyczyna? Ktoś dodał zabezpieczenie na poziomie wierszy (RLS) w SQL analytics endpoint. Albo tabela przekroczyła 1 000 plików. Model **Direct Lake on SQL** po cichu przełączył się na DirectQuery. Ta lekcja nauczy Cię rozpoznawać i kontrolować ten mechanizm – i wybierać wariant, w którym go w ogóle nie ma."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Objazd, o którym GPS Ci nie powiedział",
+     "text": "Jedziesz autostradą (Direct Lake: szybko, z pamięci). Nagle autostrada jest zamknięta, a nawigacja bez słowa prowadzi Cię drogami lokalnymi (DirectQuery przez SQL endpoint). Dojedziesz – ale dużo wolniej, i nie wiesz dlaczego.\n\n\"Direct Lake on SQL\" z ustawieniem domyślnym zachowuje się jak taki GPS. \"Direct Lake on OneLake\" jest jak samochód bez objazdów: gdy autostrada jest zamknięta, zatrzymuje się i wyraźnie o tym mówi."
+    },
+    {
+     "type": "heading",
+     "text": "Co to jest DirectQuery fallback"
+    },
+    {
+     "type": "text",
+     "text": "**DirectQuery fallback** to automatyczne przejście tabeli z trybu Direct Lake w tryb DirectQuery. Zapytanie nie jest wtedy liczone przez VertiPaq z pamięci, tylko tłumaczone na SQL i wysyłane do **SQL analytics endpoint** Lakehouse'a lub Warehouse'u. Takie zapytania zawsze widzą najnowsze dane (nie są ograniczone framingiem), ale zwykle są dużo wolniejsze i obciążają capacity.\n\nFallback istnieje **tylko w wariancie \"Direct Lake on SQL\"**. \"Direct Lake on OneLake\" działa wyłącznie w trybie DirectLakeOnly: jeśli czegoś nie może wczytać, zapytanie lub odświeżenie kończy się błędem. Dokumentacja dodaje jeszcze jeden niuans: już sama *możliwość* fallbacku oznacza hybrydowe plany zapytań z pewnym narzutem, dlatego tam, gdzie to możliwe, zaleca wyłączenie fallbacku."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Co się dzieje z zapytaniem w Direct Lake on SQL",
+     "caption": "Gdy warunki Direct Lake są spełnione, liczy VertiPaq. Gdy nie – decyduje właściwość Direct Lake behavior.",
+     "root": {
+      "label": "Zapytanie DAX",
+      "sub": "model Direct Lake on SQL",
+      "children": [
+       {
+        "label": "Warunki spełnione",
+        "sub": "framing aktualny, brak SQL RLS/OLS",
+        "children": [
+         {
+          "label": "Direct Lake",
+          "sub": "VertiPaq z pamięci"
+         }
+        ]
+       },
+       {
+        "label": "Warunki niespełnione",
+        "sub": "np. widok SQL, guardrail, SQL RLS",
+        "children": [
+         {
+          "label": "Automatic",
+          "sub": "fallback do DirectQuery"
+         },
+         {
+          "label": "DirectLakeOnly",
+          "sub": "błąd zapytania"
+         }
+        ]
+       },
+       {
+        "label": "DirectQueryOnly",
+        "sub": "wymuszony tryb testowy",
+        "children": [
+         {
+          "label": "DirectQuery",
+          "sub": "zawsze przez SQL endpoint"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "text",
+     "text": "Kiedy zapytanie zostaje w trybie Direct Lake? Według dokumentacji tylko wtedy, gdy **wszystkie** warunki są spełnione: model nie używa tabel z **RLS**, **OLS** ani **dynamicznym maskowaniem danych (DDM)** zdefiniowanymi w SQL analytics endpoint; żadna tabela nie jest **niezmaterializowanym widokiem SQL**; żadna tabela nie przekracza **guardrails** (pliki, row groups, wiersze); a model został **odświeżony (framing)** po utworzeniu lub zmianie tabel Delta. Jedna tabela poza limitem wystarczy, by cały model stracił tryb Direct Lake."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Przyczyna fallbacku",
+      "Jak naprawić"
+     ],
+     "rows": [
+      [
+       "Tabela nie przeszła framingu",
+       "Odśwież model; po dodaniu tabel przez TOM/TMSL zawsze odśwież przed zapytaniami"
+      ],
+      [
+       "Tabela oparta na widoku SQL",
+       "Zmaterializuj widok jako tabelę Delta albo zaakceptuj DirectQuery dla tej tabeli"
+      ],
+      [
+       "Tabela nie istnieje",
+       "Sprawdź, czy tabela Delta istnieje i czy nie zmienił się schemat"
+      ],
+      [
+       "OLS w SQL analytics endpoint",
+       "Przenieś OLS do modelu semantycznego albo zaakceptuj fallback"
+      ],
+      [
+       "RLS lub DDM w SQL analytics endpoint",
+       "Przenieś RLS do modelu semantycznego albo zaakceptuj fallback"
+      ],
+      [
+       "Tabela przekracza guardrails",
+       "OPTIMIZE i VACUUM; jeśli to nie wystarczy – wyższe SKU"
+      ],
+      [
+       "Presja pamięci na capacity",
+       "Ogranicz równoległe obciążenia, zoptymalizuj modele lub zwiększ SKU"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Direct Lake behavior: Automatic, DirectLakeOnly, DirectQueryOnly"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Wartość",
+      "Gdy warunki Direct Lake nie są spełnione",
+      "Kiedy używać"
+     ],
+     "rows": [
+      [
+       "Automatic (domyślna)",
+       "Zapytanie po cichu przechodzi w DirectQuery",
+       "Produkcja, gdy ważniejsze jest, by raport działał, niż by był szybki"
+      ],
+      [
+       "DirectLakeOnly",
+       "Zapytanie kończy się błędem",
+       "Development – żeby od razu zobaczyć problem; produkcja, gdy wolisz błąd niż ukryte spowolnienie"
+      ],
+      [
+       "DirectQueryOnly",
+       "Zawsze DirectQuery",
+       "Testy: pomiar wydajności „najgorszego przypadku”"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Gdzie to ustawić",
+     "text": "W widoku modelu (w Power BI Desktop podczas edycji na żywo lub w web modeling) zaznacz model w panelu \"Properties\" i zmień ustawienie \"Direct Lake behavior\". Programowo to właściwość `DirectLakeBehavior` modelu w TOM lub TMSL. Pamiętaj: ma ona znaczenie tylko dla Direct Lake on SQL – wariant on OneLake zawsze działa jak DirectLakeOnly."
+    },
+    {
+     "type": "heading",
+     "text": "Jak wykryć fallback"
+    },
+    {
+     "type": "code",
+     "language": "dax",
+     "title": "Która tabela spada do DirectQuery i dlaczego?",
+     "code": "EVALUATE\nTABLETRAITS()",
+     "caption": "Uruchom w \"DAX query view\" (w Desktop lub w przeglądarce) albo w DAX Studio. Kolumna `[DirectLakeFallbackInfo]` pokazuje przyczynę fallbacku dla każdej tabeli; wartość `None` oznacza, że tabela działa w trybie Direct Lake."
+    },
+    {
+     "type": "text",
+     "text": "Inne sygnały: w **Performance Analyzer** wizualizacja, która spadła do DirectQuery, ma w rozbiciu czasów pozycję „Direct query”. W śladach zdarzeń (SQL Server Profiler, Log Analytics, **workspace monitoring**) zobaczysz zdarzenia DirectQuery z zapytaniami SQL wysłanymi do endpointu. W historii odświeżania modelu w portalu Fabric zakładka **Direct Lake** pokazuje błędy i ostrzeżenia framingu. Do oceny samych tabel (liczba plików, row groups, rozkład) przydaje się **Delta Analyzer** z biblioteki *semantic-link-labs* w notebooku."
+    },
+    {
+     "type": "steps",
+     "title": "Procedura detektywistyczna: raport nagle zwolnił",
+     "steps": [
+      {
+       "title": "Potwierdź tryb",
+       "text": "Uruchom `EVALUATE TABLETRAITS()` – sprawdź, które tabele mają inną wartość niż `None` w `DirectLakeFallbackInfo`."
+      },
+      {
+       "title": "Sprawdź wizualizacje",
+       "text": "W Performance Analyzer znajdź wizualizacje z pozycją „Direct query” w czasach."
+      },
+      {
+       "title": "Sprawdź bezpieczeństwo SQL",
+       "text": "Zapytaj właściciela Lakehouse'a/Warehouse'u, czy nie dodano RLS, OLS lub DDM w SQL analytics endpoint."
+      },
+      {
+       "title": "Sprawdź tabele",
+       "text": "Policz pliki i row groups (np. Delta Analyzer) i porównaj z guardrails dla SKU."
+      },
+      {
+       "title": "Sprawdź framing",
+       "text": "Zajrzyj do historii odświeżania, zakładka Direct Lake: czy ostatni framing się udał?"
+      },
+      {
+       "title": "Napraw i zabezpiecz",
+       "text": "Usuń przyczynę, a w środowisku dev ustaw DirectLakeOnly, by następny problem wyszedł od razu."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f08-l3-c1",
+      "type": "single",
+      "question": "Model Direct Lake on SQL ma ustawienie Automatic. Zespół bezpieczeństwa dodał RLS na tabeli Sales w SQL analytics endpoint. Co się stanie?",
+      "options": [
+       "Nic – Direct Lake ignoruje RLS w SQL",
+       "Zapytania do tabeli Sales przejdą w DirectQuery, więc RLS zadziała, ale raport zwolni",
+       "Model przestanie się odświeżać z błędem",
+       "RLS zostanie automatycznie skopiowany do modelu semantycznego"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "W wariancie on SQL z ustawieniem Automatic tabela z SQL RLS przechodzi w DirectQuery, żeby endpoint mógł zastosować reguły – dane są bezpieczne, ale wolniejsze. Z DirectLakeOnly zapytania kończyłyby się błędem. RLS nie jest automatycznie kopiowany do modelu."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Direct Lake on SQL kontra Direct Lake on OneLake"
+    },
+    {
+     "type": "text",
+     "text": "W wariancie **on SQL** model komunikuje się z \"SQL analytics endpoint\" jednego źródła: tam odkrywa tabele i widoki oraz sprawdza uprawnienia, ale dane ładuje bezpośrednio z OneLake – chyba że nastąpi fallback. W wariancie **on OneLake** model pomija SQL endpoint: korzysta z API OneLake do odkrywania schematu, sprawdzania uprawnień i ładowania danych. Dzięki temu plany zapytań są prostsze (nie trzeba sprawdzać zabezpieczeń SQL), a model może sięgać po tabele z wielu elementów i działać z \"OneLake security\"."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Dwie architektury Direct Lake",
+     "caption": "On OneLake: model czyta Delta bezpośrednio, z wielu źródeł. On SQL: metadane i uprawnienia przez SQL analytics endpoint, a gdy coś nie gra – zapytania DirectQuery do endpointu.",
+     "height": 70,
+     "nodes": [
+      {
+       "id": "m1",
+       "label": "Model: DL on OneLake",
+       "sub": "wiele źródeł, bez fallbacku",
+       "x": 15,
+       "y": 15
+      },
+      {
+       "id": "lh",
+       "label": "Lakehouse gold",
+       "sub": "tabele Delta",
+       "x": 85,
+       "y": 15
+      },
+      {
+       "id": "wh",
+       "label": "Warehouse",
+       "sub": "tabele Delta",
+       "x": 85,
+       "y": 50
+      },
+      {
+       "id": "m2",
+       "label": "Model: DL on SQL",
+       "sub": "jedno źródło",
+       "x": 15,
+       "y": 85
+      },
+      {
+       "id": "ep",
+       "label": "SQL analytics endpoint",
+       "sub": "schemat, uprawnienia, DQ",
+       "x": 50,
+       "y": 85
+      }
+     ],
+     "edges": [
+      {
+       "from": "m1",
+       "to": "lh",
+       "label": "odczyt Parquet"
+      },
+      {
+       "from": "m1",
+       "to": "wh",
+       "label": "odczyt Parquet"
+      },
+      {
+       "from": "m2",
+       "to": "ep",
+       "label": "metadane / fallback",
+       "dashed": true
+      },
+      {
+       "from": "ep",
+       "to": "wh"
+      },
+      {
+       "from": "m2",
+       "to": "wh",
+       "label": "odczyt Parquet"
+      }
+     ]
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Direct Lake on OneLake",
+      "points": [
+       "Tabele z jednego lub wielu elementów Fabric (także przez shortcuty)",
+       "Brak fallbacku – zawsze DirectLakeOnly",
+       "Można dodawać tabele Import (model złożony)",
+       "Współpracuje z \"OneLake security\"",
+       "Kolumny i tabele wyliczane na tabelach Direct Lake – w preview",
+       "Tworzony z Power BI Desktop, OneLake catalog i SQL endpoint"
+      ]
+     },
+     "right": {
+      "title": "Direct Lake on SQL",
+      "points": [
+       "Jedno źródło z SQL analytics endpoint",
+       "Fallback do DirectQuery (sterowany przez Direct Lake behavior)",
+       "Obsługuje widoki SQL – kosztem fallbacku",
+       "Respektuje RLS/OLS/CLS zdefiniowane w SQL endpoint (przez fallback)",
+       "Brak modeli złożonych z innymi trybami w tym samym modelu",
+       "Tworzony z poziomu SQL analytics endpoint (\"New semantic model\")"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Pułapka bezpieczeństwa: SQL RLS nie działa w Direct Lake on OneLake",
+     "text": "Jeśli właściciel Warehouse'u zabezpieczył dane przez RLS w SQL analytics endpoint, a Ty zbudujesz na tych tabelach model **on OneLake**, zapytania **zakończą się sukcesem i SQL RLS nie zostanie zastosowany**. Model czyta pliki w OneLake, a te nie znają reguł SQL – wystarczy, że użytkownik ma dostęp do plików. Zabezpieczenia definiuj więc w modelu semantycznym (RLS/OLS) albo w \"OneLake security\". Dla RLS w modelu Microsoft zdecydowanie zaleca połączenie w chmurze ze stałą tożsamością (*fixed identity*). Więcej o warstwach bezpieczeństwa w module 10."
+    },
+    {
+     "type": "code",
+     "language": "m",
+     "title": "Po czym poznać wariant? Wyrażenie połączenia w TMDL view",
+     "code": "// Direct Lake on OneLake – konektor Azure Data Lake Storage\nlet\n    Source = AzureStorage.DataLake(\n        \"https://onelake.dfs.fabric.microsoft.com/<workspace-id>/<lakehouse-id>\",\n        [HierarchicalNavigation = true])\nin\n    Source\n\n// Direct Lake on SQL używa zamiast tego Sql.Database(...)\n// albo OneLake.SqlAnalytics(...)",
+     "caption": "Otwórz \"TMDL view\" i przeciągnij węzeł Expressions do edytora. Jeśli wyrażenie używa `AzureStorage.DataLake` ze ścieżką OneLake – to Direct Lake on OneLake. Konektor `Sql.Database` lub `OneLake.SqlAnalytics` oznacza Direct Lake on SQL. To najszybszy sposób, by sprawdzić, z którym wariantem masz do czynienia."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Scenariusz",
+      "Wybór"
+     ],
+     "rows": [
+      [
+       "Nowy model na gold z jednego lub kilku Lakehouse'ów",
+       "Direct Lake on OneLake"
+      ],
+      [
+       "Potrzebujesz dołożyć małą tabelę z Excela lub budżet (Import)",
+       "Direct Lake on OneLake + Import"
+      ],
+      [
+       "Bezpieczeństwo jest zdefiniowane w SQL endpoint (delegated) i musi tak zostać",
+       "Direct Lake on SQL"
+      ],
+      [
+       "Model opiera się na widokach SQL, których nie możesz zmaterializować",
+       "Direct Lake on SQL (z akceptacją DQ) lub Import"
+      ],
+      [
+       "Chcesz przewidywalnej wydajności bez ukrytych spowolnień",
+       "Direct Lake on OneLake"
+      ]
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Objaw i najbardziej prawdopodobna przyczyna",
+     "pairs": [
+      {
+       "left": "TABLETRAITS pokazuje przyczynę dla jednej tabeli opartej na widoku",
+       "right": "Widok SQL w Direct Lake on SQL"
+      },
+      {
+       "left": "DL on OneLake: błąd odświeżania po tygodniu ładowań co 5 minut",
+       "right": "Przekroczony guardrail plików lub row groups"
+      },
+      {
+       "left": "Użytkownik widzi wiersze innych regionów mimo SQL RLS",
+       "right": "Model on OneLake ignoruje RLS z SQL endpoint"
+      },
+      {
+       "left": "Nowa tabela dodana przez XMLA zwraca błąd zapytań",
+       "right": "Tabela nie przeszła framingu – trzeba odświeżyć model"
+      },
+      {
+       "left": "Raport zwolnił po dodaniu DDM w Warehouse",
+       "right": "Fallback do DirectQuery w Direct Lake on SQL"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twój model Direct Lake on SQL ma 15 tabel, z czego 3 to widoki SQL z logiką biznesową. Zespół chce przejść na Direct Lake on OneLake. Co musisz zrobić z tymi widokami i na co uważać?",
+     "answer": "Direct Lake on OneLake nie obsługuje tabel opartych na niezmaterializowanych widokach SQL. Opcje: 1) **zmaterializować** logikę jako tabele Delta w gold (Spark, T-SQL w Warehouse, Dataflow Gen2) lub jako materialized lake views w Lakehouse – najlepsze dla wydajności; 2) dodać te tabele do modelu w trybie **Import** (wariant on OneLake pozwala na model złożony z Import), jeśli są małe. Uważaj na bezpieczeństwo: jeśli którekolwiek reguły RLS/OLS są zdefiniowane w SQL endpoint, po przejściu na on OneLake **przestaną działać** – trzeba je odtworzyć w modelu lub w OneLake security. Na koniec sprawdź wszystkie tabele pod kątem guardrails, bo zamiast cichego fallbacku dostaniesz błąd."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "„Model *spadł do DirectQuery*” / „mamy *fallback*” – Direct Lake on SQL przełączył się na zapytania do SQL endpoint.\n\n„Ustaw na dev *DirectLakeOnly*, niech krzyczy” – fallback ma wychodzić jako błąd, a nie spowolnienie.\n\n„Odpal *TABLETRAITS* i zobacz, która tabela się sypie”.\n\n„Na OneLake nie ma fallbacku, ale też nie ma SQL RLS – security przenosimy do modelu”.\n\n„Zmaterializuj ten widok, bo wisi na DQ”."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "DirectQuery fallback = przejście tabeli z Direct Lake na zapytania SQL do SQL analytics endpoint; tylko w Direct Lake on SQL.",
+      "Przyczyny: SQL RLS/OLS/DDM, widoki SQL, przekroczone guardrails, brak framingu, presja pamięci.",
+      "Direct Lake behavior: Automatic (cichy fallback), DirectLakeOnly (błąd), DirectQueryOnly (test).",
+      "Diagnoza: `EVALUATE TABLETRAITS()`, Performance Analyzer, ślady zdarzeń, historia odświeżania, Delta Analyzer.",
+      "Direct Lake on OneLake: wiele źródeł, model złożony z Import, OneLake security, brak fallbacku – ale SQL RLS nie jest stosowany.",
+      "Wariant rozpoznasz po konektorze w wyrażeniu: `AzureStorage.DataLake` (OneLake) kontra `Sql.Database` / `OneLake.SqlAnalytics` (SQL)."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "DirectQuery fallback",
+     "definition": "Automatyczne przejście tabeli modelu Direct Lake on SQL na zapytania DirectQuery do SQL analytics endpoint, gdy nie można użyć trybu Direct Lake."
+    },
+    {
+     "term": "Direct Lake behavior",
+     "definition": "Właściwość modelu (DirectLakeBehavior) sterująca fallbackiem: Automatic, DirectLakeOnly lub DirectQueryOnly."
+    },
+    {
+     "term": "DirectLakeOnly",
+     "definition": "Ustawienie, w którym zapytanie kończy się błędem zamiast przechodzić w DirectQuery; jedyny tryb Direct Lake on OneLake."
+    },
+    {
+     "term": "TABLETRAITS()",
+     "definition": "Funkcja DAX zwracająca cechy tabel modelu; kolumna DirectLakeFallbackInfo pokazuje przyczynę fallbacku."
+    },
+    {
+     "term": "SQL analytics endpoint",
+     "definition": "Tylko-do-odczytu punkt T-SQL Lakehouse'a lub Warehouse'u; w Direct Lake on SQL służy do odkrywania tabel, uprawnień i fallbacku."
+    },
+    {
+     "term": "OneLake security",
+     "definition": "Model uprawnień do danych definiowany na poziomie OneLake, egzekwowany przez silniki czytające pliki, m.in. Direct Lake on OneLake."
+    },
+    {
+     "term": "Fixed identity",
+     "definition": "Połączenie w chmurze ze stałą tożsamością, przez które model czyta dane z OneLake; zalecane przy RLS w modelu Direct Lake."
+    },
+    {
+     "term": "Delta Analyzer",
+     "definition": "Narzędzie z biblioteki semantic-link-labs analizujące tabele Delta (pliki, row groups, rozkład) pod kątem Direct Lake."
+    }
+   ],
+   "resources": [
+    {
+     "title": "How Direct Lake works: DirectQuery fallback",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-how-it-works",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Warunki trybu Direct Lake, DirectLakeBehavior, TABLETRAITS i tabela przyczyn fallbacku."
+    },
+    {
+     "title": "Develop Direct Lake semantic models",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-develop",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Kiedy wybrać on OneLake, a kiedy on SQL; konektory w wyrażeniach i metody tworzenia modeli."
+    },
+    {
+     "title": "Integrate Direct Lake security",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-security-integration",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Tożsamości, fixed identity, RLS/OLS w modelu i współpraca z OneLake security."
+    },
+    {
+     "title": "Analyze query processing for Direct Lake semantic models",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-analyze-query-processing",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Jak w Performance Analyzer i śladach zdarzeń zobaczyć, czy zapytanie poszło przez Direct Lake czy DirectQuery."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f08-l3-q1",
+     "type": "single",
+     "question": "Który wariant Direct Lake może przejść w DirectQuery?",
+     "options": [
+      "Tylko Direct Lake on OneLake",
+      "Tylko Direct Lake on SQL",
+      "Oba",
+      "Żaden – Direct Lake nigdy nie używa DirectQuery"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fallback do DirectQuery dotyczy wyłącznie Direct Lake on SQL, bo tylko on ma SQL analytics endpoint jako drogę zapasową. Direct Lake on OneLake zawsze działa jak DirectLakeOnly."
+    },
+    {
+     "id": "f08-l3-q2",
+     "type": "single",
+     "question": "Na środowisku deweloperskim chcesz, by każda sytuacja powodująca fallback od razu zgłaszała błąd. Jak ustawisz Direct Lake behavior w modelu on SQL?",
+     "options": [
+      "Automatic",
+      "DirectLakeOnly",
+      "DirectQueryOnly",
+      "Dual"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "DirectLakeOnly zamienia fallback w błąd, dzięki czemu problem wychodzi od razu. Automatic ukrywa fallback, DirectQueryOnly wymusza DQ do testów, a Dual to tryb tabeli, nie wartość tej właściwości."
+    },
+    {
+     "id": "f08-l3-q3",
+     "type": "multi",
+     "question": "Które sytuacje powodują fallback w Direct Lake on SQL (przy ustawieniu Automatic)? (zaznacz wszystkie poprawne)",
+     "options": [
+      "Tabela oparta na niezmaterializowanym widoku SQL",
+      "RLS zdefiniowany w SQL analytics endpoint",
+      "Tabela przekraczająca guardrail liczby plików",
+      "Miara DAX z funkcją CALCULATE"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Widoki SQL, zabezpieczenia SQL (RLS, OLS, DDM) i przekroczone guardrails to klasyczne przyczyny fallbacku. CALCULATE to zwykła funkcja DAX i nie ma związku z trybem przechowywania."
+    },
+    {
+     "id": "f08-l3-q4",
+     "type": "truefalse",
+     "question": "Jeśli tabela w Warehouse ma RLS zdefiniowany w SQL analytics endpoint, model Direct Lake on OneLake zastosuje te reguły przy zapytaniach.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Direct Lake on OneLake czyta pliki w OneLake i nie stosuje RLS zdefiniowanego w SQL – zapytania się powiodą bez tych reguł. Zabezpieczenia trzeba zdefiniować w modelu semantycznym lub w OneLake security."
+    },
+    {
+     "id": "f08-l3-q5",
+     "type": "single",
+     "question": "Jak najszybciej sprawdzisz, które tabele modelu Direct Lake on SQL działają w DirectQuery i dlaczego?",
+     "options": [
+      "Uruchomię EVALUATE TABLETRAITS() i sprawdzę kolumnę DirectLakeFallbackInfo",
+      "Otworzę Power Query i sprawdzę kroki",
+      "Przejrzę historię wersji raportu",
+      "Sprawdzę licencje użytkowników"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "`TABLETRAITS()` zwraca dla każdej tabeli przyczynę fallbacku (`None` oznacza Direct Lake). Power Query nie dotyczy tabel Direct Lake, a historia wersji raportu i licencje nie mówią nic o trybie zapytań."
+    }
+   ]
+  },
+  {
+   "id": "f08-l4",
+   "title": "Projektowanie modeli semantycznych na danych Fabric",
+   "subtitle": "Gwiazda w gold, logika w jeziorze, miary w modelu – i dlaczego Power Query przenosi się w lewo.",
+   "minutes": 30,
+   "objectives": [
+    "Zaprojektujesz warstwę gold pod model Direct Lake: gwiazda, klucze, typy danych, tabela dat",
+    "Zastąpisz kolumny wyliczane i kroki Power Query kolumnami w tabelach Delta lub miarami",
+    "Zastosujesz zasady wydajności: V-Order, row groups, kardynalność, mała liczba plików",
+    "Zdecydujesz, kiedy dołożyć do modelu Direct Lake tabele Import (model złożony)"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "W modelu Import wiele rzeczy „łatałeś” w Power Query i DAX: tu kolumna wyliczana z kategorią wiekową, tam scalenie dwóch tabel, gdzie indziej zmiana typu daty. W Direct Lake **tabele modelu nie mają Power Query**, a kolumny wyliczane są w najlepszym razie w preview. Brzmi jak ograniczenie – w praktyce to zaproszenie do zrobienia porządku, który i tak warto było zrobić."
+    },
+    {
+     "type": "quote",
+     "text": "Data should be transformed as far upstream as possible, and as far downstream as necessary.",
+     "author": "Matthew Roche (tzw. Roche's Maxim)"
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Kuchnia restauracji",
+     "text": "W dobrej restauracji kucharze przygotowawczy od rana kroją, marynują i porcjują składniki (*mise en place*). Szef kuchni w trakcie serwisu tylko składa danie i doprawia je w ostatniej chwili.\n\nWarstwa **gold** w OneLake to Twoje *mise en place*: oczyszczone, połączone, gotowe tabele. **Model semantyczny** to szef kuchni: relacje, miary DAX, formatowanie, bezpieczeństwo. Jeśli szef zaczyna obierać ziemniaki w trakcie serwisu (Power Query i kolumny wyliczane w modelu), goście czekają."
+    },
+    {
+     "type": "heading",
+     "text": "Gwiazda w warstwie gold"
+    },
+    {
+     "type": "text",
+     "text": "Zasady modelowania znasz z Power BI i one się nie zmieniają: **schemat gwiazdy**, wąskie i długie tabele faktów, szerokie wymiary, relacje jeden-do-wielu z wymiaru do faktu. W Direct Lake zyskują jednak na wadze, bo model widzi tabele dokładnie takie, jakie są w Delta. Projektujesz więc gwiazdę **w gold**: osobne tabele `dim_*` i `fact_*`, całkowitoliczbowe klucze zastępcze, tabela dat jako fizyczna tabela, kolumny już z docelowymi nazwami i typami.\n\nPamiętaj o zasadzie z lekcji 1: Lakehouse lub Warehouse gold może zasilać **wiele** modeli. Dobrze zaprojektowany `dim_customer` posłuży sprzedaży, marketingowi i finansom – bez trzech kopii i trzech odświeżeń."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Gwiazda w Lakehouse gold",
+     "caption": "Fakty w środku, wymiary dookoła, relacje jeden-do-wielu po kluczach całkowitoliczbowych. Ten sam układ widzi Spark, SQL endpoint i model Direct Lake.",
+     "height": 65,
+     "nodes": [
+      {
+       "id": "f",
+       "label": "fact_sales",
+       "sub": "klucze INT + miary liczbowe",
+       "x": 50,
+       "y": 50
+      },
+      {
+       "id": "d1",
+       "label": "dim_date",
+       "sub": "jedna data = jeden wiersz",
+       "x": 15,
+       "y": 12
+      },
+      {
+       "id": "d2",
+       "label": "dim_product",
+       "sub": "kategoria, marka, cena",
+       "x": 85,
+       "y": 12
+      },
+      {
+       "id": "d3",
+       "label": "dim_customer",
+       "sub": "segment, region",
+       "x": 15,
+       "y": 88
+      },
+      {
+       "id": "d4",
+       "label": "dim_store",
+       "sub": "sklep, miasto, format",
+       "x": 85,
+       "y": 88
+      }
+     ],
+     "edges": [
+      {
+       "from": "d1",
+       "to": "f",
+       "label": "1:*"
+      },
+      {
+       "from": "d2",
+       "to": "f",
+       "label": "1:*"
+      },
+      {
+       "from": "d3",
+       "to": "f",
+       "label": "1:*"
+      },
+      {
+       "from": "d4",
+       "to": "f",
+       "label": "1:*"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Robiłeś w modelu Import…",
+      "W świecie Direct Lake robisz to…",
+      "Narzędzie"
+     ],
+     "rows": [
+      [
+       "Scalanie i czyszczenie w Power Query",
+       "Przy budowie tabel silver/gold",
+       "Spark, Dataflow Gen2, T-SQL w Warehouse"
+      ],
+      [
+       "Kolumna wyliczana (np. grupa wiekowa)",
+       "Kolumna w tabeli Delta albo miara",
+       "Spark SQL / T-SQL; DAX dla miar"
+      ],
+      [
+       "Tabela dat z CALENDAR()",
+       "Fizyczna tabela dim_date w gold",
+       "Notebook lub skrypt T-SQL raz na zawsze"
+      ],
+      [
+       "Widok SQL jako źródło",
+       "Tabela zmaterializowana albo materialized lake view",
+       "Spark / T-SQL (CTAS)"
+      ],
+      [
+       "Incremental refresh w modelu",
+       "Ładowanie przyrostowe tabeli Delta + framing",
+       "Pipeline, notebook, MERGE (moduły 5 i 6)"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Kolumny i tabele wyliczane"
+    },
+    {
+     "type": "text",
+     "text": "W **Direct Lake on SQL** nie utworzysz kolumn ani tabel wyliczanych odwołujących się do tabel Direct Lake. Wyjątkiem są obiekty, które tworzą tabele wyliczane „pod spodem”: **grupy obliczeń** (*calculation groups*), **parametry what-if** i **parametry pól** (*field parameters*) – te działają w obu wariantach. W **Direct Lake on OneLake** kolumny i tabele wyliczane na tabelach Direct Lake są dostępne w **preview** i z ograniczeniami.\n\nPraktyczna zasada: jeśli wartość zależy tylko od danych w wierszu (kategoria, flaga, złączenie tekstów), dodaj ją jako **kolumnę w tabeli Delta**. Jeśli zależy od kontekstu filtra (sumy, udziały, wskaźniki) – napisz **miarę**."
+    },
+    {
+     "type": "code",
+     "language": "sql",
+     "title": "Kolumna „wyliczana” zrobiona tam, gdzie trzeba (Spark SQL)",
+     "code": "CREATE OR REPLACE TABLE dim_customer AS\nSELECT\n    c.customer_id                       AS customer_key,\n    c.full_name,\n    s.segment_name,\n    CASE WHEN c.age < 30 THEN '18-29'\n         WHEN c.age < 50 THEN '30-49'\n         ELSE '50+' END                  AS age_band\nFROM silver_customer c\nJOIN silver_segment s ON c.segment_id = s.segment_id;",
+     "caption": "Zamiast kolumny wyliczanej `Age Band` w modelu i scalania z segmentem w Power Query wszystko dzieje się raz, przy budowie tabeli gold. Model Direct Lake widzi gotową kolumnę `age_band`, którą może też wykorzystać każdy inny model i silnik."
+    },
+    {
+     "type": "code",
+     "language": "dax",
+     "title": "To, co zależy od filtrów, zostaje miarą",
+     "code": "Total Sales = SUM ( fact_sales[sales_amount] )\n\nTotal Cost = SUM ( fact_sales[cost_amount] )\n\nMargin % =\nDIVIDE ( [Total Sales] - [Total Cost], [Total Sales] )",
+     "caption": "Marża procentowa zależy od tego, co użytkownik wyfiltrował (rok, region, produkt), więc nie może być kolumną w tabeli – to klasyczna miara. Miary DAX działają w Direct Lake dokładnie tak samo jak w Import."
+    },
+    {
+     "type": "heading",
+     "text": "Relacje, typy danych i daty"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Typy danych kolumn w relacji muszą być **identyczne** (np. `bigint` z `bigint`), a klucze najlepiej całkowitoliczbowe.",
+      "Kolumna po stronie „jeden” relacji musi mieć **unikalne wartości** – w Direct Lake duplikat powoduje błąd **zapytań**, a nie (jak w Import) błąd odświeżania.",
+      "Oznacz własną tabelę dat jako „date table”; automatyczne daty (auto date/time) nie działają w Direct Lake on SQL.",
+      "Direct Lake nie obsługuje złożonych typów kolumn Delta (struktury, tablice) ani typów binary i GUID – zamień je na tekst lub liczby w gold.",
+      "Wartości tekstowe mogą mieć najwyżej 32 764 znaki, a wartości NaN w liczbach zmiennoprzecinkowych nie są obsługiwane.",
+      "Relacje dwukierunkowe i wiele-do-wielu stosuj tak samo oszczędnie jak w Import – to nadal VertiPaq."
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Duplikat w wymiarze = czerwone wizualizacje",
+     "text": "W Import duplikat klucza w wymiarze zatrzymuje odświeżenie – model zostaje w starym, ale działającym stanie. W Direct Lake framing przechodzi, a **błąd pojawia się dopiero w zapytaniach** użytkowników. Dlatego testy unikalności kluczy (np. `COUNT(*)` vs `COUNT(DISTINCT key)`) powinny być częścią ETL, zanim nowe dane trafią do gold i zostaną objęte framingiem."
+    },
+    {
+     "type": "heading",
+     "text": "Wydajność zaczyna się w Delta"
+    },
+    {
+     "type": "text",
+     "text": "W Import o kompresję dbał silnik podczas odświeżania. W Direct Lake jakość danych w pamięci zależy od tego, **jak zapisano pliki**. Najważniejsze dźwignie: **V-Order** dla tabel czytanych przez Direct Lake (dla tabel zapisywanych przez Spark włącz V-Order albo profil zasobów `readHeavyForPBI` – nie zakładaj, że jest domyślnie włączony), **row groups** między 1 a 16 mln wierszy, **mało plików** (OPTIMIZE), **niska kardynalność** kolumn (rozdziel datę i czas, zaokrąglij zbędne miejsca po przecinku, nie trzymaj GUID-ów jako kluczy) i tylko te kolumny, których model naprawdę potrzebuje."
+    },
+    {
+     "type": "barchart",
+     "title": "Czas transcodingu kolumny 100 mln wierszy (ilustracja)",
+     "caption": "Wartości poglądowe: im wyższa kardynalność i im gorsza kompresja, tym dłużej trwa ładowanie kolumny. Kolumna z datą i czasem do sekundy jest niemal unikalna – rozdzielenie jej na datę i godzinę robi ogromną różnicę.",
+     "bars": [
+      {
+       "label": "Klucz INT, niska kard.",
+       "value": 0.3
+      },
+      {
+       "label": "Kolumna Date",
+       "value": 0.2
+      },
+      {
+       "label": "Datetime z sekundami",
+       "value": 2.6
+      },
+      {
+       "label": "GUID jako tekst",
+       "value": 4.1
+      },
+      {
+       "label": "Decimal, 6 miejsc",
+       "value": 1.8
+      }
+     ],
+     "unit": "s"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Warstwa",
+      "Co zrobić",
+      "Dlaczego"
+     ],
+     "rows": [
+      [
+       "Tabele Delta",
+       "V-Order, OPTIMIZE, VACUUM, row groups 1–16 mln",
+       "Szybszy transcoding, mieszczenie się w guardrails"
+      ],
+      [
+       "Schemat",
+       "Gwiazda, klucze INT, typy dopasowane w relacjach",
+       "Mniejsze słowniki, szybkie indeksy złączeń"
+      ],
+      [
+       "Kolumny",
+       "Rozdziel datetime, zaokrąglij liczby, usuń zbędne",
+       "Niższa kardynalność = mniej pamięci"
+      ],
+      [
+       "Model",
+       "Miary zamiast kolumn wyliczanych, mało relacji dwukierunkowych",
+       "Prostsze plany zapytań"
+      ],
+      [
+       "Odświeżanie",
+       "Framing po zakończeniu ETL, ewentualne rozgrzanie",
+       "Spójne dane i brak „zimnego” startu dla użytkowników"
+      ]
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f08-l4-c1",
+      "type": "single",
+      "question": "Fakt sprzedaży ma kolumnę `order_ts` (data i czas do sekundy), używaną w raportach tylko do filtrowania po dniu i godzinie. Co zrobisz w gold?",
+      "options": [
+       "Nic – Direct Lake sam ją skompresuje",
+       "Rozdzielę ją na kolumny `order_date` (date) i `order_hour` (int), a `order_ts` usunę lub nie dodam do modelu",
+       "Zamienię ją na tekst",
+       "Dodam kolumnę wyliczaną w modelu"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Kolumna z sekundami ma ogromną kardynalność, co spowalnia transcoding i zużywa pamięć. Rozdzielenie na datę i godzinę daje kolumny o niskiej kardynalności i pozwala na relację z `dim_date`. Tekst pogorszyłby sprawę, a kolumna wyliczana w modelu nie rozwiązuje problemu u źródła."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Kompozyt: Direct Lake + Import"
+    },
+    {
+     "type": "text",
+     "text": "Wariant **Direct Lake on OneLake** pozwala dodać do modelu tabele w trybie **Import** – np. tabelę budżetu z Excela na SharePoincie, mapowanie kont od działu finansów czy małą tabelę z zewnętrznego API. Duże fakty zostają w Direct Lake (bez kosztownych odświeżeń), a małe, „ręczne” dane korzystają z Power Query. Oba tryby korzystają z VertiPaq, więc taki model zachowuje się znacznie lepiej niż klasyczne połączenie Import z DirectQuery.\n\nPamiętaj tylko, że tabele Import wymagają zwykłego odświeżenia (i ewentualnie bramy), a framing tabel Direct Lake i refresh tabel Import to dwie różne operacje – planuj je razem."
+    },
+    {
+     "type": "order",
+     "title": "Od wymagań do modelu Direct Lake",
+     "prompt": "Ułóż kroki projektowania nowego modelu na danych Fabric.",
+     "items": [
+      "Zbierz wymagania: miary, wymiary, poziom szczegółu, bezpieczeństwo",
+      "Zaprojektuj gwiazdę i zbuduj tabele gold (klucze INT, typy, dim_date)",
+      "Zadbaj o układ plików: V-Order, OPTIMIZE, row groups",
+      "Utwórz model Direct Lake on OneLake i wybierz tabele",
+      "Dodaj relacje, miary, formatowanie i RLS w modelu",
+      "Przetestuj wydajność na zimnym i rozgrzanym modelu"
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Zasady projektowania",
+     "cards": [
+      {
+       "front": "Roche's Maxim",
+       "back": "Przekształcaj dane jak najwcześniej to możliwe i tak późno, jak to konieczne."
+      },
+      {
+       "front": "Kolumna czy miara?",
+       "back": "Zależy tylko od wiersza → kolumna w Delta. Zależy od filtrów → miara DAX."
+      },
+      {
+       "front": "Klucz po stronie „jeden”",
+       "back": "Musi być unikalny – w Direct Lake duplikat psuje zapytania, nie refresh."
+      },
+      {
+       "front": "Calculation groups w Direct Lake",
+       "back": "Działają w obu wariantach, podobnie jak field parameters i what-if."
+      },
+      {
+       "front": "Direct Lake + Import",
+       "back": "Duże fakty w Direct Lake, małe tabele „ręczne” w Import – tylko w wariancie on OneLake."
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twój stary model Import ma 9 kolumn wyliczanych, 2 tabele z CALENDAR() i SUMMARIZE() oraz 14 kroków Power Query na faktach. Jak rozplanujesz migrację do Direct Lake?",
+     "answer": "1) **Kroki Power Query na faktach** przenieś do budowy tabeli gold (notebook Spark, Dataflow Gen2 lub T-SQL) – to największa praca, ale robiona raz dla wszystkich modeli. 2) **Kolumny wyliczane** podziel: zależne tylko od wiersza → kolumny w Delta; te, które w praktyce udawały miary → przepisz jako miary. 3) **Tabelę dat** zbuduj jako fizyczną `dim_date` w gold. 4) **Tabelę z SUMMARIZE()** zmaterializuj jako tabelę agregatów w gold albo zastąp miarami. 5) Jeśli zostają małe tabele z ręcznych źródeł – dodaj je jako Import w modelu Direct Lake on OneLake. Na koniec porównaj wyniki miar w starym i nowym modelu na tych samych danych (np. zapytaniami DAX w notebooku przez semantic link)."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "„Wypchnij to *upstream*” / „*shift left*” – przenieś logikę z modelu do warstwy gold.\n\n„Calculated column? Na Direct Lake? Zrób to w Sparku”.\n\n„Mamy *duplikaty w dimie* i pół raportu na czerwono” – klucz po stronie „jeden” nie jest unikalny.\n\n„Ta kolumna ma za dużą *kardynalność*, rozbij datetime”.\n\n„Budżet daj w *Import*, fakty zostają na Direct Lake” – model złożony na OneLake."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Model gwiazdy projektujesz w gold: fakty i wymiary jako tabele Delta, klucze INT, fizyczna `dim_date`.",
+      "Tabele Direct Lake nie mają Power Query; logikę wierszową przenosisz do Delta, logikę zależną od filtrów do miar.",
+      "Kolumny i tabele wyliczane: brak w DL on SQL, preview w DL on OneLake; calculation groups, field parameters i what-if działają.",
+      "Duplikaty kluczy po stronie „jeden” psują zapytania – testuj unikalność w ETL.",
+      "Wydajność zaczyna się w plikach: V-Order, row groups 1–16 mln, mało plików, niska kardynalność.",
+      "Direct Lake on OneLake + Import: duże fakty bez refreshu, małe tabele „ręczne” z Power Query."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Gold layer",
+     "definition": "Warstwa medalionu z danymi gotowymi do analizy, zwykle w układzie gwiazdy; główne źródło modeli Direct Lake."
+    },
+    {
+     "term": "Star schema",
+     "definition": "Model danych z tabelą faktów w środku i tabelami wymiarów połączonymi relacjami jeden-do-wielu."
+    },
+    {
+     "term": "Surrogate key",
+     "definition": "Sztuczny, zwykle całkowitoliczbowy klucz wymiaru używany w relacjach zamiast kluczy biznesowych."
+    },
+    {
+     "term": "Calculated column",
+     "definition": "Kolumna liczona w modelu formułą DAX; w Direct Lake ograniczona (brak w DL on SQL, preview w DL on OneLake)."
+    },
+    {
+     "term": "Calculation group",
+     "definition": "Obiekt modelu pozwalający wielokrotnie stosować wzorzec obliczeń (np. YTD) do wielu miar; działa w Direct Lake."
+    },
+    {
+     "term": "Cardinality",
+     "definition": "Liczba unikalnych wartości w kolumnie; wysoka kardynalność zwiększa zużycie pamięci i czas transcodingu."
+    },
+    {
+     "term": "Roche's Maxim",
+     "definition": "Zasada Matthew Roche'a: przekształcaj dane jak najwcześniej to możliwe i tak późno, jak to konieczne."
+    },
+    {
+     "term": "Materialized lake view",
+     "definition": "Widok w Lakehouse, którego wynik jest zapisywany jako tabela Delta, więc może być źródłem dla Direct Lake."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Understand star schema and the importance for Power BI",
+     "url": "https://learn.microsoft.com/en-us/power-bi/guidance/star-schema",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 20,
+     "note": "Klasyka modelowania – obowiązuje w Direct Lake tak samo jak w Import."
+    },
+    {
+     "title": "Understand Direct Lake query performance",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-understand-storage",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 30,
+     "note": "Jak układ plików, V-Order, row groups i kardynalność wpływają na Direct Lake."
+    },
+    {
+     "title": "Direct Lake topic page",
+     "url": "https://www.sqlbi.com/topics/direct-lake/",
+     "kind": "article",
+     "source": "SQLBI",
+     "minutes": 20,
+     "note": "Zbiór artykułów SQLBI o Direct Lake, w tym o modelach złożonych Direct Lake + Import."
+    },
+    {
+     "title": "Design Semantic Models for Scale in Microsoft Fabric",
+     "url": "https://learn.microsoft.com/en-us/training/modules/understand-scalability-power-bi/",
+     "kind": "course",
+     "source": "Microsoft Learn (training)",
+     "minutes": 45,
+     "note": "Moduł szkoleniowy (ścieżka DP-600) o skalowalnych modelach semantycznych."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f08-l4-q1",
+     "type": "single",
+     "question": "W modelu Direct Lake on SQL potrzebujesz kolumny „Kategoria wiekowa” klienta. Jak ją dodasz?",
+     "options": [
+      "Jako kolumnę wyliczaną DAX w tabeli Customer",
+      "Jako krok Power Query w tabeli Customer",
+      "Jako kolumnę w tabeli Delta dim_customer w warstwie gold",
+      "Jako miarę z funkcją SWITCH"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Direct Lake on SQL nie obsługuje kolumn wyliczanych na tabelach Direct Lake, a tabele Direct Lake nie mają Power Query. Wartość zależna tylko od wiersza powinna powstać w Delta. Miara nie nadaje się do grupowania wierszy w wizualizacjach jako atrybut."
+    },
+    {
+     "id": "f08-l4-q2",
+     "type": "truefalse",
+     "question": "Calculation groups i field parameters działają w modelach Direct Lake w obu wariantach.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Prawda. Grupy obliczeń, parametry what-if i parametry pól tworzą tabele wyliczane „pod spodem”, ale są obsługiwane we wszystkich scenariuszach Direct Lake."
+    },
+    {
+     "id": "f08-l4-q3",
+     "type": "single",
+     "question": "Po wczorajszym ETL w dim_product pojawił się zduplikowany klucz produktu. Co zobaczą użytkownicy raportu Direct Lake?",
+     "options": [
+      "Nic – framing zostanie odrzucony, a model zostanie w poprzednim stanie",
+      "Błędy w zapytaniach (wizualizacjach), bo kolumna po stronie „jeden” relacji nie jest unikalna",
+      "Zduplikowane wiersze w tabelach, bez błędów",
+      "Automatyczne usunięcie duplikatu"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "W Direct Lake unikalność po stronie „jeden” jest sprawdzana przy zapytaniu, więc duplikat powoduje błędy wizualizacji. W Import zatrzymałby odświeżenie. Silnik nie usuwa duplikatów sam."
+    },
+    {
+     "id": "f08-l4-q4",
+     "type": "multi",
+     "question": "Które działania poprawią wydajność modelu Direct Lake? (zaznacz wszystkie poprawne)",
+     "options": [
+      "V-Order i regularne OPTIMIZE tabel gold",
+      "Rozdzielenie kolumny datetime na datę i godzinę",
+      "Klucze INT zamiast GUID w relacjach",
+      "Dodanie kroków Power Query do tabel Direct Lake"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "V-Order, mniejsza liczba plików, niższa kardynalność i całkowitoliczbowe klucze przyspieszają transcoding i zapytania. Tabele Direct Lake nie mają kroków Power Query."
+    },
+    {
+     "id": "f08-l4-q5",
+     "type": "single",
+     "question": "Dział finansów chce dołożyć do modelu Direct Lake budżet z pliku Excel na SharePoincie. Co jest najprostsze?",
+     "options": [
+      "Skopiować Excela do Warehouse i przebudować cały model na DirectQuery",
+      "Dodać tabelę budżetu w trybie Import do modelu Direct Lake on OneLake",
+      "Zamienić wszystkie tabele na Import",
+      "Nie da się połączyć budżetu z Direct Lake"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Direct Lake on OneLake pozwala na model złożony z tabelami Import, więc mała tabela z Excela może korzystać z Power Query, a duże fakty zostają w Direct Lake. Przebudowa na DirectQuery czy pełny Import to niepotrzebne koszty. W wariancie on SQL takie łączenie w jednym modelu nie jest możliwe."
+    }
+   ]
+  },
+  {
+   "id": "f08-l5",
+   "title": "Default i custom semantic model, web modeling, TMDL view, live editing",
+   "subtitle": "Gdzie i czym dziś budujesz model Direct Lake – w przeglądarce, w Desktop i jako kod.",
+   "minutes": 30,
+   "objectives": [
+    "Wyjaśnisz, co stało się z domyślnymi modelami semantycznymi (default semantic models) i co zamiast nich",
+    "Wybierzesz miejsce tworzenia modelu Direct Lake: Power BI Desktop, OneLake catalog, SQL analytics endpoint, XMLA",
+    "Opiszesz różnice między edycją na żywo w Power BI Desktop a pracą na lokalnym pliku PBIX",
+    "Użyjesz \"TMDL view\" do przejrzenia i zmiany modelu jako kodu"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Jeśli zaczynałeś z Fabric w 2023 lub 2024 roku, pamiętasz zjawisko: tworzysz Lakehouse, a w \"workspace\" obok niego pojawia się „duch” – model semantyczny o tej samej nazwie, którego nikt nie zamawiał. To był **default semantic model**. Dziś ta epoka się skończyła, a sposób pracy z modelami Direct Lake bardzo się zmienił: edytujesz je w przeglądarce, na żywo z Power BI Desktop albo jako kod w \"TMDL view\"."
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "Koniec domyślnych modeli semantycznych",
+     "text": "Od **5 września 2025 r.** Fabric nie tworzy już automatycznie domyślnych modeli semantycznych dla nowych elementów Lakehouse, Warehouse i baz z mirroringiem. Istniejące modele domyślne zostały **odłączone** (*decoupled*) od swoich elementów i stały się zwykłymi, niezależnymi modelami w \"workspace\" – trzeba nimi zarządzać ręcznie, a puste można usunąć (Microsoft opublikował do tego skrypt). Wraz z tym z zakładki „Reporting” zniknęły opcje związane z modelem domyślnym."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Default semantic model (dawniej)",
+      "points": [
+       "Tworzony automatycznie z każdym Lakehouse'em i Warehouse'em",
+       "Synchronizowany z tabelami źródła, ograniczone możliwości edycji",
+       "Często nieużywany „śmieć” w workspace",
+       "Brak kontroli nad tym, które tabele trafiają do modelu",
+       "Od września 2025 nie jest już tworzony"
+      ]
+     },
+     "right": {
+      "title": "Custom semantic model (dziś)",
+      "points": [
+       "Tworzysz świadomie, gdy go potrzebujesz",
+       "Sam wybierasz tabele, relacje, miary, bezpieczeństwo",
+       "Pełna edycja: web modeling, Desktop, TMDL, XMLA",
+       "Może łączyć wiele źródeł (Direct Lake on OneLake) i tabele Import",
+       "Obsługuje Git, deployment pipelines i historię wersji"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Gdzie dziś tworzysz model Direct Lake"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Miejsce tworzenia",
+      "Direct Lake on OneLake",
+      "Direct Lake on SQL"
+     ],
+     "rows": [
+      [
+       "Power BI Service: Create → OneLake catalog",
+       "Tak",
+       "Nie"
+      ],
+      [
+       "Power BI Desktop: OneLake catalog → Connect",
+       "Tak",
+       "Nie"
+      ],
+      [
+       "Strona SQL analytics endpoint: \"New semantic model\"",
+       "Tak",
+       "Tak (do wyboru w oknie)"
+      ],
+      [
+       "Narzędzia XMLA (SSMS, Tabular Editor) i notebooki (semantic link labs)",
+       "Tak",
+       "Tak"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Przy tworzeniu z poziomu SQL analytics endpoint okno pozwala wybrać wariant: domyślnie zaznaczy \"Direct Lake on OneLake\", jeśli endpoint działa w trybie tożsamości użytkownika, a \"Direct Lake on SQL\" – jeśli w trybie delegowanym. Każda z tych dróg tworzy model **w workspace**, nie na Twoim dysku. To ważna zmiana mentalna dla kogoś, kto przez lata pracował na plikach PBIX."
+    },
+    {
+     "type": "heading",
+     "text": "Web modeling: model w przeglądarce"
+    },
+    {
+     "type": "text",
+     "text": "Model semantyczny otwierasz w przeglądarce opcją \"Open semantic model\" (z listy w workspace, z \"OneLake catalog\" lub z edycji raportu). Domyślnie trafiasz w **tryb podglądu** (*Viewing*), który chroni przed przypadkowymi zmianami; po przełączeniu na **Editing** zmiany zapisują się automatycznie. Możesz tworzyć miary, kolumny i tabele wyliczane (tam, gdzie tryb na to pozwala), relacje, role RLS, pisać zapytania w DAX query view, a dla Direct Lake – edytować listę tabel (\"Edit tables\") i dodawać tabele z \"OneLake catalog\". Kilka osób może pracować nad tym samym modelem jednocześnie."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Niektóre rzeczy zrobisz tylko w przeglądarce",
+     "text": "Według dokumentacji opcje \"Edit tables\", \"OneLake catalog\" i \"Transform data\" dla modeli Direct Lake są dostępne wyłącznie w web modeling. Jeśli w Desktop szukasz, jak dodać tabelę do istniejącego modelu Direct Lake z innego źródła – w Desktop zrobisz to z OneLake catalog podczas edycji na żywo, ale zmianę zestawu tabel z tego samego źródła wygodniej zrobić w przeglądarce."
+    },
+    {
+     "type": "heading",
+     "text": "Power BI Desktop: edycja na żywo"
+    },
+    {
+     "type": "text",
+     "text": "Modele z tabelami Direct Lake **nie mieszkają na Twoim komputerze**. Gdy otwierasz je w Power BI Desktop (OneLake catalog → wybierz model → \"Connect\" ▸ \"Edit\"), pracujesz w trybie **live editing**: każda zmiana trafia od razu do modelu w workspace. Nie ma przycisku „Publish” dla modelu. Każda sesja edycji tworzy automatycznie **wersję w historii wersji**, więc przypadkową zmianę można cofnąć.\n\nPodczas edycji na żywo brakuje widoku raportu i widoku danych. Raport tworzysz osobno: nowy pusty plik, połączenie na żywo z modelem przez OneLake catalog, a potem zwykła publikacja raportu. Model możesz też zapisać jako **Power BI Project (PBIP)** – sam model z metadanymi, bez danych – i trzymać go w Git."
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "Jeden model, wiele narzędzi",
+     "caption": "Model Direct Lake żyje w workspace. Wszystkie narzędzia edytują ten sam obiekt – dlatego potrzebujesz zasad współpracy.",
+     "center": "Model w workspace",
+     "items": [
+      {
+       "label": "Web modeling",
+       "sub": "przeglądarka, autozapis"
+      },
+      {
+       "label": "Power BI Desktop",
+       "sub": "live editing, bez publikacji"
+      },
+      {
+       "label": "TMDL view",
+       "sub": "model jako kod, Desktop i web"
+      },
+      {
+       "label": "Narzędzia XMLA",
+       "sub": "Tabular Editor, SSMS, DAX Studio"
+      },
+      {
+       "label": "Notebook",
+       "sub": "semantic link / semantic link labs"
+      },
+      {
+       "label": "Raporty",
+       "sub": "połączenie na żywo (live connection)"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Edycja na żywo = edycja produkcji",
+     "text": "Jeśli otworzysz w Desktop produkcyjny model i zmienisz nazwę miary, raporty użytkowników zobaczą to natychmiast – i mogą przestać działać. Pracuj na modelu w **workspace deweloperskim**, a zmiany przenoś przez **deployment pipelines** lub **Git** (moduł 9). Uwaga przy Direct Lake on OneLake: deployment pipelines nie mają reguł źródła danych dla tego wariantu – do przepinania źródła między etapami używa się tekstowych **parametrów M** (np. `WorkspaceId`, `LakehouseId`) i reguł parametrów."
+    },
+    {
+     "type": "steps",
+     "title": "Nowy model Direct Lake w Power BI Desktop",
+     "steps": [
+      {
+       "title": "OneLake catalog",
+       "text": "W Power BI Desktop wybierz \"OneLake catalog\" i wskaż Lakehouse lub Warehouse z warstwą gold."
+      },
+      {
+       "title": "Connect",
+       "text": "Wybierz \"Connect\". Podaj nazwę modelu i workspace, w którym ma powstać."
+      },
+      {
+       "title": "Tabele",
+       "text": "Zaznacz tabele `dim_*` i `fact_*` i zatwierdź. Model powstaje w workspace jako Direct Lake on OneLake."
+      },
+      {
+       "title": "Modelowanie",
+       "text": "Jesteś w trybie live editing: dodaj relacje, oznacz tabelę dat, utwórz miary i formaty."
+      },
+      {
+       "title": "Kolejne źródło",
+       "text": "Jeśli potrzebujesz, dodaj tabele z innego elementu przez OneLake catalog – model może łączyć wiele źródeł."
+      },
+      {
+       "title": "Raport",
+       "text": "Utwórz osobny raport: nowy plik, połączenie na żywo z modelem, publikacja raportu."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f08-l5-c1",
+      "type": "single",
+      "question": "Edytujesz model Direct Lake w Power BI Desktop i szukasz przycisku „Publish”, żeby wysłać zmiany do Service. Co się dzieje?",
+      "options": [
+       "Zmiany są tylko lokalne, dopóki nie zapiszesz pliku PBIX",
+       "Nie ma publikacji modelu – w trybie live editing zmiany od razu trafiają do modelu w workspace",
+       "Trzeba wyeksportować model do PBIT",
+       "Zmiany wymagają odświeżenia bramy"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Modele Direct Lake są edytowane na żywo w workspace, więc każda zmiana jest od razu zapisywana. Publikujesz tylko raporty. Model można zapisać jako PBIP (metadane), ale nie jako PBIX z danymi."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "TMDL view: model jako kod"
+    },
+    {
+     "type": "text",
+     "text": "**TMDL** (*Tabular Model Definition Language*) to tekstowy, czytelny dla człowieka format definicji modelu: tabele, kolumny, miary, relacje, role i wyrażenia zapisane w stylu przypominającym YAML, z wcięciami. **TMDL view** to edytor kodu wbudowany w Power BI: przeciągasz obiekty z panelu danych do edytora, zmieniasz je (z podpowiadaniem składni, formatowaniem i diagnostyką błędów) i klikasz \"Apply\". W Power BI Desktop TMDL view jest **ogólnie dostępny (GA)**, w przeglądarce – w **preview**; działa też podczas edycji na żywo modeli Direct Lake."
+    },
+    {
+     "type": "code",
+     "language": "tmdl",
+     "title": "Fragment tabeli Direct Lake w TMDL",
+     "code": "table fact_sales\n\n\tmeasure 'Total Sales' = SUM ( fact_sales[sales_amount] )\n\t\tformatString: #,0.00\n\n\tcolumn sales_amount\n\t\tdataType: decimal\n\t\tsourceColumn: sales_amount\n\t\tsummarizeBy: sum\n\n\tpartition fact_sales = entity\n\t\tmode: directLake\n\t\tsource\n\t\t\tentityName: fact_sales\n\t\t\tschemaName: gold\n\t\t\texpressionSource: 'DirectLake - Sales'",
+     "caption": "Tabela `fact_sales` ma miarę z formatem, kolumnę mapowaną na kolumnę źródłową i partycję w trybie `directLake`. Partycja wskazuje tabelę Delta (`entityName`, `schemaName`) i wyrażenie połączenia (`expressionSource`), które definiuje źródło – w Direct Lake on OneLake z konektorem `AzureStorage.DataLake`."
+    },
+    {
+     "type": "text",
+     "text": "Do czego TMDL view przydaje się na co dzień? **Masowe zmiany** (zmiana formatu 40 miar wyszukaj-i-zamień), **kopiowanie obiektów** między modelami (np. sprawdzona grupa obliczeń z time intelligence), **właściwości niedostępne w interfejsie** (np. `isAvailableInMdx`, `detailRowsDefinition`) i **przegląd** – widzisz cały model jako tekst. Te same pliki TMDL lądują w folderze projektu PBIP, więc to również fundament pracy z Git (moduł 9)."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Zadanie",
+      "Najlepsze narzędzie"
+     ],
+     "rows": [
+      [
+       "Szybka poprawka miary w produkcji (z historią wersji)",
+       "Web modeling"
+      ],
+      [
+       "Codzienne modelowanie, relacje, diagram",
+       "Power BI Desktop (live editing) lub web modeling"
+      ],
+      [
+       "Zmiana 40 miar naraz, kopiowanie grupy obliczeń",
+       "TMDL view"
+      ],
+      [
+       "Zaawansowane skrypty, Best Practice Analyzer",
+       "Tabular Editor przez XMLA"
+      ],
+      [
+       "Automatyczne tworzenie i testy modeli",
+       "Notebook z semantic link labs"
+      ],
+      [
+       "Wersjonowanie i code review",
+       "PBIP + TMDL w Git"
+      ]
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Dopasuj zadanie do narzędzia",
+     "pairs": [
+      {
+       "left": "Dodać tabelę z drugiego Lakehouse'a do modelu Direct Lake on OneLake",
+       "right": "OneLake catalog podczas edycji na żywo"
+      },
+      {
+       "left": "Zamienić format waluty w 40 miarach",
+       "right": "TMDL view"
+      },
+      {
+       "left": "Cofnąć przypadkową zmianę modelu",
+       "right": "Historia wersji"
+      },
+      {
+       "left": "Sprawdzić, czy model to DL on OneLake czy DL on SQL",
+       "right": "Wyrażenie połączenia w TMDL view"
+      },
+      {
+       "left": "Przenieść model z dev do prod z innym Lakehouse'em",
+       "right": "Deployment pipeline + parametry M"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Twój zespół liczy 4 developerów, którzy dotąd wysyłali sobie pliki PBIX mailem. Przechodzicie na modele Direct Lake. Jakie zasady pracy zaproponujesz?",
+     "answer": "Propozycja: 1) **Osobne workspace'y dev / test / prod**; nikt nie edytuje na żywo modelu produkcyjnego. 2) Model w dev jest podpięty do **Git** (PBIP/TMDL), zmiany idą przez gałęzie i code review (moduł 9). 3) Na produkcję zmiany przenosi **deployment pipeline** z parametrami M wskazującymi właściwy Lakehouse. 4) Duże, powtarzalne zmiany robicie w **TMDL view** lub Tabular Editor, drobne – w web modeling. 5) Uzgadniacie, kto w danym momencie edytuje model (edycja na żywo nie ma „scalania” jak Git), a w razie wypadku korzystacie z **historii wersji**. 6) Raporty są oddzielone od modelu i łączą się z nim na żywo."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "„Nie ma już *default modelu*, zrób *custom*” – świadomie utworzony model semantyczny.\n\n„Edytuję *na żywo* z Desktopa” – live editing modelu w workspace.\n\n„Wrzuć to w *TMDL-u*, szybciej niż klikać”.\n\n„Mamy *PBIP* w repo” – projekt Power BI jako pliki tekstowe w Git.\n\n„Odpal *Edit tables* w webie” – zmiana zestawu tabel modelu Direct Lake w przeglądarce."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Domyślne modele semantyczne nie są tworzone od 5 września 2025 r.; istniejące zostały odłączone i są zwykłymi modelami.",
+      "Modele Direct Lake tworzysz z Power BI Desktop, OneLake catalog, SQL analytics endpoint lub narzędzi XMLA – zawsze w workspace.",
+      "Web modeling: tryby Viewing/Editing, autozapis, \"Edit tables\", DAX query view, współpraca wielu osób.",
+      "Power BI Desktop edytuje model Direct Lake na żywo: bez publikacji modelu, z historią wersji, bez widoku raportu i danych.",
+      "\"TMDL view\" (GA w Desktop, preview w web) pokazuje model jako kod – do masowych zmian, kopiowania i przeglądu.",
+      "Pracuj na dev, przenoś przez Git i deployment pipelines (parametry M dla Direct Lake on OneLake)."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Default semantic model",
+     "definition": "Model automatycznie tworzony dawniej z każdym Lakehouse'em i Warehouse'em; od września 2025 nie jest tworzony, istniejące odłączono."
+    },
+    {
+     "term": "Custom semantic model",
+     "definition": "Model semantyczny świadomie utworzony przez autora, z wybranymi tabelami, relacjami, miarami i zabezpieczeniami."
+    },
+    {
+     "term": "Web modeling",
+     "definition": "Edycja modeli semantycznych w przeglądarce (Power BI Service / Fabric) z autozapisem i pracą zespołową."
+    },
+    {
+     "term": "Live editing",
+     "definition": "Edycja modelu w workspace bezpośrednio z Power BI Desktop; zmiany są zapisywane od razu, bez publikacji."
+    },
+    {
+     "term": "TMDL",
+     "definition": "Tabular Model Definition Language – tekstowy, czytelny format definicji modelu semantycznego (tabele, miary, relacje, role)."
+    },
+    {
+     "term": "TMDL view",
+     "definition": "Edytor kodu TMDL w Power BI Desktop (GA) i w przeglądarce (preview) do skryptowania i zmiany obiektów modelu."
+    },
+    {
+     "term": "PBIP",
+     "definition": "Power BI Project – zapis raportu i modelu jako folderów z plikami tekstowymi, gotowy do pracy z Git."
+    },
+    {
+     "term": "XMLA endpoint",
+     "definition": "Punkt dostępu do modeli semantycznych na capacity dla narzędzi zewnętrznych, np. Tabular Editor, SSMS, DAX Studio."
+    },
+    {
+     "term": "Version history",
+     "definition": "Historia wersji modelu semantycznego w Fabric; sesja edycji na żywo tworzy wersję, do której można wrócić."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Use TMDL view in Power BI Desktop",
+     "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-tmdl-view",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Jak skryptować obiekty, edytować TMDL i stosować zmiany; status GA/preview."
+    },
+    {
+     "title": "Edit semantic models in the Power BI service",
+     "url": "https://learn.microsoft.com/en-us/power-bi/transform-model/service-edit-data-models",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Web modeling: tryby, miary, relacje, RLS i współpraca."
+    },
+    {
+     "title": "Power BI semantic models in Fabric data warehousing",
+     "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/semantic-models",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 10,
+     "note": "Aktualny stan po wygaszeniu domyślnych modeli semantycznych i sposób tworzenia nowych."
+    },
+    {
+     "title": "Develop Direct Lake semantic models",
+     "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-develop",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Metody tworzenia modeli, wyrażenia połączeń i parametry M dla deployment pipelines."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f08-l5-q1",
+     "type": "single",
+     "question": "W październiku 2026 r. tworzysz nowy Lakehouse. Czy obok niego pojawi się domyślny model semantyczny?",
+     "options": [
+      "Tak, zawsze powstaje automatycznie",
+      "Nie – od września 2025 r. domyślne modele nie są tworzone; model tworzysz świadomie",
+      "Tak, ale tylko na F64 i większych",
+      "Tylko jeśli włączysz SQL analytics endpoint"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Od 5 września 2025 r. Fabric nie tworzy domyślnych modeli semantycznych dla nowych elementów. Istniejące zostały odłączone i są zwykłymi modelami. Model Direct Lake tworzysz sam, gdy go potrzebujesz."
+    },
+    {
+     "id": "f08-l5-q2",
+     "type": "multi",
+     "question": "Co jest prawdą o edycji modelu Direct Lake w Power BI Desktop? (zaznacz wszystkie poprawne)",
+     "options": [
+      "Zmiany są od razu zapisywane w modelu w workspace",
+      "Każda sesja edycji tworzy wersję w historii wersji",
+      "Brakuje widoku raportu – raport tworzysz osobno z połączeniem na żywo",
+      "Dane modelu są pobierane do lokalnego pliku PBIX"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Live editing zapisuje zmiany od razu, tworzy wersję w historii i nie ma widoku raportu. Dane Direct Lake zostają w OneLake – lokalnie możesz zapisać tylko metadane w formacie PBIP."
+    },
+    {
+     "id": "f08-l5-q3",
+     "type": "single",
+     "question": "Musisz zmienić format 60 miar z dwóch miejsc po przecinku na zero. Co będzie najszybsze?",
+     "options": [
+      "Klikanie każdej miary w panelu Properties",
+      "Skrypt w TMDL view z wyszukaj-i-zamień",
+      "Usunięcie i ponowne utworzenie miar",
+      "Zmiana formatu w każdym visualu"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "TMDL view pokazuje model jako kod, więc masową zmianę zrobisz wyszukaj-i-zamień i jednym \"Apply\". Klikanie to dużo pracy, usuwanie miar zepsuje raporty, a format w visualu nie zmienia modelu."
+    },
+    {
+     "id": "f08-l5-q4",
+     "type": "truefalse",
+     "question": "Dla modeli Direct Lake on OneLake w deployment pipelines używasz reguł źródła danych (data source rules), tak samo jak dla Direct Lake on SQL.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Dla Direct Lake on OneLake reguły źródła danych nie są obsługiwane; zamiast nich używa się tekstowych parametrów M (np. WorkspaceId, LakehouseId) i reguł parametrów. Reguły źródła danych działają dla Direct Lake on SQL."
+    },
+    {
+     "id": "f08-l5-q5",
+     "type": "single",
+     "question": "Tworzysz model z poziomu SQL analytics endpoint Lakehouse'a, który działa w trybie tożsamości użytkownika. Jaki wariant zostanie domyślnie zaproponowany?",
+     "options": [
+      "Direct Lake on SQL",
+      "Direct Lake on OneLake",
+      "Import",
+      "DirectQuery"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Okno tworzenia modelu z SQL analytics endpoint domyślnie wybiera Direct Lake on OneLake, gdy endpoint działa w trybie tożsamości użytkownika, a Direct Lake on SQL – gdy w trybie delegowanym. Import i DirectQuery nie są tu domyślnymi opcjami."
+    }
+   ]
+  },
+  {
+   "id": "f08-l6",
+   "title": "Raporty na skalę: Copilot, dobre praktyki i wybór Import czy Direct Lake",
+   "subtitle": "Ostatnie pytanie na każdym kick-offie – i lista kontrolna, z którą wyjdziesz na produkcję.",
+   "minutes": 30,
+   "objectives": [
+    "Podejmiesz uzasadnioną decyzję Import czy Direct Lake (lub model złożony) dla konkretnego projektu",
+    "Zastosujesz dobre praktyki raportów na modelach Direct Lake: liczba wizualizacji, rozgrzewanie, framing po ETL",
+    "Opiszesz, co dziś potrafi Copilot w Power BI i jak przygotować model, by odpowiadał trafnie",
+    "Przejdziesz przez listę kontrolną przed wdrożeniem modelu Direct Lake na produkcję"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Każdy projekt Power BI w Fabric zaczyna się od tego samego pytania: **„Import czy Direct Lake?”**. W internecie znajdziesz dwie skrajne odpowiedzi: „Direct Lake to przyszłość, Import jest przestarzały” i „Direct Lake to marketing, Import zawsze wygrywa”. Obie są błędne. Ta lekcja da Ci kryteria, którymi obronisz swoją decyzję na spotkaniu z architektem – a potem pokaże, jak dowieźć szybkie raporty i dobrze wykorzystać Copilota."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Samochód czy pociąg?",
+     "text": "Samochód (Import) jest świetny, gdy jedziesz z małą rodziną w dowolne miejsce o dowolnej porze – pełna swoboda, Power Query, kolumny wyliczane, wszystko pod ręką. Pociąg (Direct Lake) wygrywa, gdy setki osób jeżdżą tą samą, dobrze utrzymaną trasą – ktoś musiał zbudować tory (warstwa gold), ale potem każdy kurs jest tani i szybki. Nikt rozsądny nie pyta „co jest lepsze”, tylko „do jakiej podróży”."
+    },
+    {
+     "type": "heading",
+     "text": "Import czy Direct Lake: drzewo decyzyjne"
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Pierwsze przybliżenie decyzji",
+     "caption": "To punkt startu do rozmowy, nie wyrocznia. Zawsze potwierdź wybór krótkim POC na realnych danych.",
+     "root": {
+      "label": "Dane w OneLake (Delta)?",
+      "sub": "punkt startu",
+      "children": [
+       {
+        "label": "Nie",
+        "sub": "źródło poza Fabric",
+        "children": [
+         {
+          "label": "Import",
+          "sub": "klasyka, Power Query"
+         },
+         {
+          "label": "Mirroring / shortcut",
+          "sub": "a potem Direct Lake"
+         }
+        ]
+       },
+       {
+        "label": "Tak",
+        "sub": "gold w Lakehouse lub Warehouse",
+        "children": [
+         {
+          "label": "Duże dane, częste zmiany",
+          "sub": "Direct Lake on OneLake"
+         },
+         {
+          "label": "Mały model, self-service",
+          "sub": "Import nadal jest OK"
+         },
+         {
+          "label": "Duże fakty + małe ręczne",
+          "sub": "Direct Lake + Import"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Kryterium",
+      "Przemawia za Import",
+      "Przemawia za Direct Lake"
+     ],
+     "rows": [
+      [
+       "Wolumen danych",
+       "Model mieści się wygodnie w pamięci i limitach odświeżania",
+       "Duże fakty, refresh Import trwa długo lub pada na pamięci"
+      ],
+      [
+       "Świeżość",
+       "Kilka odświeżeń dziennie wystarcza",
+       "Dane mają być widoczne zaraz po ETL"
+      ],
+      [
+       "Transformacje",
+       "Logika w Power Query, analityk bez dostępu do jeziora",
+       "Logika już w gold, robi ją zespół danych"
+      ],
+      [
+       "Kolumny i tabele wyliczane",
+       "Intensywnie używane",
+       "Niepotrzebne lub łatwe do przeniesienia do Delta"
+      ],
+      [
+       "Współdzielenie tabel",
+       "Jeden model, mało powtórzeń",
+       "Te same wymiary i fakty w wielu modelach"
+      ],
+      [
+       "Licencje",
+       "Pro / PPU bez capacity",
+       "Capacity Fabric jest w organizacji"
+      ],
+      [
+       "Kompetencje zespołu",
+       "Mocni w Power Query i DAX",
+       "Jest zespół inżynierii danych (Spark/SQL)"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Dwie mądre głowy, dwa akcenty",
+     "text": "Marco Russo z SQLBI przekonuje, że **Import pozostaje właściwym wyborem dla wielu modeli** i że Direct Lake to dodatkowa opcja, nie zamiennik. Chris Webb z zespołu Power BI wskazuje **realne korzyści Direct Lake**: tańsze i szybsze „odświeżenie” całej ścieżki, brak błędów pamięci i timeoutów podczas refreshu oraz współdzielenie tych samych tabel przez wiele modeli. Obaj zgadzają się w jednym: **testuj na swoich danych**, porównując koszt CU i czas całej ścieżki, nie tylko samego odświeżenia."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "f08-l6-c1",
+      "type": "single",
+      "question": "Analityczka z działu HR buduje model z 5 plików Excel na SharePoincie, ok. 200 tys. wierszy, z wieloma krokami Power Query. Firma ma capacity F64. Co doradzisz?",
+      "options": [
+       "Direct Lake on OneLake – bo to nowocześniejsze",
+       "Import – dane są małe, poza OneLake, a logika żyje w Power Query",
+       "DirectQuery do SharePointa",
+       "Direct Lake on SQL z fallbackiem"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Małe dane z plików, logika w Power Query i self-service to klasyczny scenariusz dla Import. Direct Lake wymagałby najpierw zbudowania tabel Delta w gold, co nie daje tu korzyści. DirectQuery do SharePointa nie jest dobrym pomysłem, a Direct Lake on SQL nadal wymaga danych w jeziorze."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Raporty na dużą skalę"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Mniej wizualizacji na stronie** – każda wizualizacja to osobne zapytanie DAX; 8 przemyślanych zamiast 25 to szybsza strona i mniej CU.",
+      "**Uważaj na tabele z wieloma kolumnami** o wysokiej kardynalności – wymuszają ładowanie wielu kolumn i budowę dużych wyników.",
+      "**Miary jawne zamiast niejawnych**, sensowne formaty i ukryte kolumny techniczne (klucze, kolumny pomocnicze).",
+      "**Ogranicz fragmentatory i filtry o wysokiej kardynalności**; zamiast listy 50 000 klientów daj wyszukiwanie lub hierarchię.",
+      "**Framing po ETL**, a nie w trakcie – użytkownicy nie powinni widzieć połowicznie załadowanych danych.",
+      "**Rozgrzewaj model** po framingu najważniejszymi zapytaniami, zanim przyjdą użytkownicy (np. notebook z semantic link)."
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Pamiętaj też o capacity. Zapytania do modeli Direct Lake zużywają CU tak jak zapytania do modeli Import, a każde SKU ma limit pamięci na model. Przy wielu jednoczesnych użytkownikach i wielu modelach na tej samej capacity presja pamięci może powodować wyrzucanie kolumn i wolniejsze zapytania. Monitorowanie, wygładzanie (*smoothing*) i dobór SKU to temat modułu 11."
+    },
+    {
+     "type": "barchart",
+     "title": "Czas ładowania strony raportu (ilustracja)",
+     "caption": "Wartości poglądowe dla tego samego modelu Direct Lake. Liczba wizualizacji i „temperatura” modelu mają większe znaczenie, niż się wydaje.",
+     "bars": [
+      {
+       "label": "25 wizualizacji, model cold",
+       "value": 14
+      },
+      {
+       "label": "25 wizualizacji, model warm",
+       "value": 5
+      },
+      {
+       "label": "8 wizualizacji, model cold",
+       "value": 6
+      },
+      {
+       "label": "8 wizualizacji, model warm",
+       "value": 1.5
+      }
+     ],
+     "unit": "s"
+    },
+    {
+     "type": "steps",
+     "title": "Wzorzec: koniec ETL → gotowy raport",
+     "steps": [
+      {
+       "title": "Załaduj gold",
+       "text": "Pipeline lub notebook ładuje fakty i wymiary do tabel Delta (np. MERGE przyrostowy)."
+      },
+      {
+       "title": "Sprawdź jakość",
+       "text": "Testy: unikalność kluczy wymiarów, brak pustych kluczy w faktach, liczba wierszy w normie."
+      },
+      {
+       "title": "Konserwacja",
+       "text": "OPTIMIZE z V-Order (np. co noc lub po dużych ładowaniach) i okresowe VACUUM."
+      },
+      {
+       "title": "Framing",
+       "text": "Aktywność odświeżenia modelu semantycznego na końcu pipeline'u (automatyczne aktualizacje wyłączone)."
+      },
+      {
+       "title": "Rozgrzanie",
+       "text": "Notebook wysyła kilka kluczowych zapytań DAX przez semantic link, by załadować najważniejsze kolumny."
+      },
+      {
+       "title": "Powiadomienie",
+       "text": "Wiadomość w Teams (np. przez Activator lub aktywność pipeline'u): „Dane na dziś gotowe”."
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Copilot w Power BI"
+    },
+    {
+     "type": "text",
+     "text": "Copilot w Power BI to zestaw funkcji generatywnej AI dla autorów i odbiorców. **Panel Copilota w raporcie** (ogólnie dostępny) podsumowuje stronę lub cały raport, odpowiada na pytania o dane z modelu i pomaga autorom tworzyć strony raportu. W **DAX query view** Copilot pisze i wyjaśnia zapytania DAX, pomaga też tworzyć miary i ich opisy. Według dokumentacji z końca 2026 r. **samodzielne (standalone) doświadczenie Copilota w Power BI jest wygaszane**, a pełnoekranowy **Power BI agent** jest w preview.\n\nWymagania: płatna capacity Fabric (F2 lub wyższa) albo Power BI Premium (P1+), włączone ustawienie administratora dla funkcji opartych na Azure OpenAI i obsługiwany region. Capacity próbne nie są obsługiwane. Szerzej o Copilocie i agentach danych opowie moduł 12."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Kto",
+      "Co robi Copilot",
+      "Na co uważać"
+     ],
+     "rows": [
+      [
+       "Odbiorca raportu",
+       "Podsumowania, pytania o dane, wyjaśnienia wizualizacji",
+       "Odpowiedź jest tak dobra jak model i jego opisy"
+      ],
+      [
+       "Autor raportu",
+       "Propozycje stron i wizualizacji na podstawie opisu",
+       "Zawsze przejrzyj układ i dobór miar"
+      ],
+      [
+       "Autor modelu",
+       "Pisanie i wyjaśnianie DAX, opisy miar",
+       "Weryfikuj logikę DAX, szczególnie time intelligence"
+      ],
+      [
+       "Właściciel modelu",
+       "„Prep data for AI”: schemat dla AI, zweryfikowane odpowiedzi, instrukcje",
+       "Bez przygotowania Copilot zgaduje znaczenie pól"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Copilot nie naprawi złego modelu",
+     "text": "Copilot czyta nazwy tabel, kolumn i miar, ich opisy oraz relacje. Model z kolumnami `col_17`, `amt2`, niejawnymi miarami i bez opisów da odpowiedzi przypadkowe. Zanim włączysz Copilota użytkownikom: nadaj biznesowe nazwy, ukryj kolumny techniczne, dodaj opisy i synonimy, a w ustawieniach przygotowania danych dla AI (*Prep data for AI*) wskaż, które pola są istotne, dodaj instrukcje i zweryfikowane odpowiedzi. Dobrze zaprojektowana warstwa gold i model gwiazdy to najlepsze przygotowanie do AI."
+    },
+    {
+     "type": "heading",
+     "text": "Lista kontrolna przed produkcją"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Obszar",
+      "Sprawdź"
+     ],
+     "rows": [
+      [
+       "Tryb",
+       "Wariant Direct Lake on OneLake (lub świadomie on SQL z ustawionym Direct Lake behavior)"
+      ],
+      [
+       "Tabele",
+       "Wszystkie w guardrails SKU z zapasem; V-Order; OPTIMIZE i VACUUM zaplanowane"
+      ],
+      [
+       "Model",
+       "Gwiazda, klucze INT, unikalność po stronie „jeden”, oznaczona tabela dat, miary jawne"
+      ],
+      [
+       "Odświeżanie",
+       "Automatyczne aktualizacje włączone albo framing na końcu pipeline'u"
+      ],
+      [
+       "Bezpieczeństwo",
+       "RLS/OLS w modelu lub OneLake security; brak polegania na SQL RLS w DL on OneLake; fixed identity"
+      ],
+      [
+       "Wydajność",
+       "Test na zimnym i ciepłym modelu, Performance Analyzer, brak fallbacku (TABLETRAITS)"
+      ],
+      [
+       "ALM",
+       "Model w Git (PBIP/TMDL), deployment pipeline z parametrami, brak edycji na żywo produkcji"
+      ],
+      [
+       "AI",
+       "Nazwy i opisy biznesowe, ukryte kolumny techniczne, przygotowanie danych dla Copilota"
+      ]
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Projekt i rozsądny wybór",
+     "pairs": [
+      {
+       "left": "Fakt 2 mld wierszy w gold, dane co godzinę, capacity F128",
+       "right": "Direct Lake on OneLake"
+      },
+      {
+       "left": "Dział HR, 5 plików Excel, analityczka self-service",
+       "right": "Import"
+      },
+      {
+       "left": "Duży fakt w gold + budżet z Excela",
+       "right": "Direct Lake on OneLake + Import"
+      },
+      {
+       "left": "Logika w widokach SQL Warehouse'u, RLS w SQL endpoint",
+       "right": "Direct Lake on SQL (świadomie) lub Import"
+      },
+      {
+       "left": "Workspace bez capacity, tylko licencje Pro",
+       "right": "Import"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Przygotuj 3-zdaniową rekomendację dla dyrektora IT: dlaczego nowy model sprzedaży (fakt 900 mln wierszy w Lakehouse gold, refresh Import trwa dziś 80 minut, F64) ma być w Direct Lake.",
+     "answer": "Przykład: „Proponujemy model **Direct Lake on OneLake**, bo dane już leżą w warstwie gold, a odświeżenie modelu skróci się z 80 minut do kilku sekund (framing), co pozwoli pokazywać dane zaraz po zakończeniu ETL i usunie ryzyko błędów pamięci podczas refreshu. Tabela faktów (900 mln wierszy) mieści się w guardrails F64 (1,5 mld wierszy), a te same tabele gold posłużą też modelom finansów i marketingu bez kolejnych kopii. Warunkiem sukcesu jest utrzymanie tabel (V-Order, OPTIMIZE) i krótki POC porównujący koszt CU całej ścieżki z obecnym Importem”."
+    },
+    {
+     "type": "order",
+     "title": "Od decyzji do produkcji",
+     "prompt": "Ułóż etapy wdrożenia modelu Direct Lake w rozsądnej kolejności.",
+     "items": [
+      "Wybierz tryb na podstawie kryteriów i POC",
+      "Przygotuj tabele gold i ich konserwację",
+      "Zbuduj model w workspace deweloperskim",
+      "Przetestuj wydajność, fallback i bezpieczeństwo",
+      "Przenieś model przez deployment pipeline na produkcję",
+      "Monitoruj zapytania i capacity, dostrajaj"
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Decyzje w pigułce",
+     "cards": [
+      {
+       "front": "Import wygrywa, gdy…",
+       "back": "dane są małe lub spoza Fabric, logika żyje w Power Query, brak capacity, potrzebne kolumny wyliczane."
+      },
+      {
+       "front": "Direct Lake wygrywa, gdy…",
+       "back": "dane są w gold, są duże lub często się zmieniają, tabele mają służyć wielu modelom."
+      },
+      {
+       "front": "Model złożony DL + Import",
+       "back": "Duże fakty w Direct Lake, małe tabele ręczne w Import – tylko w Direct Lake on OneLake."
+      },
+      {
+       "front": "Rozgrzewanie modelu",
+       "back": "Wysłanie kluczowych zapytań po framingu, zanim przyjdą użytkownicy."
+      },
+      {
+       "front": "Prep data for AI",
+       "back": "Przygotowanie modelu dla Copilota: schemat dla AI, instrukcje, zweryfikowane odpowiedzi."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: jak o tym mówią w projektach",
+     "text": "„Import czy Direct Lake? – *To zależy*, zróbmy POC” – jedyna uczciwa odpowiedź na kick-offie.\n\n„Rozgrzej model po *reframe'ie*” – zapytania wysłane po framingu, by załadować kolumny.\n\n„Copilot gada głupoty, bo model ma *col_17*” – brak przygotowania modelu dla AI.\n\n„Mamy *composite DL + Import*” – model złożony na OneLake.\n\n„Na stronie jest *25 visuali*, nic dziwnego, że muli”."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Import czy Direct Lake: decydują wolumen, świeżość, miejsce logiki, współdzielenie tabel, licencje i kompetencje – potwierdzone POC.",
+      "Direct Lake on OneLake + Import łączy zalety obu światów dla dużych faktów i małych tabel „ręcznych”.",
+      "Szybkie raporty: mniej wizualizacji, miary jawne, rozsądne filtry, framing po ETL i rozgrzewanie modelu.",
+      "Copilot w Power BI: panel w raporcie (GA), pomoc w DAX; standalone Copilot wygaszany, Power BI agent w preview; wymaga płatnej capacity.",
+      "Jakość odpowiedzi Copilota zależy od modelu: nazwy, opisy, ukryte kolumny techniczne, przygotowanie danych dla AI.",
+      "Przed produkcją przejdź listę: tryb, guardrails, model, odświeżanie, bezpieczeństwo, wydajność, ALM i AI."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Proof of concept (POC)",
+     "definition": "Krótki prototyp na realnych danych, który potwierdza wybór architektury (np. Import czy Direct Lake) przed pełnym wdrożeniem."
+    },
+    {
+     "term": "Copilot in Power BI",
+     "definition": "Funkcje generatywnej AI w Power BI: podsumowania i pytania w raporcie, pomoc w DAX, tworzenie stron raportu."
+    },
+    {
+     "term": "Power BI agent",
+     "definition": "Pełnoekranowe doświadczenie AI w Power BI (preview) do wyszukiwania i analizy danych; standalone Copilot jest równocześnie wygaszany."
+    },
+    {
+     "term": "Prep data for AI",
+     "definition": "Ustawienia modelu semantycznego przygotowujące go dla Copilota: schemat dla AI, instrukcje i zweryfikowane odpowiedzi."
+    },
+    {
+     "term": "Cache warming",
+     "definition": "Rozgrzewanie modelu: wysłanie typowych zapytań po framingu, aby potrzebne kolumny były już w pamięci."
+    },
+    {
+     "term": "Live connection",
+     "definition": "Połączenie raportu z istniejącym modelem semantycznym bez własnego modelu w pliku raportu."
+    },
+    {
+     "term": "Performance Analyzer",
+     "definition": "Narzędzie Power BI mierzące czas każdej wizualizacji (zapytanie DAX, renderowanie, DirectQuery)."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Overview of Copilot for Power BI",
+     "url": "https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-introduction",
+     "kind": "docs",
+     "source": "Microsoft Learn",
+     "minutes": 15,
+     "note": "Aktualny stan funkcji Copilota (GA/preview), wymagania capacity i przygotowanie danych dla AI."
+    },
+    {
+     "title": "What is the right choice between Direct Lake and Import mode in Power BI?",
+     "url": "https://www.sqlbi.com/blog/marco/2024/04/06/direct-lake-vs-import-mode-in-power-bi/",
+     "kind": "article",
+     "source": "SQLBI (Marco Russo)",
+     "minutes": 15,
+     "note": "Argumenty za Import tam, gdzie ma sens – dobry kontrapunkt do entuzjazmu wobec Direct Lake."
+    },
+    {
+     "title": "The benefits of using Direct Lake mode in Power BI",
+     "url": "https://blog.crossjoin.co.uk/2026/07/12/the-benefits-of-using-direct-lake-mode-in-power-bi/",
+     "kind": "article",
+     "source": "Chris Webb's BI Blog",
+     "minutes": 10,
+     "note": "Konkretne korzyści Direct Lake w realnych projektach i zachęta do testów kosztu CU."
+    },
+    {
+     "title": "Guy in a Cube",
+     "url": "https://www.youtube.com/@GuyInACube",
+     "kind": "video",
+     "source": "Guy in a Cube (YouTube)",
+     "minutes": 15,
+     "note": "Krótkie filmy o Power BI i Fabric, w tym liczne odcinki o Direct Lake i Copilocie."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "f08-l6-q1",
+     "type": "single",
+     "question": "Który argument najmocniej przemawia za Direct Lake zamiast Import?",
+     "options": [
+      "Model ma 150 tys. wierszy z Excela i wiele kroków Power Query",
+      "Fakt ma 1 mld wierszy w gold, refresh Import trwa godzinę, a te same tabele mają służyć trzem modelom",
+      "Organizacja nie ma capacity Fabric",
+      "Model intensywnie korzysta z kolumn wyliczanych DAX"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Duże dane już w gold, długi refresh i współdzielenie tabel to klasyczne przesłanki dla Direct Lake. Małe dane z Excela, brak capacity i intensywne kolumny wyliczane przemawiają raczej za Import."
+    },
+    {
+     "id": "f08-l6-q2",
+     "type": "single",
+     "question": "Po zakończeniu nocnego ETL użytkownicy narzekają, że pierwsze otwarcie raportu o 8:00 jest wolne. Co pomoże?",
+     "options": [
+      "Przejście na DirectQueryOnly",
+      "Rozgrzanie modelu po framingu kluczowymi zapytaniami (np. notebook z semantic link)",
+      "Dodanie kolejnych wizualizacji na stronie",
+      "Wyłączenie V-Order"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Po framingu i przeładowaniu danych model jest „chłodny”; wysłanie typowych zapytań ładuje kolumny do pamięci, zanim przyjdą użytkownicy. DirectQueryOnly spowolni raport, więcej wizualizacji to więcej zapytań, a wyłączenie V-Order pogorszy transcoding."
+    },
+    {
+     "id": "f08-l6-q3",
+     "type": "multi",
+     "question": "Co poprawi jakość odpowiedzi Copilota w raporcie? (zaznacz wszystkie poprawne)",
+     "options": [
+      "Biznesowe nazwy tabel, kolumn i miar",
+      "Opisy i synonimy pól",
+      "Ukrycie kolumn technicznych i przygotowanie danych dla AI",
+      "Zmiana motywu kolorystycznego raportu"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Copilot opiera się na metadanych modelu: nazwach, opisach, synonimach i ustawieniach przygotowania danych dla AI. Motyw kolorystyczny nie ma wpływu na rozumienie danych."
+    },
+    {
+     "id": "f08-l6-q4",
+     "type": "truefalse",
+     "question": "Copilot w Power BI działa na capacity próbnej (trial) tak samo jak na płatnej capacity F2 lub wyższej.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fałsz. Według dokumentacji Copilot wymaga płatnej capacity Fabric (F2 lub wyższej) albo Power BI Premium (P1 lub wyższej); capacity próbne i darmowe SKU nie są obsługiwane."
+    },
+    {
+     "id": "f08-l6-q5",
+     "type": "single",
+     "question": "Duży fakt jest w Lakehouse gold, a dział sprzedaży chce dołożyć do modelu ręcznie utrzymywaną tabelę celów z SharePointa. Jaki układ wybierzesz?",
+     "options": [
+      "Wszystko w Import",
+      "Direct Lake on OneLake dla faktów i wymiarów + tabela celów w Import",
+      "Direct Lake on SQL z tabelą celów w Import w tym samym modelu",
+      "DirectQuery do SharePointa"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Direct Lake on OneLake obsługuje model złożony z tabelami Import, więc fakty zostają bez kosztownego refreshu, a mała tabela celów korzysta z Power Query. Direct Lake on SQL nie pozwala mieszać trybów w jednym modelu, pełny Import marnuje zalety gold, a DirectQuery do SharePointa to zły pomysł."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Power BI w Fabric – Direct Lake",
+  "description": "Sprawdź, czy potrafisz zaprojektować, uruchomić i obronić model Direct Lake na produkcji.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "f08-cp-q1",
+    "type": "single",
+    "question": "Czym jest framing w modelu Direct Lake?",
+    "options": [
+     "Pełnym skopiowaniem danych z OneLake do modelu",
+     "Zapamiętaniem aktualnej wersji plików Parquet tabel Delta – kopiowaniem tylko metadanych",
+     "Tłumaczeniem DAX na SQL",
+     "Kompresją plików Parquet"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Framing to „refresh” Direct Lake: model zapamiętuje, które pliki tworzą aktualną wersję tabel. Nie kopiuje danych, nie tłumaczy DAX na SQL i nie kompresuje plików (to robi OPTIMIZE)."
+   },
+   {
+    "id": "f08-cp-q2",
+    "type": "single",
+    "question": "Który silnik liczy zapytania DAX w trybie Direct Lake (gdy nie ma fallbacku)?",
+    "options": [
+     "SQL analytics endpoint",
+     "VertiPaq",
+     "Spark",
+     "Kusto"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Direct Lake, podobnie jak Import, korzysta z VertiPaq. SQL analytics endpoint jest używany tylko przy fallbacku w wariancie on SQL."
+   },
+   {
+    "id": "f08-cp-q3",
+    "type": "multi",
+    "question": "Które stwierdzenia o Direct Lake on OneLake są prawdziwe? (zaznacz wszystkie poprawne)",
+    "options": [
+     "Może korzystać z tabel z wielu elementów Fabric",
+     "Nie przechodzi w DirectQuery",
+     "Pozwala dodać tabele Import do modelu",
+     "Stosuje RLS zdefiniowany w SQL analytics endpoint"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Direct Lake on OneLake obsługuje wiele źródeł, nie ma fallbacku i pozwala na model złożony z Import. Nie stosuje natomiast RLS z SQL endpoint – zabezpieczenia definiuje się w modelu lub w OneLake security."
+   },
+   {
+    "id": "f08-cp-q4",
+    "type": "single",
+    "question": "Model Direct Lake on SQL z ustawieniem Automatic korzysta z tabeli opartej na widoku SQL. Co się dzieje przy zapytaniach do tej tabeli?",
+    "options": [
+     "Błąd zapytania",
+     "Fallback do DirectQuery przez SQL analytics endpoint",
+     "Tabela jest ładowana do pamięci jak zwykle",
+     "Widok jest automatycznie materializowany"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Widoki SQL nie mają plików Delta, więc w wariancie on SQL z ustawieniem Automatic zapytania przechodzą w DirectQuery. Z DirectLakeOnly byłby błąd; automatycznej materializacji nie ma."
+   },
+   {
+    "id": "f08-cp-q5",
+    "type": "single",
+    "question": "Jak najszybciej sprawdzisz przyczynę fallbacku dla każdej tabeli?",
+    "options": [
+     "EVALUATE TABLETRAITS()",
+     "EVALUATE INFO.TABLES()",
+     "Historia wersji modelu",
+     "Ustawienia bramy"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "`TABLETRAITS()` zwraca kolumnę `DirectLakeFallbackInfo` z przyczyną fallbacku dla każdej tabeli. Pozostałe opcje nie pokazują tej informacji."
+   },
+   {
+    "id": "f08-cp-q6",
+    "type": "single",
+    "question": "Na capacity F16 tabela faktów ma 1 400 plików Parquet. Model to Direct Lake on OneLake. Czego się spodziewasz?",
+    "options": [
+     "Wszystko działa normalnie",
+     "Przekroczony guardrail 1 000 plików – framing kończy się błędem; pomoże OPTIMIZE",
+     "Automatyczny fallback do DirectQuery",
+     "Model ładuje tylko pierwsze 1 000 plików"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Na F2–F32 limit to 1 000 plików na tabelę. W wariancie on OneLake przekroczenie powoduje błąd odświeżania i brak możliwości odpytywania; OPTIMIZE łączy pliki. Fallback istnieje tylko w wariancie on SQL."
+   },
+   {
+    "id": "f08-cp-q7",
+    "type": "truefalse",
+    "question": "Wartość „maks. pamięć” dla SKU w tabeli guardrails to twardy limit danych – model nie może zawierać więcej danych.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Fałsz. To górna granica pamięci, którą model może zająć; model ładuje tylko potrzebne kolumny. Przy niedoborze pamięci kolumny są wyrzucane i doładowywane, co spowalnia zapytania."
+   },
+   {
+    "id": "f08-cp-q8",
+    "type": "single",
+    "question": "ETL ładuje fakty, a 20 minut później wymiary. Użytkownicy widzą chwilowo sprzedaż w „(Blank)”. Co zmienisz?",
+    "options": [
+     "Przejdę na DirectQuery",
+     "Wyłączę automatyczne aktualizacje i wykonam framing na końcu pipeline'u",
+     "Zwiększę SKU",
+     "Wyłączę V-Order"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Automatyczne aktualizacje mogą wykonać framing w chwili, gdy fakty są już nowe, a wymiary jeszcze stare. Framing na końcu ETL daje spójny obraz wszystkich tabel. DirectQuery, większe SKU czy V-Order nie rozwiązują problemu spójności."
+   },
+   {
+    "id": "f08-cp-q9",
+    "type": "single",
+    "question": "Gdzie najlepiej umieścić kolumnę „Kategoria wiekowa klienta” w rozwiązaniu Direct Lake?",
+    "options": [
+     "Jako krok Power Query w tabeli Direct Lake",
+     "Jako kolumnę w tabeli Delta dim_customer w gold",
+     "Jako miarę",
+     "W pliku PBIX użytkownika"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Logika zależna tylko od wiersza powinna powstać w tabeli Delta (Roche's Maxim). Tabele Direct Lake nie mają Power Query, a miara nie nadaje się na atrybut do grupowania."
+   },
+   {
+    "id": "f08-cp-q10",
+    "type": "single",
+    "question": "W wymiarze pojawił się zduplikowany klucz. Jak zachowa się model Direct Lake?",
+    "options": [
+     "Framing zostanie odrzucony",
+     "Zapytania korzystające z relacji zakończą się błędem",
+     "Duplikat zostanie usunięty",
+     "Nic się nie stanie"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "W Direct Lake unikalność po stronie „jeden” jest sprawdzana przy zapytaniu, więc wizualizacje zwrócą błąd. Dlatego testy jakości kluczy powinny być częścią ETL."
+   },
+   {
+    "id": "f08-cp-q11",
+    "type": "single",
+    "question": "Co stało się z domyślnymi modelami semantycznymi (default semantic models) w Fabric?",
+    "options": [
+     "Nadal powstają automatycznie z każdym Lakehouse'em",
+     "Od września 2025 nie są tworzone, a istniejące zostały odłączone i są zwykłymi modelami",
+     "Zostały przemianowane na Direct Lake on SQL",
+     "Są dostępne tylko na F64"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Od 5 września 2025 r. nie są tworzone automatycznie; istniejące odłączono od elementów i można nimi zarządzać lub je usunąć jak zwykłymi modelami."
+   },
+   {
+    "id": "f08-cp-q12",
+    "type": "multi",
+    "question": "Co jest prawdą o edycji modelu Direct Lake w Power BI Desktop? (zaznacz wszystkie poprawne)",
+    "options": [
+     "Zmiany trafiają od razu do modelu w workspace",
+     "Nie publikujesz modelu – publikujesz tylko raporty",
+     "Możesz zapisać metadane modelu jako PBIP",
+     "Dane są kopiowane na Twój dysk"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Live editing zapisuje zmiany w workspace, model nie jest publikowany, a metadane można zapisać jako PBIP. Dane Direct Lake pozostają w OneLake."
+   },
+   {
+    "id": "f08-cp-q13",
+    "type": "single",
+    "question": "Jak w TMDL view rozpoznasz model Direct Lake on OneLake?",
+    "options": [
+     "Wyrażenie połączenia używa AzureStorage.DataLake ze ścieżką OneLake",
+     "Partycje mają mode: import",
+     "Model ma tabelę dat",
+     "W modelu nie ma miar"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Direct Lake on OneLake używa konektora `AzureStorage.DataLake`, a Direct Lake on SQL – `Sql.Database` lub `OneLake.SqlAnalytics`. Pozostałe cechy nie rozróżniają wariantów."
+   },
+   {
+    "id": "f08-cp-q14",
+    "type": "single",
+    "question": "Model Direct Lake on OneLake ma trafić z workspace dev do prod, gdzie korzysta z innego Lakehouse'a. Jak to skonfigurujesz w deployment pipeline?",
+    "options": [
+     "Regułą źródła danych (data source rule)",
+     "Tekstowymi parametrami M (np. WorkspaceId, LakehouseId) i regułami parametrów",
+     "Ręczną edycją modelu w produkcji po każdym wdrożeniu",
+     "Nie da się wdrażać modeli Direct Lake"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Dla Direct Lake on OneLake reguły źródła danych nie są obsługiwane; używa się parametrów M w wyrażeniu połączenia i reguł parametrów. Ręczna edycja produkcji to antywzorzec."
+   },
+   {
+    "id": "f08-cp-q15",
+    "type": "single",
+    "question": "Który zestaw okoliczności najlepiej uzasadnia pozostanie przy Import?",
+    "options": [
+     "Fakt 2 mld wierszy w gold, dane co godzinę, F128",
+     "Małe dane z plików Excel, logika w Power Query, workspace bez capacity",
+     "Te same tabele gold dla pięciu modeli",
+     "Refresh Import trwa 2 godziny i pada na pamięci"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Małe dane spoza OneLake, logika w Power Query i brak capacity (Direct Lake jej wymaga) to mocne argumenty za Import. Pozostałe sytuacje przemawiają raczej za Direct Lake."
+   }
+  ]
+ }
+}
