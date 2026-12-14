@@ -73,7 +73,7 @@ fun DashboardScreen(root: RootState) {
         val lessonsTotal = courses.sumOf { it.course.lessons.size }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             StatTile("Total XP", "${combined.totalXp}", "⚡", C.gold, Modifier.weight(1f).fillMaxHeight(), sub = "across ${courses.size} courses")
-            StatTile("Streak", "${combined.streak()} days", "🔥", C.flame, Modifier.weight(1f).fillMaxHeight(), sub = "best ${combined.bestStreak()}")
+            StatTile("Streak", combined.streak().let { if (it == 1) "1 day" else "$it days" }, "🔥", C.flame, Modifier.weight(1f).fillMaxHeight(), sub = "best ${combined.bestStreak()}")
             StatTile("Lessons", "$lessonsDone/$lessonsTotal", "📘", C.primary, Modifier.weight(1f).fillMaxHeight(), sub = "all courses")
             StatTile("Today", "${combined.minutesOn(today())} min", "⏱️", C.success, Modifier.weight(1f).fillMaxHeight(), sub = "${combined.totalMinutes()} min in total")
         }
@@ -185,7 +185,7 @@ private fun CourseCard(s: AppState, root: RootState, modifier: Modifier) {
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Level ${level.number} · ${level.title}", style = MaterialTheme.typography.titleSmall, color = C.text)
-                    Text("⚡ ${p.totalXp} XP   🔥 ${p.streak()} days   🏅 ${p.badges.size}", style = MaterialTheme.typography.labelMedium, color = C.textDim)
+                    Text("⚡ ${p.totalXp} XP   🔥 ${p.streak().let { if (it == 1) "1 day" else "$it days" }}   🏅 ${p.badges.size}", style = MaterialTheme.typography.labelMedium, color = C.textDim)
                 }
             }
             Spacer(Modifier.height(18.dp))
