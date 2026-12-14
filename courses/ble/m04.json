@@ -1,0 +1,2731 @@
+{
+ "id": "b04",
+ "number": 4,
+ "title": "GATT: Services, Characteristics & Data",
+ "subtitle": "The data model of every BLE device, and how to read, write, subscribe and design it",
+ "description": "You'll read a raw attribute table like a firmware engineer and know exactly what each GATT operation does on the air. You'll subscribe to notifications correctly, decode standard services such as Heart Rate, and design a custom GATT protocol with framing, versioning and robust request/response.",
+ "icon": "🗃️",
+ "color": "#10B981",
+ "lessons": [
+  {
+   "id": "b04-l1",
+   "title": "ATT and the attribute table",
+   "subtitle": "Under every service and characteristic is a humble numbered list. Learn to read it like a firmware engineer.",
+   "minutes": 30,
+   "objectives": [
+    "Describe an attribute's four parts: handle, type (UUID), value and permissions",
+    "Explain the client/server model of ATT and its one-request-at-a-time rule",
+    "Read a raw attribute table and point out declarations, values and descriptors",
+    "Interpret common ATT error codes such as 0x01, 0x02, 0x03, 0x05 and 0x0F"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Open nRF Connect, connect to any BLE device and you'll see tidy services and characteristics with friendly names. That's a costume. Underneath, the device holds nothing more glamorous than a **numbered list of small records** called attributes, and the **Attribute Protocol (ATT)** is just a way to read and write rows of that list over the air.\n\nThis lesson gets you comfortable with that list. When a firmware engineer says 'handle 0x0012 is the CCCD for the data characteristic', you'll know exactly what they mean."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A spreadsheet with numbered rows",
+     "text": "Picture the peripheral's memory as a spreadsheet. Each row has a **row number** (the *handle*), a **column that says what kind of row this is** (the *type*, a UUID), a **cell with data** (the *value*) and **rules about who may read or edit it** (the *permissions*).\n\nThe phone can't see the whole sheet at once. It asks questions like 'what's in row 18?' or 'list all rows of type *service* between 1 and 0xFFFF'. ATT is the language of those questions."
+    },
+    {
+     "type": "heading",
+     "text": "Anatomy of an attribute"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Part",
+      "Size",
+      "What it is",
+      "Example"
+     ],
+     "rows": [
+      [
+       "Handle",
+       "16 bits",
+       "The row number: unique address of the attribute on this server (0x0001–0xFFFF)",
+       "0x0012"
+      ],
+      [
+       "Type",
+       "16- or 128-bit UUID",
+       "What kind of attribute this is",
+       "0x2803 = characteristic declaration"
+      ],
+      [
+       "Value",
+       "0–512 bytes",
+       "The data itself",
+       "0x64 (battery 100%)"
+      ],
+      [
+       "Permissions",
+       "Server-side only",
+       "Readable? Writable? Needs encryption, authentication or authorisation?",
+       "Read: encrypted only"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Permissions are invisible over the air",
+     "text": "A client can't ask 'what are the permissions of this attribute?'. Permissions live only in the server's implementation. The client finds out by trying and getting an **error response**, such as *Read Not Permitted* or *Insufficient Encryption*. What the client *can* see are a characteristic's **properties** (read, write, notify…), which are advertised in the characteristic declaration (lesson 2). Properties and permissions usually agree, but nothing forces them to."
+    },
+    {
+     "type": "heading",
+     "text": "Client, server and the ATT conversation"
+    },
+    {
+     "type": "text",
+     "text": "ATT is a strict **client/server** protocol. The **server** holds the attribute table (usually the peripheral). The **client** sends requests (usually the phone). These roles are independent of central and peripheral, as you saw in module 1: a phone can be a GATT server too (module 6 covers `BluetoothGattServer`).\n\nATT messages come in six flavours: **requests** (need a response), **responses**, **commands** (no response), **notifications** (server → client, no confirmation), **indications** (server → client, need a confirmation) and **confirmations**. And there's a golden rule: **one outstanding request at a time** per ATT bearer. The client must wait for the response before sending the next request. That single rule is why every Android BLE app needs an operation queue (module 7)."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "A read, end to end",
+     "caption": "The simplest ATT exchange. The client waits for the response or an Error Response before sending its next request.",
+     "items": [
+      {
+       "label": "Client app",
+       "sub": "read characteristic"
+      },
+      {
+       "label": "Read Request",
+       "sub": "opcode 0x0A + handle"
+      },
+      {
+       "label": "Server checks",
+       "sub": "handle exists? permitted?"
+      },
+      {
+       "label": "Read Response",
+       "sub": "opcode 0x0B + value"
+      },
+      {
+       "label": "Callback",
+       "sub": "onCharacteristicRead"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "The 30-second ATT timeout",
+     "text": "If a request gets no response within **30 seconds**, the ATT transaction times out and the spec says no more ATT traffic may be sent on that bearer. In practice the connection is effectively dead and should be dropped. Firmware that 'forgets' to answer a write request causes this, and on phones it often appears as a stalled queue followed by a disconnect."
+    },
+    {
+     "type": "heading",
+     "text": "Reading a raw attribute table"
+    },
+    {
+     "type": "text",
+     "text": "Here's what a tiny server with a Battery Service and one custom service looks like as raw attributes. Notice that services and characteristics aren't special objects. They're just attributes with special **type** UUIDs: `0x2800` marks a primary service declaration and `0x2803` a characteristic declaration. Lesson 2 decodes these properly."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "A raw attribute table",
+     "code": "Handle  Type (UUID)            Value                           Meaning\n0x0010  0x2800 Primary Svc     0x180F                          Battery Service starts\n0x0011  0x2803 Char Decl       props=0x12 handle=0x0012 0x2A19  Read+Notify, value at 0x0012\n0x0012  0x2A19 Battery Level   0x5A                            90 %\n0x0013  0x2902 CCCD            0x0000                          notifications off\n0x0014  0x2800 Primary Svc     6E400001-B5A3-...-E50E24DCCA9E  custom service starts\n0x0015  0x2803 Char Decl       props=0x0C handle=0x0016 ...0002 Write + Write w/o resp\n0x0016  ...0002 RX              (empty)                         app writes here\n0x0017  0x2803 Char Decl       props=0x10 handle=0x0018 ...0003 Notify\n0x0018  ...0003 TX              (empty)                         device notifies here\n0x0019  0x2902 CCCD            0x0000                          notifications off",
+     "caption": "The custom service is the widely used Nordic UART Service (NUS). Handles are assigned by the firmware's GATT database and can change between firmware versions."
+    },
+    {
+     "type": "text",
+     "text": "Three things to take from this table. First, **handles are allocated in order**, and a service 'owns' every handle until the next service declaration starts. Second, each characteristic takes at least **two** handles: a declaration and a value, plus one per descriptor. Third, **handles aren't stable across firmware versions**. Add a characteristic and every handle after it shifts. That's why clients discover the table by UUID after connecting, and why stale cached handles cause weird bugs (module 7, lesson 2)."
+    },
+    {
+     "type": "heading",
+     "text": "When the server says no: ATT error codes"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "ATT error",
+      "Android status",
+      "Name",
+      "Typical cause"
+     ],
+     "rows": [
+      [
+       "0x01",
+       "1",
+       "Invalid Handle",
+       "Stale handle after a firmware update; GATT cache out of date"
+      ],
+      [
+       "0x02",
+       "2",
+       "Read Not Permitted",
+       "Characteristic isn't readable"
+      ],
+      [
+       "0x03",
+       "3",
+       "Write Not Permitted",
+       "Characteristic isn't writable (or not with that write type)"
+      ],
+      [
+       "0x05",
+       "5",
+       "Insufficient Authentication",
+       "Needs pairing with MITM protection (module 5)"
+      ],
+      [
+       "0x06",
+       "6",
+       "Request Not Supported",
+       "Server doesn't implement that operation"
+      ],
+      [
+       "0x07",
+       "7",
+       "Invalid Offset",
+       "Bad offset in a long read or write"
+      ],
+      [
+       "0x0D",
+       "13",
+       "Invalid Attribute Value Length",
+       "Value too long or wrong size"
+      ],
+      [
+       "0x0F",
+       "15",
+       "Insufficient Encryption",
+       "Link must be encrypted first, so bond or pair"
+      ],
+      [
+       "0x80–0x9F",
+       "128–159",
+       "Application errors",
+       "Defined by the device's own protocol"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Android hands you the ATT code",
+     "text": "When a GATT operation fails, the `status` in Android's callback (for example `onCharacteristicRead`) is typically the ATT error code in decimal. `BluetoothGatt` defines constants for the common ones: `GATT_READ_NOT_PERMITTED` (2), `GATT_INSUFFICIENT_AUTHENTICATION` (5), `GATT_INSUFFICIENT_ENCRYPTION` (15) and so on. Status 5 or 15 on a read is how most apps discover a characteristic needs bonding. Modules 5 and 8 cover what to do next."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b04-l1-c1",
+      "type": "single",
+      "question": "After a firmware update, reads that used to work now fail with status 1 on some phones until Bluetooth is toggled. What's the best explanation?",
+      "options": [
+       "The characteristic has become write-only",
+       "The phone is using cached handles from the old attribute table; after the update the handles shifted, so the old handle is invalid",
+       "The link isn't encrypted",
+       "The MTU is too small"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Status 1 is Invalid Handle. Handles shift when the GATT database changes, and phones cache the old table. The fix is for firmware to support Service Changed or the GATT caching features, and for the app to refresh discovery (module 7). Write-only would give 2, encryption problems 5 or 15, and the MTU doesn't produce invalid handles."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the ATT message type",
+     "pairs": [
+      {
+       "left": "Request",
+       "right": "Client asks; server must answer with a response or error"
+      },
+      {
+       "left": "Command",
+       "right": "Client sends; no reply at all"
+      },
+      {
+       "left": "Notification",
+       "right": "Server pushes a value; no confirmation"
+      },
+      {
+       "left": "Indication",
+       "right": "Server pushes a value; client must confirm"
+      },
+      {
+       "left": "Error Response",
+       "right": "Server's 'no', with a reason code"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Why do you think the designers made ATT allow only one outstanding request at a time? What does that buy a tiny peripheral, and what does it cost the phone app?",
+     "answer": "It keeps the server trivially simple: one buffer, one transaction in progress, no request IDs, no reordering. That's perfect for a microcontroller with a few KB of RAM. The cost lands on the client: the app must serialise every read, write and descriptor write and wait for each callback before sending the next. Forget that on Android and operations silently fail or return busy errors. That's why every serious Android BLE codebase has an operation queue. (Bluetooth 5.2's Enhanced ATT adds parallel bearers, but phone support is still patchy, so don't count on it.)"
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**What's the handle?**' means which row in the attribute table. '**The GATT DB**' or '**the attribute database**' is the whole table on the device. '**We got an Insufficient Auth**' means ATT error 0x05, a bonding issue. '**Invalid handle after DFU**' means a stale cache. '**ATT bearer**' is the channel ATT runs over, normally the fixed L2CAP channel 0x0004. **EATT** (Enhanced ATT, Bluetooth 5.2) comes up in spec talks as the fix for one-request-at-a-time."
+    },
+    {
+     "type": "flashcards",
+     "title": "Attribute basics",
+     "cards": [
+      {
+       "front": "Attribute",
+       "back": "One record in the server's table: handle + type (UUID) + value + permissions."
+      },
+      {
+       "front": "Handle",
+       "back": "16-bit address of an attribute on one server. It can change between firmware versions."
+      },
+      {
+       "front": "ATT",
+       "back": "Attribute Protocol: requests, responses, commands, notifications and indications on attributes."
+      },
+      {
+       "front": "Permissions vs properties",
+       "back": "Permissions are enforced by the server and invisible to the client. Properties are advertised in the characteristic declaration."
+      },
+      {
+       "front": "ATT transaction timeout",
+       "back": "30 s without a response kills the ATT bearer."
+      },
+      {
+       "front": "Insufficient Encryption (0x0F)",
+       "back": "The attribute needs an encrypted link. Pair or bond first."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Everything in GATT is stored as **attributes**: handle + UUID type + value (≤ 512 B) + server-side permissions.",
+      "ATT is client/server, independent of central/peripheral. The client sends requests and the server answers.",
+      "**One outstanding request at a time** per bearer, with a 30 s timeout. This is the root of the Android operation queue.",
+      "Services and characteristics are just attributes with special types (0x2800, 0x2803).",
+      "Handles shift between firmware versions, so discover by UUID and beware of stale caches.",
+      "Failures come back as ATT error codes, which Android passes through as status (2, 3, 5, 15…)."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Attribute",
+     "definition": "The basic unit of data on an ATT server: a handle, a type UUID, a value and permissions."
+    },
+    {
+     "term": "ATT (Attribute Protocol)",
+     "definition": "The protocol a client uses to discover, read and write attributes on a server, and that a server uses to notify or indicate values."
+    },
+    {
+     "term": "Handle",
+     "definition": "A 16-bit number identifying one attribute on one server."
+    },
+    {
+     "term": "Attribute permissions",
+     "definition": "Server-side rules (readable, writable, encryption, authentication, authorisation required) that the client can't read directly."
+    },
+    {
+     "term": "ATT bearer",
+     "definition": "The logical channel ATT runs on, by default L2CAP fixed channel 0x0004."
+    },
+    {
+     "term": "Error Response",
+     "definition": "An ATT PDU in which the server rejects a request with a one-byte error code."
+    },
+    {
+     "term": "ATT transaction timeout",
+     "definition": "A 30-second limit for a request to be answered, after which no further ATT traffic may use the bearer."
+    },
+    {
+     "term": "EATT",
+     "definition": "Enhanced ATT (Bluetooth 5.2): multiple concurrent ATT bearers over L2CAP channels. Limited support on phones so far."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth LE Fundamentals, Lesson 4: Bluetooth LE data exchange",
+     "url": "https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-4-bluetooth-le-data-exchange/",
+     "kind": "course",
+     "source": "Nordic DevAcademy",
+     "minutes": 60,
+     "note": "Free lesson on ATT, the attribute table and GATT operations, with hands-on exercises."
+    },
+    {
+     "title": "Bluetooth LE ATT and GATT Explained: How Connection Data Transfer Works",
+     "url": "https://novelbits.io/bluetooth-le-att-gatt-explained-connection-oriented-communication/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 20,
+     "note": "A clear explanation of how ATT and GATT fit together, with attribute table examples."
+    },
+    {
+     "title": "Introduction to Bluetooth Low Energy: GATT",
+     "url": "https://learn.adafruit.com/introduction-to-bluetooth-low-energy/gatt",
+     "kind": "article",
+     "source": "Adafruit",
+     "minutes": 10,
+     "note": "A short, friendly illustrated intro to GATT transactions and the client/server model."
+    },
+    {
+     "title": "NimBLE Host Return Codes",
+     "url": "https://mynewt.apache.org/latest/network/ble_hs/ble_hs_return_codes.html",
+     "kind": "docs",
+     "source": "Apache Mynewt / NimBLE",
+     "minutes": 10,
+     "note": "Complete table of ATT error codes with their meanings."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b04-l1-q1",
+     "type": "single",
+     "question": "Which of these can a GATT client read directly over the air?",
+     "options": [
+      "The attribute's permissions",
+      "The characteristic's properties (from the characteristic declaration)",
+      "The server's internal encryption key",
+      "Which other clients are connected"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Properties are part of the characteristic declaration's value, so a client can read them. Permissions are enforced by the server and only revealed by errors. Keys and other clients' state are never exposed through ATT."
+    },
+    {
+     "id": "b04-l1-q2",
+     "type": "single",
+     "question": "Your Android app fires a read and immediately a write without waiting for the read callback. The write fails or is dropped. Why?",
+     "options": [
+      "Android forbids writes after reads",
+      "ATT allows only one outstanding request at a time, and the Android API isn't queued for you",
+      "The MTU is too small for two operations",
+      "The characteristic must be notified first"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The one-request-at-a-time rule means you must wait for each operation's callback before starting the next. Android doesn't queue them for you (module 7). It isn't about MTU or notifications, and writes after reads are fine once sequenced."
+    },
+    {
+     "id": "b04-l1-q3",
+     "type": "single",
+     "question": "A read fails with status 15. What should the app do?",
+     "options": [
+      "Retry the same read in a tight loop",
+      "The attribute requires an encrypted link: trigger pairing or bonding (or let the OS do it) and retry",
+      "Increase the MTU",
+      "Rediscover services"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "15 = 0x0F Insufficient Encryption. The link must be encrypted, which requires pairing or a stored bond (module 5). Looping won't help, and MTU or rediscovery aren't related to encryption."
+    },
+    {
+     "id": "b04-l1-q4",
+     "type": "single",
+     "question": "Why does a characteristic occupy at least two handles in the attribute table?",
+     "options": [
+      "One for the value on each PHY",
+      "It has a declaration attribute (properties, value handle, UUID) and a separate value attribute",
+      "Every attribute is stored twice for reliability",
+      "One handle per connected client"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The characteristic declaration (type 0x2803) describes the characteristic, and the value attribute holds the data. Descriptors add more handles. Nothing is duplicated per PHY or per client."
+    },
+    {
+     "id": "b04-l1-q5",
+     "type": "truefalse",
+     "question": "True or false: a peripheral can only ever be a GATT server, and a phone can only ever be a GATT client.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. GATT roles are independent of link-layer roles. Phones can host GATT servers (Android's BluetoothGattServer, iOS's CBPeripheralManager), and peripherals can act as GATT clients, for example to read the phone's Current Time Service."
+    }
+   ]
+  },
+  {
+   "id": "b04-l2",
+   "title": "Services, characteristics, descriptors and UUIDs",
+   "subtitle": "The GATT hierarchy, the meaning of those property bits, and why 0x180F and 0000180F-0000-1000-8000-00805F9B34FB are the same thing.",
+   "minutes": 30,
+   "objectives": [
+    "Describe the GATT hierarchy: profile → service → characteristic → descriptor",
+    "Decode a characteristic declaration's properties byte",
+    "Expand a 16-bit SIG UUID into its 128-bit form using the Bluetooth Base UUID",
+    "Choose correctly between SIG-assigned UUIDs and your own 128-bit UUIDs"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Last lesson you saw that GATT is 'just attributes'. Nobody wants to think in raw rows, though, so **GATT (the Generic Attribute Profile)** adds structure on top: rows grouped into **services**, each service made of **characteristics**, and characteristics decorated with **descriptors**.\n\nThis is the vocabulary you'll use every day with firmware engineers, in specs and in Android's `BluetoothGattService` / `BluetoothGattCharacteristic` / `BluetoothGattDescriptor` classes."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A building, its rooms and the labels on the doors",
+     "text": "A **service** is a room for a purpose, like 'Battery' or 'Heart Rate'. A **characteristic** is an appliance in that room that holds one piece of data, like 'Battery Level'. **Descriptors** are the sticky labels and switches on the appliance: 'units: percent', or the switch that says 'notify me when you change' (the CCCD, lesson 4).\n\nA **profile** is the building code: a spec that says which rooms a 'heart rate monitor' must have and how to use them."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "The GATT hierarchy",
+     "caption": "Profiles describe use cases. Services group characteristics. Characteristics hold values. Descriptors describe or configure a characteristic.",
+     "root": {
+      "label": "Profile",
+      "sub": "e.g. Heart Rate Profile (a spec)",
+      "children": [
+       {
+        "label": "Service",
+        "sub": "Heart Rate 0x180D",
+        "children": [
+         {
+          "label": "Characteristic",
+          "sub": "HR Measurement 0x2A37 (notify)",
+          "children": [
+           {
+            "label": "Descriptor",
+            "sub": "CCCD 0x2902"
+           }
+          ]
+         },
+         {
+          "label": "Characteristic",
+          "sub": "Body Sensor Location 0x2A38"
+         }
+        ]
+       },
+       {
+        "label": "Service",
+        "sub": "Battery 0x180F",
+        "children": [
+         {
+          "label": "Characteristic",
+          "sub": "Battery Level 0x2A19"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Services"
+    },
+    {
+     "type": "text",
+     "text": "A service starts with a **service declaration** attribute (type `0x2800` for primary, `0x2801` for secondary) whose value is the service's UUID. It includes everything up to the next declaration. **Primary** services are what a device is for. **Secondary** services exist only to be referenced from other services via **include** declarations (`0x2802`) and are rare in practice.\n\nTwo services are mandatory on every GATT server: **Generic Access** (`0x1800`, with Device Name and Appearance) and **Generic Attribute** (`0x1801`, with Service Changed). Phone OSes often handle them for you, and iOS hides them from apps entirely."
+    },
+    {
+     "type": "heading",
+     "text": "Characteristics and their properties"
+    },
+    {
+     "type": "text",
+     "text": "A characteristic starts with a **characteristic declaration** (type `0x2803`). Its value has three parts: a **properties** byte, the **handle of the value attribute**, and the **characteristic's UUID**. The properties byte is a bit field telling the client what it may try."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Bit",
+      "Value",
+      "Property",
+      "Meaning"
+     ],
+     "rows": [
+      [
+       "0",
+       "0x01",
+       "Broadcast",
+       "Value may appear in advertising (rarely used)"
+      ],
+      [
+       "1",
+       "0x02",
+       "Read",
+       "Client may read"
+      ],
+      [
+       "2",
+       "0x04",
+       "Write Without Response",
+       "Client may send write commands"
+      ],
+      [
+       "3",
+       "0x08",
+       "Write",
+       "Client may send write requests"
+      ],
+      [
+       "4",
+       "0x10",
+       "Notify",
+       "Server may notify (client enables via CCCD)"
+      ],
+      [
+       "5",
+       "0x20",
+       "Indicate",
+       "Server may indicate (client enables via CCCD)"
+      ],
+      [
+       "6",
+       "0x40",
+       "Authenticated Signed Writes",
+       "Signed write commands (rare)"
+      ],
+      [
+       "7",
+       "0x80",
+       "Extended Properties",
+       "See the Extended Properties descriptor 0x2900"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Decode it yourself",
+     "text": "Properties byte `0x12` = `0x10 + 0x02` = **Notify + Read**, typical for Battery Level. `0x0C` = `0x08 + 0x04` = **Write + Write Without Response**, typical for a command or 'RX' characteristic. `0x1A` = Notify + Write + Read. On Android, `characteristic.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0` is how you test a bit."
+    },
+    {
+     "type": "heading",
+     "text": "Descriptors"
+    },
+    {
+     "type": "text",
+     "text": "Descriptors follow the characteristic value and describe or configure it. You'll meet a handful:\n\n**CCCD** `0x2902` (Client Characteristic Configuration): the on/off switch for notifications and indications, stored per client. By far the most important, with its own lesson. **CUD** `0x2901` (Characteristic User Description): a human-readable name, handy in nRF Connect. **CPF** `0x2904` (Characteristic Presentation Format): format, exponent and unit. **Extended Properties** `0x2900`: enables reliable writes and writable auxiliaries."
+    },
+    {
+     "type": "heading",
+     "text": "UUIDs: 16-bit, 32-bit and 128-bit"
+    },
+    {
+     "type": "text",
+     "text": "Every service, characteristic and descriptor type is identified by a **UUID**. Full UUIDs are 128 bits, but sending 16 bytes for every type would be wasteful on a 27-byte link. So the Bluetooth SIG reserves a **Bluetooth Base UUID**:\n\n`00000000-0000-1000-8000-00805F9B34FB`\n\nA **16-bit UUID** such as `0x180F` is shorthand for that base with the 16-bit value placed in bits 96–111: `0000180F-0000-1000-8000-00805F9B34FB`. (32-bit UUIDs work the same way but are rarely seen.) Only the SIG assigns values in this space, for standard services and characteristics, and to member companies, who can buy a 16-bit service UUID. Google's Fast Pair `0xFE2C` is an example."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Expanding a 16-bit SIG UUID",
+     "code": "private const val BASE_SUFFIX = \"-0000-1000-8000-00805F9B34FB\"\n\nfun uuid16(short: Int): UUID =\n    UUID.fromString(\"%08X\".format(short) + BASE_SUFFIX)\n\nval BATTERY_SERVICE = uuid16(0x180F)  // 0000180F-0000-1000-8000-00805F9B34FB\nval BATTERY_LEVEL   = uuid16(0x2A19)\nval CCCD            = uuid16(0x2902)",
+     "caption": "Android's APIs always use full java.util.UUID values. iOS's CBUUID accepts the short form directly."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Never invent 16-bit UUIDs",
+     "text": "Picking `0xFFF0` or `0x1234` for your custom service because 'it's shorter' is a classic shortcut that breaks interoperability. Those values belong to the SIG's space, and some phones or tools interpret them in surprising ways. For your own services, generate a random **128-bit UUID** (a version 4 UUID) and derive the characteristics from it, usually by changing two bytes. The Nordic UART Service does exactly this: service `6E400001-B5A3-F393-E0A9-E50E24DCCA9E`, RX characteristic `6E400002-…`, TX `6E400003-…`."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "16-bit SIG UUID",
+      "points": [
+       "Assigned by the Bluetooth SIG (standard or bought by a member)",
+       "Saves bytes in advertising and discovery",
+       "Implies the standard spec's data format",
+       "Use only for what the SIG defined"
+      ]
+     },
+     "right": {
+      "title": "128-bit custom UUID",
+      "points": [
+       "Generated by you (random v4)",
+       "Costs 16 bytes in advertising",
+       "Your own data format and protocol",
+       "Use for anything proprietary"
+      ]
+     }
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b04-l2-c1",
+      "type": "single",
+      "question": "A characteristic declaration's properties byte is 0x18. What may the client do?",
+      "options": [
+       "Read and write with response",
+       "Write with response, and enable notifications",
+       "Write without response and indicate",
+       "Only broadcast"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "0x18 = 0x10 (Notify) + 0x08 (Write). So the client can send write requests and subscribe to notifications through the CCCD. Reading isn't allowed (0x02 isn't set), and nothing indicates write-without-response (0x04) or indicate (0x20)."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the UUID to its meaning",
+     "pairs": [
+      {
+       "left": "0x2800",
+       "right": "Primary service declaration"
+      },
+      {
+       "left": "0x2803",
+       "right": "Characteristic declaration"
+      },
+      {
+       "left": "0x2902",
+       "right": "Client Characteristic Configuration Descriptor (CCCD)"
+      },
+      {
+       "left": "0x2901",
+       "right": "Characteristic User Description"
+      },
+      {
+       "left": "0x180F",
+       "right": "Battery Service"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "A junior firmware engineer proposes custom UUIDs 0xA001 (service), 0xA002 and 0xA003 (characteristics) 'to keep advertising short'. Write the review comment you'd leave.",
+     "answer": "Something like: '16-bit UUIDs come out of the Bluetooth SIG's reserved space, and we don't own 0xA001–0xA003. Using them risks clashing with a future SIG assignment and confusing tools and phone stacks that interpret them. Please generate one random 128-bit UUID for the service and derive the characteristic UUIDs from it (e.g. change bytes 3–4: …0001, …0002, …0003). If advertising space is tight, put the 128-bit service UUID in the scan response or use manufacturer data with our company ID. If we really want a 16-bit service UUID, the company can buy one from the SIG.'"
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**The 2902**' is the CCCD, and everyone knows the number. '**Is it a SIG UUID?**' asks whether it's a standard 16-bit one. '**Base UUID**' is the `…-0000-1000-8000-00805F9B34FB` suffix. '**Props**' are characteristic properties: 'props say write-no-response but it NAKs'. '**NUS**' is the Nordic UART Service, the de facto 'serial port over BLE'. '**Char**' is short for characteristic in code and conversation."
+    },
+    {
+     "type": "flashcards",
+     "title": "GATT building blocks",
+     "cards": [
+      {
+       "front": "Service",
+       "back": "A group of related characteristics, starting with a 0x2800 (primary) or 0x2801 (secondary) declaration."
+      },
+      {
+       "front": "Characteristic",
+       "back": "A typed value with properties. Declaration (0x2803) + value attribute + optional descriptors."
+      },
+      {
+       "front": "Descriptor",
+       "back": "Metadata or configuration for a characteristic, e.g. CCCD 0x2902 or CUD 0x2901."
+      },
+      {
+       "front": "Properties byte",
+       "back": "Bit field in the characteristic declaration: Read 0x02, WwR 0x04, Write 0x08, Notify 0x10, Indicate 0x20…"
+      },
+      {
+       "front": "Bluetooth Base UUID",
+       "back": "00000000-0000-1000-8000-00805F9B34FB. 16-bit UUIDs are shorthand for it."
+      },
+      {
+       "front": "Profile",
+       "back": "A specification of how services are used for a use case, e.g. the Heart Rate Profile."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "GATT structures attributes into **services → characteristics → descriptors**. **Profiles** are specs describing use cases.",
+      "A characteristic = declaration (0x2803: properties + value handle + UUID) + value + optional descriptors.",
+      "The **properties** byte tells the client what it may do: Read 0x02, WwR 0x04, Write 0x08, Notify 0x10, Indicate 0x20.",
+      "Key descriptors: **CCCD 0x2902** (subscribe), CUD 0x2901 (name), CPF 0x2904 (format).",
+      "16-bit UUIDs = SIG shorthand on the **Base UUID** `…-0000-1000-8000-00805F9B34FB`.",
+      "Custom services get a random **128-bit UUID**. Never squat on 16-bit values."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "GATT",
+     "definition": "Generic Attribute Profile: the framework that organises ATT attributes into services, characteristics and descriptors, and defines procedures for using them."
+    },
+    {
+     "term": "Service",
+     "definition": "A collection of characteristics for one purpose, identified by a UUID and declared with type 0x2800 (primary) or 0x2801 (secondary)."
+    },
+    {
+     "term": "Characteristic",
+     "definition": "A single typed value exposed by a server, with properties and optional descriptors."
+    },
+    {
+     "term": "Descriptor",
+     "definition": "An attribute that describes or configures a characteristic (e.g. CCCD, CUD, CPF)."
+    },
+    {
+     "term": "Characteristic properties",
+     "definition": "Bit field in the characteristic declaration that says which operations the characteristic supports."
+    },
+    {
+     "term": "Bluetooth Base UUID",
+     "definition": "00000000-0000-1000-8000-00805F9B34FB, the base into which 16- and 32-bit SIG UUIDs are inserted."
+    },
+    {
+     "term": "Profile",
+     "definition": "A Bluetooth SIG specification describing devices, services and behaviour for a use case."
+    },
+    {
+     "term": "Include",
+     "definition": "An attribute (0x2802) that references another service from inside a service."
+    },
+    {
+     "term": "Nordic UART Service (NUS)",
+     "definition": "A widely used custom 128-bit service with RX (write) and TX (notify) characteristics for serial-style data."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth GATT: Designing Custom Services and Characteristics",
+     "url": "https://novelbits.io/bluetooth-gatt-services-characteristics/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 20,
+     "note": "Services, characteristics, descriptors and properties explained with examples."
+    },
+    {
+     "title": "How to Choose a UUID for Custom Bluetooth LE Services",
+     "url": "https://novelbits.io/uuid-for-custom-services-and-characteristics/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 10,
+     "note": "Why and how to generate 128-bit UUIDs for your own services."
+    },
+    {
+     "title": "Assigned Numbers",
+     "url": "https://www.bluetooth.com/specifications/assigned-numbers/",
+     "kind": "docs",
+     "source": "Bluetooth SIG",
+     "minutes": 15,
+     "note": "The official list of 16-bit UUIDs for services, characteristics, descriptors and member UUIDs."
+    },
+    {
+     "title": "Bluetooth Numbers Database",
+     "url": "https://github.com/NordicSemiconductor/bluetooth-numbers-database",
+     "kind": "docs",
+     "source": "Nordic Semiconductor (GitHub)",
+     "minutes": 5,
+     "note": "Machine-readable JSON of SIG UUIDs and company IDs, great for building UUID-to-name lookups in apps."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b04-l2-q1",
+     "type": "single",
+     "question": "What is the full 128-bit form of the 16-bit UUID 0x2A37 (Heart Rate Measurement)?",
+     "options": [
+      "2A370000-0000-1000-8000-00805F9B34FB",
+      "00002A37-0000-1000-8000-00805F9B34FB",
+      "00000000-2A37-1000-8000-00805F9B34FB",
+      "00002A37-0000-0000-0000-000000000000"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The 16-bit value replaces the xxxx in 0000xxxx-0000-1000-8000-00805F9B34FB. The other options put it in the wrong position or drop the base UUID's fixed suffix."
+    },
+    {
+     "id": "b04-l2-q2",
+     "type": "single",
+     "question": "Which two services must every GATT server contain?",
+     "options": [
+      "Battery Service and Device Information",
+      "Generic Access (0x1800) and Generic Attribute (0x1801)",
+      "Heart Rate and HID",
+      "Nordic UART and DFU"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "GAP's Generic Access and GATT's Generic Attribute service are mandatory. Battery and Device Information are common but optional. Heart Rate, HID, NUS and DFU are use-case specific."
+    },
+    {
+     "id": "b04-l2-q3",
+     "type": "single",
+     "question": "Your app needs to know if a characteristic supports notifications before subscribing. Where is that information?",
+     "options": [
+      "In the CCCD's value",
+      "In the Notify bit (0x10) of the characteristic declaration's properties",
+      "In the advertising packet",
+      "In the attribute's permissions"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The properties byte says whether notifications are supported. The CCCD's value says whether *this client* has turned them on, which is a different question. Advertising doesn't carry it, and permissions aren't visible to clients."
+    },
+    {
+     "id": "b04-l2-q4",
+     "type": "single",
+     "question": "A startup uses 16-bit UUID 0xFFE0 for its custom service because 'lots of devices do'. What's the main risk?",
+     "options": [
+      "It's slower to discover",
+      "It's not SIG-assigned to them, so it can clash with other products and tools, and isn't a valid custom identifier",
+      "Android refuses 16-bit UUIDs",
+      "It forces indications"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Many cheap modules do use 0xFFE0, which is exactly the problem: you can't tell your device from hundreds of others, and you're squatting on the SIG's space. Android accepts 16-bit-based UUIDs fine, and the UUID length doesn't change discovery speed meaningfully or force indications."
+    },
+    {
+     "id": "b04-l2-q5",
+     "type": "multi",
+     "question": "Which statements about descriptors are true?",
+     "options": [
+      "The CCCD (0x2902) stores a client's notification/indication subscription",
+      "The Characteristic User Description (0x2901) can give a human-readable name",
+      "Descriptors come before the characteristic declaration in the table",
+      "A characteristic can have several descriptors"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Descriptors follow the characteristic value, not precede the declaration. A characteristic may have several of them, such as a CCCD, a CUD and a presentation format."
+    }
+   ]
+  },
+  {
+   "id": "b04-l3",
+   "title": "GATT operations: reads and writes in all their flavours",
+   "subtitle": "Read, read long, write request, write command, prepared writes, reliable writes: what each costs and when to use it.",
+   "minutes": 30,
+   "objectives": [
+    "Explain the read and long-read procedures and their limits",
+    "Choose between write request and write command for a given situation",
+    "Describe prepared (queued) writes, long writes and reliable writes",
+    "Map each operation to its Android API and callback"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Your app has three main jobs with a peripheral: get data out, put data in and get told when something changes. This lesson covers the first two. The ATT spec offers a surprising menu of ways to do each, and picking the right one decides whether your feature is fast, safe or both.\n\nYou already met the throughput side in module 3, lesson 4. Here the focus is on semantics: what each operation guarantees, and what goes on the air."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Post, courier and signed-for delivery",
+     "text": "A **write command** is dropping a postcard in a mailbox: cheap and quick, with no proof it was read. A **write request** is a courier who waits for a signature: slower, but you know it arrived and whether it was accepted. A **reliable write** is a notary: the clerk reads your document back to you, and only when you say 'yes, that's correct' does it get filed."
+    },
+    {
+     "type": "heading",
+     "text": "Reading"
+    },
+    {
+     "type": "text",
+     "text": "A **Read Request** names a handle. The server answers with a **Read Response** carrying up to **MTU − 1** bytes of the value. If the value is longer, the client continues with **Read Blob Requests** that each give an offset, until it gets a short chunk. That's a **long read**. Android and iOS do long reads for you automatically, and your callback gets the whole value (at most 512 bytes).\n\nThere are also bulk variants: **Read By Type** (used during discovery), **Read Multiple** and, from Bluetooth 5.2, **Read Multiple Variable Length**. You rarely call these directly from a phone."
+    },
+    {
+     "type": "heading",
+     "text": "Writing: request vs command"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "",
+      "Write Request",
+      "Write Command (Write Without Response)"
+     ],
+     "rows": [
+      [
+       "ATT opcode",
+       "0x12 → Write Response 0x13",
+       "0x52, no response"
+      ],
+      [
+       "Property bit",
+       "Write 0x08",
+       "Write Without Response 0x04"
+      ],
+      [
+       "Max value per operation",
+       "MTU − 3 (longer → long write)",
+       "MTU − 3, no long form"
+      ],
+      [
+       "App learns about errors?",
+       "Yes: status in the response",
+       "No: the server can't reply"
+      ],
+      [
+       "Throughput",
+       "About one per connection event",
+       "Many per event"
+      ],
+      [
+       "Android write type",
+       "WRITE_TYPE_DEFAULT",
+       "WRITE_TYPE_NO_RESPONSE"
+      ],
+      [
+       "iOS write type",
+       ".withResponse",
+       ".withoutResponse"
+      ],
+      [
+       "Use for",
+       "Config, commands that must succeed, security-sensitive writes",
+       "Streaming, control input, bulk transfer with app-level checks"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "'Without response' isn't 'unreliable'",
+     "text": "Remember from module 3: link-layer packets are acknowledged and retransmitted. A write command that leaves the phone will reach the peripheral's controller unless the link drops. What you lose is the **application-level answer**: you don't learn that the firmware's buffer was full, the value was invalid, or the write needed encryption. That's why protocols built on write commands usually add their own sequence numbers and acknowledgements (lesson 6)."
+    },
+    {
+     "type": "heading",
+     "text": "Long, prepared and reliable writes"
+    },
+    {
+     "type": "text",
+     "text": "What if a value is longer than MTU − 3? With a write *request* the client uses **queued writes**: it sends a series of **Prepare Write Requests**, each with an offset and a chunk. The server stores them in a **prepare queue** and echoes each chunk back in a Prepare Write Response. Then the client sends **Execute Write Request** with flag 'write' (commit everything) or 'cancel'. Nothing is applied until execute, so the update is all-or-nothing.\n\nThis machinery powers two things. A **long write** is one big value split into pieces. Android does this automatically when you write a value longer than MTU − 3 with `WRITE_TYPE_DEFAULT`. A **reliable write** writes one or more characteristics, checks every echoed chunk against what was sent, and only then executes. Android exposes this as `beginReliableWrite()` / `executeReliableWrite()` / `abortReliableWrite()`."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "A long write with prepared writes",
+     "caption": "Each Prepare Write is echoed back. Nothing changes on the server until Execute Write. Many small peripherals have a small prepare queue or don't support it at all.",
+     "items": [
+      {
+       "label": "Prepare Write #1",
+       "sub": "offset 0, chunk A"
+      },
+      {
+       "label": "Echo #1",
+       "sub": "server returns chunk A"
+      },
+      {
+       "label": "Prepare Write #2",
+       "sub": "offset n, chunk B"
+      },
+      {
+       "label": "Echo #2",
+       "sub": "server returns chunk B"
+      },
+      {
+       "label": "Execute Write",
+       "sub": "commit all, or cancel"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Firmware support varies",
+     "text": "Queued writes need RAM on the peripheral for the prepare queue, and many embedded stacks keep it small or leave it disabled by default. If a long write fails with `Prepare Queue Full` (0x09) or `Request Not Supported` (0x06), the server doesn't support big writes. The usual fix is to raise the MTU so the value fits in one write, or to design chunking into your own protocol."
+    },
+    {
+     "type": "heading",
+     "text": "The Android API map"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Operation",
+      "Android call (API 33+)",
+      "Callback"
+     ],
+     "rows": [
+      [
+       "Read",
+       "readCharacteristic(ch)",
+       "onCharacteristicRead(gatt, ch, value, status)"
+      ],
+      [
+       "Write request / command",
+       "writeCharacteristic(ch, value, writeType): returns a status code",
+       "onCharacteristicWrite(gatt, ch, status)"
+      ],
+      [
+       "Read descriptor",
+       "readDescriptor(d)",
+       "onDescriptorRead(gatt, d, status, value)"
+      ],
+      [
+       "Write descriptor",
+       "writeDescriptor(d, value): returns a status code",
+       "onDescriptorWrite(gatt, d, status)"
+      ],
+      [
+       "Reliable write",
+       "beginReliableWrite() … executeReliableWrite()",
+       "onReliableWriteCompleted(gatt, status)"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Before Android 13 (API 33) you set `characteristic.value` and `characteristic.writeType` on a **shared mutable object** and then called `writeCharacteristic(characteristic)`, which returned only a boolean. That design was famously racy, because a notification could overwrite `characteristic.value` while you were reading it. API 33 added the value-carrying overloads in the table above, and the old ones are deprecated. Module 7 has the full migration story."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "A confirmed config write (API 33+)",
+     "code": "val rc = gatt.writeCharacteristic(\n    configChar,\n    byteArrayOf(0x01, 0x0A),                      // e.g. mode=1, rate=10\n    BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT // write request\n)\nif (rc != BluetoothStatusCodes.SUCCESS) handleNotStarted(rc)\n\noverride fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {\n    when (status) {\n        BluetoothGatt.GATT_SUCCESS -> queue.next()\n        BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION -> startBonding()   // module 5\n        else -> reportError(\"write failed: $status\")\n    }\n}",
+     "caption": "Two different failure channels: the return code (couldn't start) and the callback status (the server said no)."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b04-l3-c1",
+      "type": "single",
+      "question": "You must write a 300-byte configuration blob. The negotiated MTU is 185, and the firmware's prepare queue is disabled. What will happen with WRITE_TYPE_DEFAULT?",
+      "options": [
+       "It succeeds as a single write",
+       "Android starts a long write with Prepare Write requests, which the server rejects (e.g. Request Not Supported), so the write fails",
+       "It silently truncates to 182 bytes",
+       "Android converts it to a notification"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "300 > MTU − 3 = 182, so Android uses queued writes, and those need firmware support. With the queue disabled the server rejects them. Fix it with a larger MTU (e.g. 517 → 514 bytes per write) or by chunking in your own protocol. Android doesn't silently truncate or switch to notifications."
+     }
+    },
+    {
+     "type": "order",
+     "title": "A reliable write, in order",
+     "prompt": "Put the steps of a reliable write in the order they happen.",
+     "items": [
+      "Client calls beginReliableWrite()",
+      "Client sends Prepare Write Request with offset and chunk",
+      "Server stores the chunk and echoes it in a Prepare Write Response",
+      "Client compares the echo with what it sent",
+      "Client sends Execute Write Request (commit)",
+      "Server applies all queued values at once and responds"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "For each feature, choose write request or write command and justify in one line: (a) setting an alarm threshold on a glucose monitor; (b) streaming joystick positions to a robot at 50 Hz; (c) sending a 'start firmware update' command; (d) uploading 400 KB of firmware chunks.",
+     "answer": "(a) **Request**: medical config must be confirmed, and errors like insufficient authentication must surface. (b) **Command**: latency matters, stale positions are worthless, and the next update arrives in 20 ms anyway. (c) **Request**: a state-changing command whose success you need before continuing. (d) **Commands** for the bulk chunks, for speed, with the protocol adding app-level acknowledgements or a final checksum or hash check. Often the first and last messages are requests that mark the start and end of the transfer."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**Write with response**' and '**write without response**' are what everyone says, rarely 'request' and 'command'. '**WwR**' or '**write-no-rsp**' is shorthand. '**Long write**' and '**prepared write**' are often used interchangeably. '**Queued writes aren't enabled**' is a common firmware answer. '**The callback came back 3**' means Write Not Permitted. '**API 33 write**' means the new `writeCharacteristic(ch, value, type)` overload."
+    },
+    {
+     "type": "flashcards",
+     "title": "Operations deck",
+     "cards": [
+      {
+       "front": "Read / Read Blob",
+       "back": "Read returns up to MTU − 1 bytes. Read Blob continues at an offset for long values."
+      },
+      {
+       "front": "Write Request",
+       "back": "Write with response (0x12/0x13). Confirmed, reports errors, slower."
+      },
+      {
+       "front": "Write Command",
+       "back": "Write without response (0x52). Fast, no app-level confirmation."
+      },
+      {
+       "front": "Prepare / Execute Write",
+       "back": "Queued write: chunks are stored, then committed or cancelled together."
+      },
+      {
+       "front": "Reliable write",
+       "back": "Queued write where the client verifies each echoed chunk before executing."
+      },
+      {
+       "front": "API 33 write overload",
+       "back": "writeCharacteristic(ch, value, writeType) returns a status code. It replaces the racy value-on-object API."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Reads return MTU − 1 bytes, and long values continue with Read Blob. Phones handle long reads for you.",
+      "**Write request** = confirmed, reports errors, about one per event. **Write command** = fast, no app-level reply.",
+      "Values over MTU − 3 with a write request become **queued (prepared) writes**, but only if the firmware supports them.",
+      "**Reliable writes** verify echoed chunks before committing: all or nothing.",
+      "Android API 33+ uses value-carrying calls that return status codes. Check both the return code and the callback status.",
+      "Choose per feature: confirm what matters, stream what doesn't."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Read Blob",
+     "definition": "ATT request that reads part of a long attribute value starting at a given offset."
+    },
+    {
+     "term": "Long read",
+     "definition": "Reading a value longer than MTU − 1 using Read followed by Read Blob requests."
+    },
+    {
+     "term": "Write Request",
+     "definition": "ATT write that the server must answer with a Write Response or an Error Response."
+    },
+    {
+     "term": "Write Command",
+     "definition": "ATT write with no response from the server (write without response)."
+    },
+    {
+     "term": "Prepare Write",
+     "definition": "ATT request that stores a chunk of a value in the server's prepare queue, at a given offset."
+    },
+    {
+     "term": "Execute Write",
+     "definition": "ATT request that commits (or cancels) all queued prepared writes."
+    },
+    {
+     "term": "Reliable write",
+     "definition": "A queued write procedure in which the client verifies echoed data before executing the write."
+    },
+    {
+     "term": "Prepare queue",
+     "definition": "Server memory holding prepared-write chunks until Execute Write. Often small or disabled on embedded stacks."
+    }
+   ],
+   "resources": [
+    {
+     "title": "BLE Write Requests vs. Write Commands",
+     "url": "https://punchthrough.com/ble-write-requests-vs-write-commands/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "In-depth comparison of the two write types on Android and iOS, with practical guidance."
+    },
+    {
+     "title": "Transfer BLE data",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/ble/transfer-ble-data",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "Official guide to reading, writing and receiving GATT notifications on Android."
+    },
+    {
+     "title": "BluetoothGatt API reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothGatt",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "Signatures and return codes for readCharacteristic, writeCharacteristic and the reliable-write calls."
+    },
+    {
+     "title": "Bluetooth LE Fundamentals, Lesson 4: data exchange",
+     "url": "https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-4-bluetooth-le-data-exchange/",
+     "kind": "course",
+     "source": "Nordic DevAcademy",
+     "minutes": 60,
+     "note": "Covers GATT operations, including write without response, from the firmware side."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b04-l3-q1",
+     "type": "single",
+     "question": "Which operation should you use to set a safety-critical threshold on a medical device?",
+     "options": [
+      "Write command, because it's faster",
+      "Write request, so the app gets a confirmation or an error code",
+      "Notification from the phone",
+      "Broadcast in advertising"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "A write request gives you an ATT-level answer, success or a specific error such as insufficient authentication. Write commands give no feedback. Notifications go from server to client, and broadcasting isn't a write."
+    },
+    {
+     "id": "b04-l3-q2",
+     "type": "single",
+     "question": "On Android API 33+, `writeCharacteristic(ch, value, WRITE_TYPE_DEFAULT)` returns SUCCESS but `onCharacteristicWrite` later reports status 3. What does that mean?",
+     "options": [
+      "The write was never sent",
+      "The write was sent, but the server rejected it as Write Not Permitted",
+      "The link timed out",
+      "The MTU was too small"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The return code only says the operation started. The callback status carries the server's verdict, and 3 = 0x03 Write Not Permitted. A link timeout would be a disconnect, and a too-small MTU would trigger a long write, not error 3."
+    },
+    {
+     "id": "b04-l3-q3",
+     "type": "single",
+     "question": "What makes a reliable write 'reliable'?",
+     "options": [
+      "It uses the Coded PHY",
+      "The server echoes each prepared chunk so the client can verify it before sending Execute Write; the values are applied all at once",
+      "It retries forever",
+      "It encrypts the value with a separate key"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Reliable writes use queued writes plus client-side verification of each echo, and the final execute applies everything atomically. It has nothing to do with the PHY, infinite retries or extra encryption."
+    },
+    {
+     "id": "b04-l3-q4",
+     "type": "single",
+     "question": "Why was the pre-API-33 `characteristic.value = …; writeCharacteristic(characteristic)` pattern considered racy?",
+     "options": [
+      "Because it used write commands only",
+      "Because the value lived on a shared mutable object, so concurrent operations or notifications could overwrite it before or while it was used",
+      "Because it required root",
+      "Because it disabled MTU negotiation"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The old API stored the value on the BluetoothGattCharacteristic object itself, which the stack also updated, for example with incoming notifications. The new overloads pass the value explicitly. Write types, root access and the MTU weren't the issue."
+    },
+    {
+     "id": "b04-l3-q5",
+     "type": "multi",
+     "question": "A peripheral returns error 0x09 (Prepare Queue Full) during a long write. Which fixes make sense?",
+     "options": [
+      "Negotiate a larger MTU so the value fits in a single write",
+      "Chunk the data in your own protocol with smaller writes",
+      "Switch to indications",
+      "Increase the firmware's prepare queue size if RAM allows"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "A larger MTU, application-level chunking or a bigger prepare queue all solve the 'value too big for the queue' problem. Indications are server-to-client and don't help a client write."
+    }
+   ]
+  },
+  {
+   "id": "b04-l4",
+   "title": "Notifications, indications and the CCCD",
+   "subtitle": "How a device pushes data to your app, the descriptor that controls it, and the two-step subscribe dance on Android.",
+   "minutes": 30,
+   "objectives": [
+    "Explain the difference between notifications and indications, and when to use each",
+    "Describe the CCCD (0x2902): its values, its per-client state and when it persists",
+    "Enable notifications correctly on Android (local registration + CCCD write) and on iOS",
+    "Recognise the common subscription bugs and flow-control limits"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Polling a heart-rate sensor by reading it every second would be wasteful and slow. Instead, the sensor **pushes** a new value whenever it has one. That's what notifications and indications do, and they carry most of the data in real BLE products: sensor streams, button presses, status changes and replies to commands.\n\nThey also cause one of the most common 'it doesn't work' moments for Android developers: you call `setCharacteristicNotification(…, true)` and… nothing arrives. By the end of this lesson you'll know exactly why."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Newsletter subscriptions",
+     "text": "The characteristic is a newsletter. The **CCCD** is your subscription preference stored *at the publisher's office*: 'send me updates by plain mail' (notifications) or 'send me updates by registered mail, I'll sign for each one' (indications).\n\nTelling *your own mailbox* to accept the newsletter (Android's `setCharacteristicNotification`) is pointless if you never told the publisher. You need both."
+    },
+    {
+     "type": "heading",
+     "text": "Notification vs indication"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Notification (Handle Value Notification 0x1B)",
+      "points": [
+       "Server pushes a value: no ATT-level confirmation",
+       "Many can be sent per connection event",
+       "Payload up to MTU − 3 bytes",
+       "Still ACKed at the link layer (module 3)",
+       "Best for streams: sensor data, audio-ish data, logs"
+      ]
+     },
+     "right": {
+      "title": "Indication (Handle Value Indication 0x1D)",
+      "points": [
+       "Client must reply with a Handle Value Confirmation (0x1E)",
+       "Only one outstanding at a time, so about one per event or slower",
+       "Payload up to MTU − 3 bytes",
+       "Server knows the *client stack* received it",
+       "Best for rare, important events: alarms, control-point responses"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "What an indication confirmation does and doesn't prove",
+     "text": "The confirmation is sent by the phone's **Bluetooth stack**, not your app. It proves the value reached the phone, not that your code processed it, saved it or displayed it. If you need 'the app has handled this', you need an application-level acknowledgement in your own protocol (lesson 6)."
+    },
+    {
+     "type": "heading",
+     "text": "The CCCD: the subscription switch"
+    },
+    {
+     "type": "text",
+     "text": "A characteristic that supports notify or indicate must have a **Client Characteristic Configuration Descriptor**, UUID **0x2902**. Its value is a 16-bit little-endian bit field:\n\n`01 00` → notifications on. `02 00` → indications on. `00 00` → off. (`03 00` turns both on, which is legal but rare.)\n\nThe server keeps a **separate CCCD value per client**. For **bonded** clients the spec requires the server to remember it across connections. For non-bonded clients it resets to off at every new connection. That's why an app that works perfectly with a bonded device 'stops receiving data after reconnect' with an unbonded one: you have to write the CCCD again on every connection."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Subscribing on Android: two steps, then data",
+     "caption": "Step 1 only tells Android's stack to route incoming values to your callback. Step 2 tells the peripheral to start sending.",
+     "items": [
+      {
+       "label": "Local registration",
+       "sub": "setCharacteristicNotification()"
+      },
+      {
+       "label": "Write CCCD 0x2902",
+       "sub": "01 00 (notify) or 02 00 (indicate)"
+      },
+      {
+       "label": "onDescriptorWrite",
+       "sub": "status 0: peripheral accepted"
+      },
+      {
+       "label": "Peripheral sends values",
+       "sub": "Handle Value Notification"
+      },
+      {
+       "label": "onCharacteristicChanged",
+       "sub": "your data arrives"
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Enabling notifications on Android (API 33+)",
+     "code": "val CCCD_UUID: UUID = UUID.fromString(\"00002902-0000-1000-8000-00805F9B34FB\")\n\nfun enableNotifications(gatt: BluetoothGatt, ch: BluetoothGattCharacteristic) {\n    // 1) Local: route this characteristic's values to our callback\n    gatt.setCharacteristicNotification(ch, true)\n\n    // 2) Remote: tell the peripheral to start sending (one queued op!)\n    val cccd = ch.getDescriptor(CCCD_UUID) ?: error(\"No CCCD on ${ch.uuid}\")\n    val value = if (ch.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0)\n        BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE\n    else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE\n    gatt.writeDescriptor(cccd, value)\n}\n\noverride fun onCharacteristicChanged(gatt: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) {\n    incoming.trySend(ch.uuid to value)   // keep the callback light\n}",
+     "caption": "Before API 33 you set descriptor.value and called writeDescriptor(descriptor). Module 7 covers both versions and the queueing."
+    },
+    {
+     "type": "text",
+     "text": "On iOS, `peripheral.setNotifyValue(true, for: characteristic)` does **both** steps for you, writing the CCCD under the hood, and reports the result in `didUpdateNotificationStateFor`. It's one of the places where Android makes you do more of the protocol work yourself."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "The classic subscription bugs",
+     "text": "**1. Only step 1.** `setCharacteristicNotification` without the CCCD write means silence.\n**2. Firing the CCCD write while another operation is in flight.** The write is dropped or returns busy (one request at a time, lesson 1). Queue it.\n**3. Subscribing to several characteristics in a loop without waiting.** Same root cause: only the first may succeed.\n**4. Forgetting to resubscribe after reconnect** with non-bonded devices.\n**5. Status 5 or 15 on the CCCD write**: the firmware requires encryption to subscribe, so bond first (module 5).\n**6. Heavy work in `onCharacteristicChanged`**: callbacks arrive on a binder thread, so hand data off to a coroutine Channel or Flow quickly."
+    },
+    {
+     "type": "heading",
+     "text": "Flow control and limits"
+    },
+    {
+     "type": "text",
+     "text": "Notifications are fast but not infinite. On the **peripheral**, each notification needs a buffer in the stack. When the buffers are full, the send call fails, as with Zephyr's `bt_gatt_notify()` returning an error, and the firmware must wait for a 'sent' callback before sending more. Firmware that ignores this silently drops data, and that's where 'notifications get lost' bugs come from.\n\nOn the **phone**, values arrive in order, but if your app does slow work per notification you build a backlog in memory. On iOS acting as a peripheral, `updateValue(_:for:onSubscribedCentrals:)` returns `false` when the queue is full, and you wait for `peripheralManagerIsReady(toUpdateSubscribers:)`."
+    },
+    {
+     "type": "barchart",
+     "title": "Relative cost per value delivered (illustrative)",
+     "caption": "Indications need a confirmation round trip, so they deliver far fewer values per second than notifications on the same link. Polling with reads is worst: a request and a response per value.",
+     "bars": [
+      {
+       "label": "Notification",
+       "value": 100
+      },
+      {
+       "label": "Indication",
+       "value": 15
+      },
+      {
+       "label": "Read polling",
+       "value": 12
+      }
+     ],
+     "unit": "relative values/s"
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Bluetooth 5.2 batching, if you're lucky",
+     "text": "With Enhanced ATT (EATT), Bluetooth 5.2 added **Multiple Handle Value Notification**, several characteristics' values in a single PDU. It's useful for multi-sensor devices, but phone support is still limited, so design for plain notifications and treat EATT as a bonus."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b04-l4-c1",
+      "type": "single",
+      "question": "Your app subscribes to three characteristics in a for-loop, calling setCharacteristicNotification and writeDescriptor for each without waiting. Only the first one delivers data. Why?",
+      "options": [
+       "Peripherals only allow one subscription",
+       "Each CCCD write is an ATT request; the second and third were issued while the first was still outstanding and were rejected or dropped",
+       "setCharacteristicNotification can only be called once per connection",
+       "Notifications require bonding"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "ATT allows one outstanding request, and Android doesn't queue for you. The fix is to issue each CCCD write only after the previous `onDescriptorWrite` arrives. Peripherals happily support many subscriptions, the local call can be made many times, and bonding is only required if the firmware demands it."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the bytes",
+     "pairs": [
+      {
+       "left": "01 00 written to 0x2902",
+       "right": "Enable notifications"
+      },
+      {
+       "left": "02 00 written to 0x2902",
+       "right": "Enable indications"
+      },
+      {
+       "left": "00 00 written to 0x2902",
+       "right": "Disable both"
+      },
+      {
+       "left": "Opcode 0x1B",
+       "right": "Handle Value Notification"
+      },
+      {
+       "left": "Opcode 0x1E",
+       "right": "Handle Value Confirmation"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "A firmware engineer wants to send a 'battery critically low, shutting down in 10 s' alert. Notification or indication? And would you add anything at the application level?",
+     "answer": "An **indication** is a reasonable choice: it's rare and important, and the firmware learns whether the phone's stack received it, so it can retry (or log the failure) before shutting down. But the confirmation only proves the stack got it. If the product needs to be sure the *app* showed a warning, add an app-level acknowledgement, such as a write from the app, before shutdown. With a short supervision timeout the firmware should also expect the link may already be gone, so persist the event and report it on the next connection."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**Did you enable the CCCD?**' or '**write the 2902**' is the first question when 'notifications don't work'. '**Subscribe**' means writing the CCCD. '**Notify characteristic**' and '**TX characteristic**' usually mean the device-to-phone pipe. '**Indications are acked**' is shorthand for the ATT confirmation. '**We're dropping notifications on the firmware side**' means the stack's TX buffers are full. '**CCCD persisted?**' asks whether the device remembers subscriptions for bonded phones."
+    },
+    {
+     "type": "flashcards",
+     "title": "Push data cards",
+     "cards": [
+      {
+       "front": "Notification",
+       "back": "Server-initiated value push without ATT confirmation (opcode 0x1B). Fast, many per event."
+      },
+      {
+       "front": "Indication",
+       "back": "Server-initiated value push that the client stack must confirm (0x1D → 0x1E). One at a time."
+      },
+      {
+       "front": "CCCD (0x2902)",
+       "back": "Per-client descriptor: 0x0001 notify, 0x0002 indicate. Persisted only for bonded clients."
+      },
+      {
+       "front": "setCharacteristicNotification",
+       "back": "Android's local routing switch. It doesn't contact the peripheral."
+      },
+      {
+       "front": "onCharacteristicChanged",
+       "back": "Android callback with incoming values (API 33+ passes the value as a parameter)."
+      },
+      {
+       "front": "setNotifyValue(true, for:)",
+       "back": "iOS call that registers and writes the CCCD in one go."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Notifications**: fast, no ATT confirmation. **Indications**: confirmed by the client stack, one at a time.",
+      "The **CCCD (0x2902)** turns them on: `01 00` notify, `02 00` indicate. It's per client and only remembered for bonded clients.",
+      "Android needs **two steps**: `setCharacteristicNotification` (local) + write the CCCD (remote), queued one at a time.",
+      "iOS's `setNotifyValue` does both. Resubscribe after every reconnect with unbonded devices.",
+      "Peripherals must respect TX buffer limits, and apps should keep `onCharacteristicChanged` light.",
+      "An indication's confirmation proves stack delivery, not app processing."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Notification",
+     "definition": "An unacknowledged ATT message in which the server sends a characteristic value to a subscribed client."
+    },
+    {
+     "term": "Indication",
+     "definition": "An ATT message in which the server sends a value that the client must confirm before the next indication."
+    },
+    {
+     "term": "Handle Value Confirmation",
+     "definition": "The client's ATT reply (opcode 0x1E) to an indication."
+    },
+    {
+     "term": "CCCD",
+     "definition": "Client Characteristic Configuration Descriptor (0x2902): per-client switch enabling notifications and/or indications."
+    },
+    {
+     "term": "Subscribe",
+     "definition": "Common term for enabling notifications or indications by writing the CCCD."
+    },
+    {
+     "term": "setCharacteristicNotification",
+     "definition": "Android API that enables local delivery of a characteristic's notifications to the app. It doesn't write the CCCD."
+    },
+    {
+     "term": "Multiple Handle Value Notification",
+     "definition": "Bluetooth 5.2 ATT PDU carrying values of several characteristics at once. Requires EATT support."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Transfer BLE data: receive GATT notifications",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/ble/transfer-ble-data",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "The official Android pattern for setCharacteristicNotification plus the CCCD write."
+    },
+    {
+     "title": "Guide to Notifications and Indications in iOS Core Bluetooth",
+     "url": "https://punchthrough.com/notifications-indications-ios-core-bluetooth/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "How the same concepts look on iOS, useful for the Android vs iOS comparison."
+    },
+    {
+     "title": "Android BLE: The Ultimate Guide To Bluetooth Low Energy",
+     "url": "https://punchthrough.com/android-ble-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 40,
+     "note": "Long-form Android guide with a solid section on enabling notifications and indications."
+    },
+    {
+     "title": "BluetoothGattCallback API reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothGattCallback",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "The callback signatures, including the API 33 onCharacteristicChanged overload."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b04-l4-q1",
+     "type": "single",
+     "question": "Your app calls `setCharacteristicNotification(ch, true)` and receives nothing. The peripheral is fine with nRF Connect. What is most likely missing?",
+     "options": [
+      "Bonding",
+      "The CCCD (0x2902) write of 01 00 to tell the peripheral to start notifying",
+      "A larger MTU",
+      "Calling discoverServices() twice"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "setCharacteristicNotification only configures local routing on the phone. The peripheral starts sending only after the CCCD is written. nRF Connect does that write for you when you tap subscribe. Bonding is only required if the firmware demands it, and MTU or repeated discovery won't fix this."
+    },
+    {
+     "id": "b04-l4-q2",
+     "type": "single",
+     "question": "A device works after pairing but, with unbonded phones, stops sending notifications after every reconnect. Why?",
+     "options": [
+      "Unbonded phones can't receive notifications",
+      "The CCCD value is only remembered for bonded clients; for others it resets to 0 at each new connection, so the app must write it again",
+      "The firmware's MTU resets",
+      "Android blocks notifications for unbonded devices"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Per the spec, CCCD state persists across connections only for bonded clients. Apps should always resubscribe after connecting. Unbonded clients can receive notifications, and the MTU reset isn't what stops them."
+    },
+    {
+     "id": "b04-l4-q3",
+     "type": "multi",
+     "question": "Which statements about indications are correct?",
+     "options": [
+      "The client's Bluetooth stack sends a Handle Value Confirmation",
+      "Only one indication can be outstanding at a time",
+      "The confirmation proves your app's code processed the value",
+      "They're slower than notifications for streaming"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "The stack confirms automatically, so the confirmation doesn't prove app-level processing. The one-at-a-time rule makes indications slower for streaming."
+    },
+    {
+     "id": "b04-l4-q4",
+     "type": "single",
+     "question": "Writing the CCCD fails with status 5. What does the peripheral want?",
+     "options": [
+      "A larger MTU",
+      "A link with authentication (pairing/bonding with MITM protection) before allowing the subscription",
+      "A different CCCD value such as 03 00",
+      "The app to use indications instead"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "5 = Insufficient Authentication: the firmware protects the CCCD and requires an authenticated, paired link. Bond (module 5), then retry. MTU and the CCCD value aren't the issue, and switching to indications still requires the same CCCD write."
+    },
+    {
+     "id": "b04-l4-q5",
+     "type": "single",
+     "question": "Firmware notifies as fast as possible in a loop and ignores the return value of its notify call. Testers report gaps in the data. What's the most likely cause?",
+     "options": [
+      "Notifications are lossy on air",
+      "The firmware's TX buffers fill up, and notify calls fail silently; it should wait for buffer space (sent callbacks) before sending more",
+      "The phone's CCCD is off",
+      "The phone's MTU is too large"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Link-layer delivery is reliable, but a notify call that fails because buffers are full drops that value unless the firmware retries. The CCCD being off would stop all data, not cause gaps, and a large MTU doesn't drop data."
+    }
+   ]
+  },
+  {
+   "id": "b04-l5",
+   "title": "Standard services and profiles",
+   "subtitle": "Battery, Device Information, Heart Rate, HID and friends: how to read SIG specs and when 'standard' beats 'custom'.",
+   "minutes": 30,
+   "objectives": [
+    "Recognise the most common SIG services and their key characteristics",
+    "Decode a Heart Rate Measurement value from its flags byte",
+    "Navigate the SIG documents: Assigned Numbers, GATT Specification Supplement, service and profile specs",
+    "Decide when to implement a standard service instead of a custom one"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Strava, Zwift, Garmin watches and gym equipment all talk to heart-rate straps from dozens of brands they've never met. How? Because those straps implement the **standard Heart Rate Service**, and every app knows how to read it.\n\nThat's the superpower of SIG-adopted services: interoperability for free. This lesson tours the services you'll meet most often, shows you how to decode one byte by byte, and teaches you where the spec details actually live."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Standard sockets",
+     "text": "Standard services are like the standard power socket in your country. Any kettle works in any kitchen without a meeting between the kettle maker and the builder. A custom service is a special connector only your own appliance fits. That's fine for a unique product, but no-one else's device will ever plug in."
+    },
+    {
+     "type": "heading",
+     "text": "The services you'll meet first"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Service (UUID)",
+      "Key characteristics",
+      "Typical use"
+     ],
+     "rows": [
+      [
+       "Generic Access 0x1800",
+       "Device Name 0x2A00, Appearance 0x2A01, PPCP 0x2A04",
+       "Mandatory; name and icon type"
+      ],
+      [
+       "Generic Attribute 0x1801",
+       "Service Changed 0x2A05 (indicate), Database Hash 0x2B2A",
+       "Mandatory; tells clients the table changed"
+      ],
+      [
+       "Battery 0x180F",
+       "Battery Level 0x2A19: uint8, 0–100 %",
+       "Almost every battery device"
+      ],
+      [
+       "Device Information 0x180A",
+       "Manufacturer 0x2A29, Model 0x2A24, Serial 0x2A25, FW rev 0x2A26, HW rev 0x2A27, SW rev 0x2A28",
+       "Support, diagnostics, version checks"
+      ],
+      [
+       "Heart Rate 0x180D",
+       "Measurement 0x2A37 (notify), Body Sensor Location 0x2A38, Control Point 0x2A39",
+       "Chest straps, watches, gym equipment"
+      ],
+      [
+       "Human Interface Device 0x1812",
+       "Report Map 0x2A4B, Report 0x2A4D, HID Information 0x2A4A, Protocol Mode 0x2A4E",
+       "Keyboards, mice, game controllers, remotes"
+      ],
+      [
+       "Current Time 0x1805",
+       "Current Time 0x2A2B (read, notify)",
+       "A phone giving the time to a watch or sensor"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "A few more names you'll hear in fitness and health: **Cycling Speed and Cadence** (0x1816), **Cycling Power** (0x1818), **Running Speed and Cadence** (0x1814), **Fitness Machine** (0x1826), **Health Thermometer** (0x1809), **Blood Pressure** (0x1810), **Glucose** (0x1808) and **Environmental Sensing** (0x181A). Always confirm the numbers against the Assigned Numbers document. Don't trust memory, including this table."
+    },
+    {
+     "type": "heading",
+     "text": "Decoding a Heart Rate Measurement"
+    },
+    {
+     "type": "text",
+     "text": "Heart Rate Measurement shows why standard characteristics aren't 'just a number'. The first byte is a **flags** field that says which optional fields follow and in what format. Bit 0 picks the heart-rate format: `0` = uint8, `1` = uint16. Bits 1–2 report sensor contact. Bit 3 says Energy Expended (uint16, kJ) is present. Bit 4 says one or more **RR-intervals** follow, each a uint16 in units of **1/1024 s**. All multi-byte fields are **little-endian**."
+    },
+    {
+     "type": "steps",
+     "title": "Decode the notification 16 48 55 03",
+     "steps": [
+      {
+       "title": "Flags = 0x16",
+       "text": "Binary 0001 0110: bit 0 = 0 → HR is uint8. Bits 1–2 = 11 → contact supported and detected. Bit 3 = 0 → no energy field. Bit 4 = 1 → RR-intervals follow."
+      },
+      {
+       "title": "Heart rate = 0x48",
+       "text": "72 bpm."
+      },
+      {
+       "title": "RR-interval = 55 03",
+       "text": "Little-endian → 0x0355 = 853. 853 / 1024 s ≈ 0.833 s between beats."
+      },
+      {
+       "title": "Sanity check",
+       "text": "60 / 0.833 ≈ 72 bpm. Consistent!"
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Parsing Heart Rate Measurement",
+     "code": "fun parseHeartRate(v: ByteArray): Pair<Int, List<Double>> {\n    val buf = ByteBuffer.wrap(v).order(ByteOrder.LITTLE_ENDIAN)\n    val flags = buf.get().toInt() and 0xFF\n    val bpm = if (flags and 0x01 != 0) buf.short.toInt() and 0xFFFF\n              else buf.get().toInt() and 0xFF\n    if (flags and 0x08 != 0) buf.short            // skip energy expended\n    val rr = buildList {\n        if (flags and 0x10 != 0) while (buf.remaining() >= 2)\n            add((buf.short.toInt() and 0xFFFF) / 1024.0)   // seconds\n    }\n    return bpm to rr\n}",
+     "caption": "Note the explicit LITTLE_ENDIAN: Java's ByteBuffer defaults to big-endian, a classic source of wrong numbers."
+    },
+    {
+     "type": "heading",
+     "text": "HID over GATT: the OS gets there first"
+    },
+    {
+     "type": "text",
+     "text": "**HID over GATT (HOGP)** lets BLE keyboards, mice and controllers work like USB ones. The device describes its reports in a **Report Map** (a standard USB HID descriptor) and sends input via notifications on **Report** characteristics. The important lesson for app developers: on phones, **the operating system's HID host owns these devices**. Once a HID device is bonded, the OS turns its reports into key and touch events. Android restricts apps from reading HID report characteristics, and iOS hides the HID service entirely. If you're building a gadget that should talk to your app, don't make it a HID device unless you want the OS to own it."
+    },
+    {
+     "type": "heading",
+     "text": "Reading the SIG documents"
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Where the details of a standard service live",
+     "caption": "Start from the top when you need a UUID. Go down when you need byte layouts and behaviour rules.",
+     "items": [
+      {
+       "label": "Assigned Numbers",
+       "sub": "UUIDs, company IDs, appearance values"
+      },
+      {
+       "label": "GATT Spec Supplement",
+       "sub": "GSS: byte formats of characteristics"
+      },
+      {
+       "label": "Service specification",
+       "sub": "e.g. HRS: what's mandatory"
+      },
+      {
+       "label": "Profile specification",
+       "sub": "e.g. HRP: roles and procedures"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "The Bluetooth SIG publishes **Assigned Numbers** (all 16-bit UUIDs and company identifiers, also as machine-readable YAML), the **GATT Specification Supplement** (GSS), which defines the exact byte layout of each standard characteristic, and individual **service** and **profile** specifications that say what's mandatory, what's optional and how devices should behave. All are free to download from bluetooth.com. A useful habit: when firmware says 'we implement the Cycling Power Service', open the service spec and check which optional features (flags) they actually support."
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Using standard services inside a custom product",
+     "text": "Most real products are a mix. A smart lock might expose standard **Battery** and **Device Information** services, so tools and support staff instantly see battery level and firmware version, alongside a custom 128-bit service for lock commands. That mix costs almost nothing and saves hours in support calls ('read me the firmware revision from nRF Connect')."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b04-l5-c1",
+      "type": "single",
+      "question": "A Heart Rate Measurement arrives as `01 5A 00`. What heart rate does it report?",
+      "options": [
+       "1 bpm",
+       "90 bpm, as a uint16 little-endian value",
+       "23,040 bpm",
+       "90 bpm, plus one RR-interval"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Flags 0x01 → bit 0 set, so HR is uint16. The next two bytes, 5A 00, read little-endian give 0x005A = 90 bpm. No other flag bits are set, so there are no RR-intervals. 23,040 would come from reading the bytes big-endian (0x5A00)."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the UUID",
+     "pairs": [
+      {
+       "left": "0x180F",
+       "right": "Battery Service"
+      },
+      {
+       "left": "0x180A",
+       "right": "Device Information Service"
+      },
+      {
+       "left": "0x180D",
+       "right": "Heart Rate Service"
+      },
+      {
+       "left": "0x1812",
+       "right": "Human Interface Device Service"
+      },
+      {
+       "left": "0x2A19",
+       "right": "Battery Level characteristic"
+      },
+      {
+       "left": "0x2A05",
+       "right": "Service Changed characteristic"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your company builds a smart rowing machine. Marketing wants it to work with Zwift-style training apps *and* your own app's special features. How would you structure its GATT?",
+     "answer": "Implement the standard **Fitness Machine Service** (0x1826) for the data and control that third-party apps already understand (rower data, control point for resistance), plus the standard **Device Information** and maybe **Battery** services. Put the proprietary features (stroke-analysis streams, settings, firmware update) in a **custom 128-bit service**. Third-party apps ignore what they don't recognise, and your app uses both. Follow the FTMS spec's mandatory features, and test with the popular apps, because 'implements FTMS' only matters if real apps agree."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**Do we expose DIS?**' asks about Device Information. '**HRS**', '**HRP**', '**BAS**', '**CSCS**', '**CPS**', '**FTMS**' and '**HOGP**' are SIG acronyms everyone uses. '**GSS**' is the GATT Specification Supplement. '**It's a SIG-adopted service**' means standard. '**Read the flags byte first**' is the standard advice for any health or fitness characteristic. '**The OS grabbed the HID**' explains why your app can't see a keyboard's reports."
+    },
+    {
+     "type": "flashcards",
+     "title": "Standard services cheat sheet",
+     "cards": [
+      {
+       "front": "Battery Service",
+       "back": "0x180F, with Battery Level 0x2A19 as a uint8 percentage (read, optional notify)."
+      },
+      {
+       "front": "Device Information",
+       "back": "0x180A: manufacturer, model, serial and firmware/hardware/software revision strings."
+      },
+      {
+       "front": "Heart Rate Measurement",
+       "back": "0x2A37: flags byte, then HR (uint8/uint16), optional energy and RR-intervals (1/1024 s)."
+      },
+      {
+       "front": "HOGP",
+       "back": "HID over GATT Profile, using the HID Service 0x1812. Phones' OS HID hosts own these devices."
+      },
+      {
+       "front": "GSS",
+       "back": "GATT Specification Supplement: the byte-level format of standard characteristics."
+      },
+      {
+       "front": "Assigned Numbers",
+       "back": "The SIG document (and YAML) listing every 16-bit UUID and company ID."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Standard services give **interoperability for free**: any app that knows the spec can use your device.",
+      "Know the basics: **0x1800/0x1801** (mandatory), **Battery 0x180F**, **DIS 0x180A**, **Heart Rate 0x180D**, **HID 0x1812**, **Current Time 0x1805**.",
+      "Standard characteristics often start with a **flags** byte. Parse optional fields accordingly, little-endian.",
+      "HID devices are owned by the OS, so don't use HID for app-to-device communication.",
+      "Find details in Assigned Numbers → GSS → service spec → profile spec.",
+      "Most products mix standard (Battery, DIS) and custom services."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "SIG-adopted service",
+     "definition": "A service specified and published by the Bluetooth SIG, identified by a 16-bit UUID."
+    },
+    {
+     "term": "Battery Service (BAS)",
+     "definition": "Standard service 0x180F exposing Battery Level 0x2A19 as a percentage."
+    },
+    {
+     "term": "Device Information Service (DIS)",
+     "definition": "Standard service 0x180A exposing manufacturer, model, serial number and revision strings."
+    },
+    {
+     "term": "Heart Rate Service (HRS)",
+     "definition": "Standard service 0x180D with the Heart Rate Measurement characteristic 0x2A37."
+    },
+    {
+     "term": "RR-interval",
+     "definition": "Time between successive heartbeats, reported in Heart Rate Measurement in units of 1/1024 s."
+    },
+    {
+     "term": "HOGP",
+     "definition": "HID over GATT Profile: lets keyboards, mice and controllers work over BLE using the HID Service 0x1812."
+    },
+    {
+     "term": "GATT Specification Supplement (GSS)",
+     "definition": "SIG document defining the data format of standard characteristics."
+    },
+    {
+     "term": "Assigned Numbers",
+     "definition": "SIG document listing UUIDs, company identifiers and other numeric constants."
+    },
+    {
+     "term": "Little-endian",
+     "definition": "Byte order with the least significant byte first, used for multi-byte fields throughout BLE."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Assigned Numbers",
+     "url": "https://www.bluetooth.com/specifications/assigned-numbers/",
+     "kind": "docs",
+     "source": "Bluetooth SIG",
+     "minutes": 15,
+     "note": "Official source for all 16-bit service, characteristic and descriptor UUIDs."
+    },
+    {
+     "title": "Bluetooth Numbers Database",
+     "url": "https://github.com/NordicSemiconductor/bluetooth-numbers-database",
+     "kind": "docs",
+     "source": "Nordic Semiconductor (GitHub)",
+     "minutes": 5,
+     "note": "JSON lists of SIG UUIDs, handy for showing names in your app or debug tools."
+    },
+    {
+     "title": "Introduction to Bluetooth Low Energy: GATT",
+     "url": "https://learn.adafruit.com/introduction-to-bluetooth-low-energy/gatt",
+     "kind": "article",
+     "source": "Adafruit",
+     "minutes": 10,
+     "note": "Uses the Heart Rate service as its running example of services and characteristics."
+    },
+    {
+     "title": "How iOS and Android Handle Connections With BLE Human Interface Devices",
+     "url": "https://punchthrough.com/ble-human-interface-device-connections-on-ios-and-android/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "What happens when a HID-over-GATT device meets a phone, and what apps can and can't do."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b04-l5-q1",
+     "type": "single",
+     "question": "Your support team wants to see firmware versions of devices in the field using a generic tool like nRF Connect. What's the simplest approach?",
+     "options": [
+      "Put the version in the device name",
+      "Implement the standard Device Information Service with the Firmware Revision String (0x2A26)",
+      "Send it in every notification",
+      "Encode it in the MAC address"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "DIS is standard, and every BLE tool shows it with friendly names. Device names are for users, adding it to every notification wastes bandwidth, and MAC addresses aren't for metadata."
+    },
+    {
+     "id": "b04-l5-q2",
+     "type": "single",
+     "question": "A Heart Rate Measurement's flags byte has bit 0 = 1. What does that mean?",
+     "options": [
+      "Sensor contact is detected",
+      "The heart rate value is a uint16 (two bytes, little-endian)",
+      "RR-intervals are present",
+      "Energy expended is present"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Bit 0 selects the HR value format: 0 = uint8, 1 = uint16. Contact status is bits 1–2, energy expended bit 3 and RR-intervals bit 4."
+    },
+    {
+     "id": "b04-l5-q3",
+     "type": "single",
+     "question": "You build a BLE remote with buttons that should control features inside your app. A colleague suggests making it a HID keyboard. What's the main drawback?",
+     "options": [
+      "HID devices can't be bonded",
+      "The phone's OS HID host takes ownership of HID devices; your app can't freely read the HID reports, and key events go to whatever has focus",
+      "HID is limited to 20-byte packets",
+      "HID only works on iOS"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "With HOGP the OS owns the device and turns reports into input events, and apps are restricted from the HID service itself. That's great for a keyboard and bad for app-specific control. HID devices bond normally, work on both platforms and aren't limited to 20 bytes."
+    },
+    {
+     "id": "b04-l5-q4",
+     "type": "single",
+     "question": "Where do you find the exact byte layout of a standard characteristic such as Cycling Power Measurement?",
+     "options": [
+      "In the Assigned Numbers document only",
+      "In the GATT Specification Supplement (and the related service spec)",
+      "In the Android SDK",
+      "In the advertising packet"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Assigned Numbers gives you the UUID. The GSS and the service specification define fields, flags and units. Android doesn't document SIG formats, and advertising has nothing to do with it."
+    },
+    {
+     "id": "b04-l5-q5",
+     "type": "multi",
+     "question": "Which of these are mandatory on every GATT server?",
+     "options": [
+      "Generic Access Service (0x1800)",
+      "Generic Attribute Service (0x1801)",
+      "Battery Service (0x180F)",
+      "Device Information Service (0x180A)"
+     ],
+     "answer": [
+      0,
+      1
+     ],
+     "explanation": "GAP's Generic Access and GATT's Generic Attribute services are required. Battery and Device Information are optional but highly recommended."
+    }
+   ]
+  },
+  {
+   "id": "b04-l6",
+   "title": "Designing your own GATT",
+   "subtitle": "From 'a characteristic per setting' to 'a protocol over a pipe': framing, chunking, versioning and request/response done right.",
+   "minutes": 30,
+   "objectives": [
+    "Compare the 'many characteristics' and 'protocol over a pipe' GATT design styles",
+    "Design framing and chunking for messages larger than MTU − 3",
+    "Implement request/response with correlation, timeouts and status codes on top of GATT",
+    "Plan versioning and endianness so the protocol survives firmware and app updates"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Sooner or later you'll sit in a design review where firmware asks: 'So what should our GATT look like?' The decisions made in that hour live for the product's whole life, through dozens of firmware versions, two app rewrites and a competitor's reverse-engineering attempt.\n\nThis lesson gives you the patterns that work and the mistakes that hurt. Module 11 goes deeper into encodings (TLV, protobuf, CBOR), big transfers and firmware updates. Here we focus on the GATT shape and the protocol essentials."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "REST endpoints vs a WebSocket",
+     "text": "Designing GATT is like choosing between a **REST API** and a **WebSocket**. One characteristic per setting (`/battery`, `/mode`, `/threshold`) is REST-like: simple, discoverable and tool-friendly. A **pipe**, one write characteristic in and one notify characteristic out with framed messages, is WebSocket-like: flexible, versionable and fast, but you have to define a protocol on top.\n\nNeither is wrong. Most mature products use both."
+    },
+    {
+     "type": "heading",
+     "text": "Two design styles"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Many characteristics (attribute style)",
+      "points": [
+       "One characteristic per value or setting",
+       "Readable in nRF Connect without custom tooling",
+       "GATT handles access control per characteristic",
+       "Every new feature changes the GATT table, so caches go stale",
+       "Hard to do atomic multi-field updates or long transactions"
+      ]
+     },
+     "right": {
+      "title": "Protocol over a pipe (NUS style)",
+      "points": [
+       "One RX (write/WwR) + one TX (notify) characteristic",
+       "New features need no GATT changes, just new message types",
+       "Natural for request/response, streaming and large data",
+       "Needs framing, versioning and your own docs and tools",
+       "Opaque to generic tools and harder to debug without a decoder"
+      ]
+     }
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Need",
+      "Good fit"
+     ],
+     "rows": [
+      [
+       "A few readable values (battery, version, simple settings)",
+       "Attribute style (or standard services)"
+      ],
+      [
+       "Rich commands with parameters and results",
+       "Pipe or control point"
+      ],
+      [
+       "Streaming sensor data",
+       "Dedicated notify characteristic, or the pipe's TX"
+      ],
+      [
+       "Logs, files, firmware images",
+       "Pipe with chunking, or a dedicated transfer service (module 11)"
+      ],
+      [
+       "Third-party interoperability",
+       "SIG standard services"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "The control-point pattern",
+     "text": "SIG specs use a neat hybrid: a **control point** characteristic with **Write + Indicate**. The client writes `[opcode, params…]` and the server indicates `[response code 0x80, request opcode, result, data…]`. You'll find it in the Heart Rate, Fitness Machine and Record Access control points. It gives you commands with confirmed results without building a full pipe protocol."
+    },
+    {
+     "type": "heading",
+     "text": "Framing and chunking"
+    },
+    {
+     "type": "text",
+     "text": "A single write or notification carries at most **MTU − 3** bytes, and you don't control the MTU (Android 14 asks for 517, iPhones often settle around 185, older devices stay at 23). So any message that might be larger needs **framing**: a small header that lets the receiver find message boundaries and reassemble pieces.\n\nA typical header holds a **message type or opcode**, a **sequence number** to match responses and spot gaps, a **length** or first/continuation/last flags, and sometimes a **CRC** over the whole message. Keep the header tiny (2–4 bytes) and design for the smallest MTU you support."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "A framed request split across writes",
+     "caption": "The receiver reassembles by sequence number and flags. The response comes back as notifications on the TX characteristic, carrying the same sequence number.",
+     "items": [
+      {
+       "label": "App message",
+       "sub": "opcode + payload (600 B)"
+      },
+      {
+       "label": "Frame header",
+       "sub": "seq=7, len=600, FIRST"
+      },
+      {
+       "label": "Chunks",
+       "sub": "≤ MTU − 3 each, CONT…LAST"
+      },
+      {
+       "label": "Firmware reassembles",
+       "sub": "checks length/CRC"
+      },
+      {
+       "label": "Response",
+       "sub": "seq=7, status=OK, data"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Endianness bites everyone once",
+     "text": "BLE and almost every SIG characteristic use **little-endian** multi-byte fields. Java/Kotlin's `ByteBuffer` defaults to **big-endian**. Forget `.order(ByteOrder.LITTLE_ENDIAN)` and a temperature of 0x0100 (256) becomes 1. Pick little-endian for your own protocol too, write it in the spec, and test with values whose byte order matters (like 0x1234, not 0x0000)."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Encoding a framed command (little-endian)",
+     "code": "fun encodeSetThreshold(seq: Int, thresholdMilliC: Int): ByteArray =\n    ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).apply {\n        put(PROTOCOL_VERSION.toByte())   // 1 B version\n        put(OP_SET_THRESHOLD.toByte())   // 1 B opcode\n        putShort(seq.toShort())          // 2 B sequence number\n        putInt(thresholdMilliC)          // 4 B payload, little-endian\n    }.array()\n\n// Response on TX: [version, OP_RESPONSE, seq(2), status(1), …]\n// Match by seq; time out if nothing arrives in e.g. 5 s.",
+     "caption": "Field order and sizes go in a written protocol spec shared with firmware. That document matters more than the code."
+    },
+    {
+     "type": "heading",
+     "text": "Request/response done right"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Correlate** responses to requests with a sequence number or transaction ID. Never assume 'the next notification is my answer': asynchronous events can arrive in between.",
+      "**Time out** every request at the app level. ATT's 30 s timeout is far too long for a UI, and a write command gives you no ATT-level failure at all.",
+      "**Return a status code** in every response (OK, BUSY, INVALID_PARAM, NOT_AUTHORISED…). It's your protocol's equivalent of HTTP status codes.",
+      "**Make commands idempotent** where you can ('set mode = 2', not 'toggle mode'), so retries after a timeout are safe.",
+      "**Separate events from responses** with distinct opcodes, so the app can route them without guessing."
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Versioning: plan for the next five years"
+    },
+    {
+     "type": "text",
+     "text": "Your app will meet firmware versions older and newer than itself. So make the protocol version **discoverable**: a version byte in every frame, a 'hello/capabilities' exchange after connecting, or at least the **Firmware Revision String** in Device Information. Only ever **add** fields and opcodes, and treat unknown ones as 'ignore' rather than 'crash'. Never change the meaning of an existing UUID or opcode. If you must break compatibility, introduce a **new** characteristic or service UUID and keep the old one for a transition period.\n\nAlso remember the GATT cache. Adding characteristics changes handles, and phones may hold stale tables. Firmware should support **Service Changed** (and ideally the Bluetooth 5.1 GATT caching features, such as the Database Hash) when its table can change. Module 7 covers the phone side."
+    },
+    {
+     "type": "order",
+     "title": "Order the design review",
+     "prompt": "Put these GATT design steps in a sensible order for a new product.",
+     "items": [
+      "List the use cases: settings, commands, streams, bulk transfers, third-party apps",
+      "Choose standard services where they fit (Battery, DIS, domain services)",
+      "Pick the custom shape: attributes, control point, pipe, or a mix",
+      "Define framing, endianness, sequence numbers and status codes in a written spec",
+      "Define versioning and capability discovery",
+      "Prototype with nRF Connect and a test app, then review with firmware"
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b04-l6-c1",
+      "type": "single",
+      "question": "Your app sends a command over a NUS-style pipe and treats the next TX notification as the response. Occasionally it parses a sensor event as the response and misbehaves. What's the right fix?",
+      "options": [
+       "Use indications for everything",
+       "Add sequence numbers (and distinct opcodes for events vs responses) so the app matches each response to its request",
+       "Increase the MTU",
+       "Disable notifications while waiting"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Asynchronous events and responses share the TX pipe, so correlation must be explicit. A sequence number echoed in the response, plus separate opcodes, solves it. Indications or a bigger MTU don't fix the mix-up, and turning notifications off would lose the response too."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Firmware v2 needs to add a 'units' field to the existing 'temperature' characteristic, and 30% of users will keep old apps for months. How do you evolve the protocol without breaking anyone?",
+     "answer": "Don't change the existing layout in a way old apps would misread. Options: (1) **append** the new field at the end, if old apps ignore trailing bytes (only safe if the original spec said 'ignore extra bytes'); (2) add a **new characteristic** (new UUID) for the richer format and keep the old one; or (3) if using a pipe, add a **new opcode or message version** and only send it to apps that announced support in a capabilities exchange. Also bump and expose the protocol version, document the change, and test the old app against the new firmware and vice versa. The lesson for next time: write 'receivers must ignore unknown trailing data and unknown opcodes' into v1 of the spec."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**We tunnel everything through NUS**' means a pipe design. '**Control point**' means a write+indicate command characteristic. '**What's the framing?**' asks about headers, lengths and flags. '**Seq number**' and '**transaction ID**' are used interchangeably. '**Is it LE?**' (little-endian, not Low Energy!) comes up in every parsing bug. '**Bump the protocol version**' and '**capabilities handshake**' are about versioning. '**Don't break the GATT table**' means don't move or repurpose characteristics existing apps depend on."
+    },
+    {
+     "type": "flashcards",
+     "title": "Design patterns",
+     "cards": [
+      {
+       "front": "Attribute style",
+       "back": "One characteristic per value or setting. Simple and tool-friendly, but every feature changes the table."
+      },
+      {
+       "front": "Pipe (NUS style)",
+       "back": "One RX write characteristic + one TX notify characteristic carrying framed messages."
+      },
+      {
+       "front": "Control point",
+       "back": "Write + Indicate characteristic for opcode-based commands with confirmed results."
+      },
+      {
+       "front": "Framing",
+       "back": "A header (opcode, seq, length/flags, optional CRC) so messages can span multiple writes or notifications."
+      },
+      {
+       "front": "Sequence number",
+       "back": "An ID echoed in responses to match them to requests."
+      },
+      {
+       "front": "Capabilities exchange",
+       "back": "A message after connecting in which both sides state protocol version and supported features."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Two shapes: **attribute style** (REST-like) and **pipe** (WebSocket-like). Most products mix them, plus standard services.",
+      "The **control point** pattern (write + indicate) gives confirmed commands cheaply.",
+      "Frame messages that might exceed **MTU − 3**: opcode, sequence number, length/flags, optional CRC.",
+      "Use **little-endian** and say so in the spec. Set `ByteOrder.LITTLE_ENDIAN` in Kotlin.",
+      "Request/response needs correlation IDs, app-level timeouts, status codes and idempotent commands.",
+      "Version from day one: discoverable versions, add-only changes, new UUIDs for breaking changes, Service Changed for table changes."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Pipe design",
+     "definition": "A GATT layout with one write characteristic and one notify characteristic carrying a custom framed protocol."
+    },
+    {
+     "term": "Control point",
+     "definition": "A characteristic, usually Write + Indicate, used to send opcode-based commands and receive results."
+    },
+    {
+     "term": "Framing",
+     "definition": "Adding a header to messages so the receiver can find their boundaries and reassemble chunks."
+    },
+    {
+     "term": "Chunking",
+     "definition": "Splitting a message into pieces no larger than MTU − 3 bytes for transmission."
+    },
+    {
+     "term": "Sequence number",
+     "definition": "A counter in each message used to match responses to requests and detect gaps or duplicates."
+    },
+    {
+     "term": "Idempotent command",
+     "definition": "A command that has the same effect whether executed once or several times, which makes retries safe."
+    },
+    {
+     "term": "Endianness",
+     "definition": "The byte order of multi-byte numbers. BLE uses little-endian."
+    },
+    {
+     "term": "Capabilities exchange",
+     "definition": "An initial handshake in which app and device announce their protocol versions and supported features."
+    },
+    {
+     "term": "Service Changed",
+     "definition": "Characteristic 0x2A05 in the Generic Attribute service, indicated to tell clients that the attribute table has changed."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth GATT: Designing Custom Services and Characteristics",
+     "url": "https://novelbits.io/bluetooth-gatt-services-characteristics/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 20,
+     "note": "Practical advice on structuring custom services and characteristics."
+    },
+    {
+     "title": "How to Design a Bluetooth LE GATT Server: Step-by-Step Tutorial",
+     "url": "https://novelbits.io/design-bluetooth-low-energy-gatt-server-database/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 20,
+     "note": "A walkthrough of designing a GATT database from product requirements."
+    },
+    {
+     "title": "Bluetooth Low Energy Serial: A Valid Design Strategy?",
+     "url": "https://punchthrough.com/serial-over-ble/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "When a pipe-style 'serial' design makes sense, and what it costs."
+    },
+    {
+     "title": "Attribute caching in BLE: advantages and pitfalls",
+     "url": "https://punchthrough.com/attribute-caching-in-ble-advantages-and-pitfalls/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "Why changing your GATT table across firmware versions needs Service Changed and caching support."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b04-l6-q1",
+     "type": "single",
+     "question": "Your device must support a rich and growing set of commands with parameters and results, and the team expects frequent feature additions. Which GATT shape fits best?",
+     "options": [
+      "A new characteristic for every command",
+      "A pipe (RX write + TX notify) or a control point carrying an opcode-based, versioned protocol",
+      "Put commands in advertising data",
+      "Use the Battery Service"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "A pipe or control point lets you add opcodes without changing the GATT table, so no stale caches and no handle shifts. A characteristic per command grows the table with every feature. Advertising and Battery are the wrong tools."
+    },
+    {
+     "id": "b04-l6-q2",
+     "type": "single",
+     "question": "Kotlin code parses a 16-bit little-endian value with `ByteBuffer.wrap(bytes).short` and gets nonsense. What's wrong?",
+     "options": [
+      "Kotlin can't read shorts",
+      "ByteBuffer defaults to big-endian; you need `.order(ByteOrder.LITTLE_ENDIAN)`",
+      "The MTU is too small",
+      "The value should be read as a float"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "ByteBuffer is big-endian by default, while BLE fields are little-endian. MTU and type choice aren't the problem."
+    },
+    {
+     "id": "b04-l6-q3",
+     "type": "multi",
+     "question": "Which practices make request/response over GATT robust?",
+     "options": [
+      "Echo a sequence number in every response",
+      "Apply an app-level timeout to each request",
+      "Assume the next notification is always the response",
+      "Include a status code in each response"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Sequence numbers, timeouts and status codes are the essentials. Assuming the next notification is the response breaks as soon as asynchronous events share the channel."
+    },
+    {
+     "id": "b04-l6-q4",
+     "type": "single",
+     "question": "Firmware v3 must change the meaning of an existing characteristic's bytes in an incompatible way. What's the safest approach?",
+     "options": [
+      "Change it in place; apps will update eventually",
+      "Introduce a new characteristic (new UUID) or a new message version and keep the old one working during a transition",
+      "Change the Battery Service instead",
+      "Reduce the MTU so old apps can't connect"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Old apps would misread silently redefined bytes. A new UUID or protocol version keeps old apps working while new apps adopt the new format. The other options are either harmful or nonsensical."
+    },
+    {
+     "id": "b04-l6-q5",
+     "type": "single",
+     "question": "Why must a pipe protocol include framing even when the MTU is 517 on your test phone?",
+     "options": [
+      "Because notifications must be exactly 20 bytes",
+      "Because other phones may negotiate much smaller MTUs (e.g. 185 or 23), and messages can exceed a single write or notification",
+      "Because framing is required by the Bluetooth SIG",
+      "Because framing enables encryption"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "MTU varies by phone, OS and firmware, and your largest message may exceed even 514 bytes. Framing lets messages span chunks. There's no 20-byte rule for notifications, the SIG doesn't mandate app framing, and framing isn't encryption."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: GATT: Services, Characteristics & Data",
+  "description": "Fifteen questions covering ATT, the GATT hierarchy, operations, notifications, standard services and protocol design.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "b04-cp-q1",
+    "type": "single",
+    "question": "Which four parts make up an ATT attribute?",
+    "options": [
+     "Handle, type (UUID), value, permissions",
+     "Service, characteristic, descriptor, profile",
+     "Opcode, handle, offset, CRC",
+     "Address, interval, latency, timeout"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "An attribute is a handle, a type UUID, a value and server-side permissions. The GATT hierarchy, PDU fields and connection parameters are other concepts."
+   },
+   {
+    "id": "b04-cp-q2",
+    "type": "single",
+    "question": "Why does every Android BLE app need an operation queue?",
+    "options": [
+     "Because Android can only connect to one device",
+     "Because ATT allows one outstanding request at a time and Android doesn't queue GATT operations for you",
+     "Because notifications must be polled",
+     "Because MTU negotiation repeats every second"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "The one-outstanding-request rule plus Android's unqueued API means you must serialise reads, writes and descriptor writes yourself. The other options are false."
+   },
+   {
+    "id": "b04-cp-q3",
+    "type": "single",
+    "question": "After a firmware update, a phone gets status 1 (Invalid Handle) on reads that used to work. What's the root cause?",
+    "options": [
+     "The phone uses cached handles from the old attribute table, and the new firmware's handles moved",
+     "The characteristic needs encryption",
+     "The MTU shrank",
+     "The peripheral ran out of battery"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Invalid Handle after an update is the signature of a stale GATT cache. Service Changed / Database Hash support in firmware and rediscovery in the app fix it."
+   },
+   {
+    "id": "b04-cp-q4",
+    "type": "single",
+    "question": "A characteristic's properties byte is 0x12. Which operations does it advertise?",
+    "options": [
+     "Write and Indicate",
+     "Read and Notify",
+     "Write Without Response and Read",
+     "Broadcast and Write"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "0x12 = 0x10 (Notify) + 0x02 (Read). Typical for Battery Level."
+   },
+   {
+    "id": "b04-cp-q5",
+    "type": "single",
+    "question": "What is 0x2A19 expanded to a full 128-bit UUID?",
+    "options": [
+     "00002A19-0000-1000-8000-00805F9B34FB",
+     "2A190000-0000-1000-8000-00805F9B34FB",
+     "00000000-2A19-1000-8000-00805F9B34FB",
+     "00002A19-0000-0000-0000-000000000000"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "16-bit SIG UUIDs slot into 0000xxxx-0000-1000-8000-00805F9B34FB, the Bluetooth Base UUID."
+   },
+   {
+    "id": "b04-cp-q6",
+    "type": "single",
+    "question": "Your startup wants its own service UUID. What should you do?",
+    "options": [
+     "Use 0xFFF0 like many modules",
+     "Generate a random 128-bit UUID and derive characteristic UUIDs from it",
+     "Reuse the Heart Rate Service UUID",
+     "Use the device's MAC address"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "16-bit UUIDs belong to the SIG and its members. A random 128-bit UUID avoids clashes. Reusing a standard UUID for something else breaks interoperability, and MAC addresses aren't UUIDs."
+   },
+   {
+    "id": "b04-cp-q7",
+    "type": "single",
+    "question": "A value longer than MTU − 3 is written with WRITE_TYPE_DEFAULT on Android. What happens?",
+    "options": [
+     "It's truncated",
+     "Android performs a long write using Prepare Write and Execute Write requests, which the firmware must support",
+     "It's converted to a write command",
+     "It's rejected locally without contacting the device"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Android uses queued (prepared) writes for long values with write requests. If firmware doesn't support the prepare queue, the write fails with an ATT error."
+   },
+   {
+    "id": "b04-cp-q8",
+    "type": "single",
+    "question": "Which write type gives your app the server's verdict (success or ATT error)?",
+    "options": [
+     "Write command (WRITE_TYPE_NO_RESPONSE)",
+     "Write request (WRITE_TYPE_DEFAULT)",
+     "Signed write",
+     "Neither"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Only write requests get a Write Response or Error Response. Write commands and signed writes get no ATT reply."
+   },
+   {
+    "id": "b04-cp-q9",
+    "type": "truefalse",
+    "question": "True or false: on Android, calling setCharacteristicNotification(ch, true) is enough for the peripheral to start sending notifications.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "False. That call only routes incoming values to your app. You must also write 01 00 (or 02 00) to the characteristic's CCCD (0x2902)."
+   },
+   {
+    "id": "b04-cp-q10",
+    "type": "multi",
+    "question": "Which statements about the CCCD are correct?",
+    "options": [
+     "Its UUID is 0x2902",
+     "Its value is stored separately for each client",
+     "It's remembered across connections for bonded clients",
+     "Writing 02 00 enables notifications"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "02 00 enables *indications*, and 01 00 enables notifications. The CCCD is per client and persists only for bonded clients."
+   },
+   {
+    "id": "b04-cp-q11",
+    "type": "single",
+    "question": "Why are indications slower than notifications for streaming?",
+    "options": [
+     "They use a slower PHY",
+     "Each indication must be confirmed by the client before the next can be sent",
+     "They're limited to 20 bytes",
+     "They're sent only during advertising"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "The one-outstanding-indication rule caps the rate at about one per round trip. PHY, payload size (MTU − 3 for both) and advertising don't differ."
+   },
+   {
+    "id": "b04-cp-q12",
+    "type": "single",
+    "question": "A Heart Rate Measurement notification arrives as 10 4B 20 03. What does it contain?",
+    "options": [
+     "75 bpm and one RR-interval of 0x0320 = 800/1024 s ≈ 0.78 s",
+     "4,939 bpm",
+     "75 bpm with energy expended 800 kJ",
+     "16 bpm"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Flags 0x10: bit 0 = 0 (uint8 HR), bit 4 = 1 (RR present), bit 3 = 0 (no energy). HR = 0x4B = 75. RR = 0x0320 little-endian = 800 → 800/1024 ≈ 0.78 s, which is consistent with about 77 bpm."
+   },
+   {
+    "id": "b04-cp-q13",
+    "type": "single",
+    "question": "Why can't your app freely read reports from a bonded BLE keyboard on Android or iOS?",
+    "options": [
+     "Keyboards use Classic Bluetooth only",
+     "The OS HID host owns HID-over-GATT devices and restricts or hides the HID service from apps",
+     "HID reports are encrypted with a separate key apps can't access",
+     "Keyboards don't use GATT"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "With HOGP the operating system consumes HID reports and turns them into input events, and apps can't access the HID service the normal way. BLE keyboards do use GATT, via HOGP."
+   },
+   {
+    "id": "b04-cp-q14",
+    "type": "multi",
+    "question": "In a pipe-style protocol, which elements belong in a message header?",
+    "options": [
+     "Opcode or message type",
+     "Sequence number",
+     "Length or first/continuation/last flags",
+     "The phone's MAC address"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Opcode, sequence number and length or flags let the receiver route, correlate and reassemble messages. The phone's address is neither needed nor stable (privacy addresses, module 2)."
+   },
+   {
+    "id": "b04-cp-q15",
+    "type": "single",
+    "question": "Firmware must change a characteristic's data format incompatibly, while many users keep old app versions. What's the best strategy?",
+    "options": [
+     "Redefine the bytes in place",
+     "Add a new characteristic UUID or a new protocol message version, keep the old format during a transition, and expose the protocol version",
+     "Ask users to reinstall",
+     "Use indications instead of notifications"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Breaking changes need a new identifier or version so old apps keep working. In-place redefinition silently breaks parsing, and the transport type doesn't solve compatibility."
+   }
+  ]
+ }
+}

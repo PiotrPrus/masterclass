@@ -1,0 +1,72 @@
+{
+ "id": "ble",
+ "title": "Mobile BLE Masterclass",
+ "short": "BLE",
+ "subtitle": "Bluetooth Low Energy on Android & iOS — from zero to hero",
+ "description": "How Bluetooth Low Energy works from the radio up: GATT, pairing, Android APIs, GATT 133 and other known errors, manufacturer quirks, iOS Core Bluetooth, libraries, firmware and debugging. Android first.",
+ "icon": "📡",
+ "color": "#3B82F6",
+ "color2": "#22D3EE",
+ "welcome": "Welcome to the Mobile BLE Masterclass. 30 minutes a day — from first advertisement to shipping hardware.",
+ "keepGoing": "Keep the streak alive. Every lesson is one less mystery GATT error.",
+ "glossaryTitle": "Speak BLE fluently",
+ "blitzSubtitle": "10 rapid-fire terms. Talk shop with firmware engineers.",
+ "tags": [
+  "GATT",
+  "Android",
+  "iOS",
+  "Pairing",
+  "Debugging",
+  "Firmware"
+ ],
+ "levels": [
+  {
+   "title": "Radio Rookie",
+   "emoji": "📻"
+  },
+  {
+   "title": "Advertiser",
+   "emoji": "📣"
+  },
+  {
+   "title": "Scanner",
+   "emoji": "🔎"
+  },
+  {
+   "title": "Connector",
+   "emoji": "🔗"
+  },
+  {
+   "title": "GATT Explorer",
+   "emoji": "🗃️"
+  },
+  {
+   "title": "Bond Keeper",
+   "emoji": "🔐"
+  },
+  {
+   "title": "Notifier",
+   "emoji": "🔔"
+  },
+  {
+   "title": "133 Survivor",
+   "emoji": "🐞"
+  },
+  {
+   "title": "Fragmentation Fighter",
+   "emoji": "📱"
+  },
+  {
+   "title": "Firmware Whisperer",
+   "emoji": "🔌"
+  },
+  {
+   "title": "Sniffer Sage",
+   "emoji": "🕵️"
+  },
+  {
+   "title": "BLE Hero",
+   "emoji": "🦸"
+  }
+ ]
+}

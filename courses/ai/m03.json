@@ -1,0 +1,753 @@
+{
+  "id": "m03",
+  "number": 3,
+  "title": "Neural Networks & Deep Learning",
+  "subtitle": "From one tiny artificial neuron to machines that paint pictures",
+  "description": "You will understand what a neural network actually is, how it learns through backpropagation, and why depth, GPUs and scale changed everything. By the end you can explain neurons, layers, epochs, CNNs, LSTMs, VRAM, GANs and diffusion models in plain words and follow any conversation that uses them.",
+  "icon": "🧠",
+  "color": "#FF5C8A",
+  "lessons": [
+    {
+      "id": "m03-l1",
+      "title": "The artificial neuron: weights, bias, activation",
+      "subtitle": "The humble building block behind every LLM is a tiny decision-maker you could compute on a napkin.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain what an artificial neuron computes, step by step",
+        "You can describe the role of weights, bias and the activation function with an everyday analogy",
+        "You can explain why non-linear activations (ReLU, sigmoid) are essential",
+        "You can connect the phrase “a 70B model” to the weights and biases inside neurons"
+      ],
+      "blocks": [
+        { "type": "text", "text": "GPT, Claude, Gemini, Llama: every one of these giants is built from one astonishingly simple part, repeated billions of times. It is called an **artificial neuron**, and by the end of this lesson you will be able to compute one by hand.\n\nNo calculus, no code. Just multiplication, addition and one small twist." },
+        { "type": "callout", "style": "analogy", "title": "The festival decision", "text": "Should you go to a music festival this weekend? You weigh a few things: *Is the weather good? Is your best friend going? Is the ticket cheap?* Your friend's presence matters a lot to you, the weather a bit, the price somewhat. You add up the evidence, compare it to how lazy you feel today, and make a call: go or stay home.\n\nThat is exactly what an artificial neuron does: weigh inputs, add them up, compare to a threshold, decide." },
+        { "type": "heading", "text": "From biology to math" },
+        { "type": "text", "text": "A biological neuron receives electrical signals from other neurons through its dendrites. If the combined signal is strong enough, it “fires” and passes a signal on. In 1943 Warren **McCulloch** and Walter **Pitts** proposed a mathematical caricature of this idea. In 1958 Frank **Rosenblatt** built the **perceptron**, a machine whose neuron could *learn* its weights from examples." },
+        { "type": "callout", "style": "history", "title": "Hype, then winter", "text": "In 1958 the New York Times reported the US Navy expected the perceptron to eventually “walk, talk, see, write, reproduce itself and be conscious of its existence.” In 1969 Marvin **Minsky** and Seymour **Papert** published *Perceptrons*, showing a single neuron cannot even learn simple patterns like XOR. Funding dried up, contributing to the first **AI winter**. The fix (stacking many neurons in layers) is next lesson's story." },
+        { "type": "diagram", "kind": "graph", "title": "Anatomy of one artificial neuron", "caption": "Each input is multiplied by its weight, everything is summed with the bias, and the activation function decides the output.", "height": 60, "nodes": [
+          { "id": "x1", "label": "Input x₁", "sub": "weather = 1", "x": 8, "y": 20 },
+          { "id": "x2", "label": "Input x₂", "sub": "friend going = 1", "x": 8, "y": 50 },
+          { "id": "x3", "label": "Input x₃", "sub": "cheap ticket = 0", "x": 8, "y": 80 },
+          { "id": "b", "label": "Bias b", "sub": "your default mood", "x": 42, "y": 12 },
+          { "id": "sum", "label": "Σ weighted sum", "sub": "w₁x₁ + w₂x₂ + w₃x₃ + b", "x": 42, "y": 55 },
+          { "id": "act", "label": "Activation", "sub": "e.g. ReLU or sigmoid", "x": 70, "y": 55 },
+          { "id": "out", "label": "Output", "sub": "go / stay", "x": 93, "y": 55 }
+        ], "edges": [
+          { "from": "x1", "to": "sum", "label": "w₁ = 2" },
+          { "from": "x2", "to": "sum", "label": "w₂ = 5" },
+          { "from": "x3", "to": "sum", "label": "w₃ = 3" },
+          { "from": "b", "to": "sum", "dashed": true },
+          { "from": "sum", "to": "act" },
+          { "from": "act", "to": "out" }
+        ] },
+        { "type": "steps", "title": "What a neuron does, every single time", "steps": [
+          { "title": "1. Receive inputs", "text": "A handful of numbers arrive: pixel brightnesses, outputs of other neurons, or (in our story) 1 for yes and 0 for no." },
+          { "title": "2. Multiply by weights", "text": "Each input is multiplied by its own **weight**: how much this neuron cares about that input. Weights can be negative, meaning “this input argues against firing.”" },
+          { "title": "3. Add everything up, plus bias", "text": "Sum the weighted inputs and add the **bias**, a constant that shifts how easy it is to fire." },
+          { "title": "4. Apply the activation function", "text": "Pass the sum through a simple non-linear function that squashes or clips it, like ReLU or sigmoid." },
+          { "title": "5. Send the output onward", "text": "The result is a single number, which becomes an input to neurons in the next layer, or the final answer." }
+        ] },
+        { "type": "callout", "style": "example", "title": "Compute it yourself", "text": "Weather good (1), friend going (1), ticket expensive (0). Weights: weather 2, friend 5, price 3. Bias: −6 (you are a bit lazy).\n\nWeighted sum = 1×2 + 1×5 + 0×3 + (−6) = **1**. Positive, so with a simple step activation the neuron outputs 1: *go to the festival!* If your friend cancels, the sum becomes 2 − 6 = −4, and you stay home." },
+        { "type": "barchart", "title": "Who argued for going?", "caption": "Contribution of each term to the neuron's sum in the example above. The friend dominates; the bias pulls the decision down.", "unit": "points", "bars": [
+          { "label": "Weather (1 × 2)", "value": 2 },
+          { "label": "Friend (1 × 5)", "value": 5 },
+          { "label": "Price (0 × 3)", "value": 0 },
+          { "label": "Bias", "value": -6 },
+          { "label": "Total sum", "value": 1 }
+        ] },
+        { "type": "heading", "text": "Weights and bias: the knobs" },
+        { "type": "text", "text": "**Weights** encode importance. A big positive weight means “this input strongly pushes me to fire”, a negative one means “this input inhibits me”, near zero means “I ignore it.” The **bias** is the neuron's baseline: a large positive bias makes it trigger-happy, a large negative bias makes it hard to convince.\n\nCrucially, nobody sets these by hand. They are **learned** from data during training, which you will see in lesson 3." },
+        { "type": "callout", "style": "analogy", "title": "A mixing desk", "text": "Picture a sound engineer's mixing desk. Each input channel has a volume slider (the weight). There is also a master gain knob (the bias). Training a neural network is like an engineer patiently nudging millions of sliders until the song sounds right." },
+        { "type": "heading", "text": "The activation function: the small twist" },
+        { "type": "text", "text": "Without an activation function, a neuron is just a weighted sum: a straight line (or flat plane). Here is the catch: if you stack many straight-line functions on top of each other, the result is still just one straight-line function. A thousand layers would be no smarter than one.\n\nThe **activation function** bends the output, adding **non-linearity**. That bend is what lets networks of neurons model curvy, messy real-world patterns like faces, speech and language." },
+        { "type": "linechart", "title": "Three classic activation functions", "caption": "Sigmoid squashes any number into 0..1, tanh into −1..1, and ReLU simply clips negatives to zero. ReLU's simplicity made training deep networks much faster.", "xLabel": "weighted sum (input to the activation)", "yLabel": "neuron output", "series": [
+          { "name": "Sigmoid", "points": [[-3, 0.047], [-2, 0.119], [-1, 0.269], [0, 0.5], [1, 0.731], [2, 0.881], [3, 0.953]] },
+          { "name": "Tanh", "points": [[-3, -0.995], [-2, -0.964], [-1, -0.762], [0, 0], [1, 0.762], [2, 0.964], [3, 0.995]] },
+          { "name": "ReLU", "points": [[-3, 0], [-2, 0], [-1, 0], [0, 0], [1, 1], [2, 2], [3, 3]] }
+        ] },
+        { "type": "table", "headers": ["Activation", "What it does", "Output range", "Where you meet it"], "rows": [
+          ["Step", "Fires 1 if sum > 0, else 0", "0 or 1", "Rosenblatt's original perceptron; history lessons"],
+          ["Sigmoid", "Smooth S-curve squashing to a probability-like value", "0 to 1", "Yes/no outputs; older networks; gates inside LSTMs"],
+          ["Tanh", "S-curve centred on zero", "−1 to 1", "RNNs and LSTMs"],
+          ["ReLU", "Keeps positives, zeroes negatives", "0 to ∞", "The default in CNNs and most nets since ~2012"],
+          ["GELU / SwiGLU", "Smooth, ReLU-like variants", "≈ −0.2 to ∞", "Inside modern transformers (GPT, Llama, Gemma)"]
+        ] },
+        { "type": "callout", "style": "insight", "title": "Why ReLU was a big deal", "text": "Sigmoid flattens out at both ends, so for large inputs it barely changes, and learning signals fade (the *vanishing gradient* problem, lesson 3). ReLU, popularised around 2010-2012 by work from Hinton's group and used in AlexNet, stays steep for positive inputs. Cheap to compute and easy to train, it helped make *deep* learning practical." },
+        { "type": "check", "question": { "id": "m03-l1-c1", "type": "single", "question": "A colleague removes all activation functions from a 50-layer network “to make it faster.” What happens to what it can learn?", "options": ["Nothing changes, activations are only for speed", "It collapses to the power of a single linear layer", "It becomes more accurate because it is simpler", "It can no longer use weights"], "answer": [1], "explanation": "Stacked linear operations combine into one linear operation, so 50 layers without non-linearity are mathematically equivalent to one layer. Activations are not about speed; they are what gives depth its power." } },
+        { "type": "heading", "text": "Parameters: what “70B” really counts" },
+        { "type": "text", "text": "Every weight and every bias is a **parameter**: a number learned during training. A neuron with 3 inputs has 4 parameters (3 weights + 1 bias). When you hear “Llama 3.1 405B” or “a 7B model”, the number counts these knobs: 405 billion or 7 billion learned numbers. The model file you download is, quite literally, a giant list of them." },
+        { "type": "table", "headers": ["Model", "Year", "Approx. parameters"], "rows": [
+          ["Rosenblatt's perceptron (Mark I)", "1958", "a few hundred weights, set by motorised potentiometers"],
+          ["LeNet-5 (digit reader)", "1998", "≈ 60 thousand"],
+          ["AlexNet (image classifier)", "2012", "≈ 60 million"],
+          ["GPT-2", "2019", "1.5 billion"],
+          ["GPT-3", "2020", "175 billion"],
+          ["Llama 3.1 405B", "2024", "405 billion"]
+        ] },
+        { "type": "callout", "style": "warning", "title": "Not a brain", "text": "Artificial neurons are inspired by biology the way an aeroplane is inspired by a bird. Real neurons spike in time, have complex chemistry and rewire themselves. Be wary of headlines that compare parameter counts to brain synapses (about 100 trillion in a human). The comparison is poetic, not scientific." },
+        { "type": "flashcards", "title": "Neuron vocabulary", "cards": [
+          { "front": "Weight", "back": "A learned number saying how strongly one input influences the neuron. Can be positive (excite) or negative (inhibit)." },
+          { "front": "Bias", "back": "A learned constant added to the weighted sum; it shifts how easily the neuron fires." },
+          { "front": "Activation function", "back": "A simple non-linear function (ReLU, sigmoid, tanh, GELU) applied to the sum; it gives networks their power." },
+          { "front": "Perceptron", "back": "Rosenblatt's 1958 single-neuron learning machine with a step activation. The ancestor of all neural nets." },
+          { "front": "Parameter", "back": "Any learned number in a model: weights plus biases. “7B” = 7 billion parameters." },
+          { "front": "Non-linearity", "back": "The bend introduced by activations that lets stacked layers model curved, complex patterns." }
+        ] },
+        { "type": "reflect", "prompt": "In Module 2 you met logistic regression, a classifier that outputs a probability between 0 and 1. Look at the sigmoid neuron. What do you notice?", "answer": "A single neuron with a sigmoid activation *is* logistic regression: a weighted sum of features plus a bias, squashed into 0..1. That is a nice bridge: a neural network is, in a sense, many logistic-regression-like units stacked and wired together, with the first layers learning their own features instead of you designing them." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“It's just matrix multiplies plus non-linearities” = a common (half-joking) description of deep learning. “Units” or “nodes” = neurons. “Pre-activation” / “logits” = the raw sums before the activation (logits especially for the final layer). “We swapped ReLU for SwiGLU” = changed the activation function, a typical tweak in LLM papers. “The weights leaked” / “open weights” = the parameter file itself was published." },
+        { "type": "bullets", "items": [
+          "An artificial neuron multiplies inputs by weights, adds a bias, and passes the sum through an activation function.",
+          "Weights = importance of each input; bias = baseline willingness to fire. Both are learned, not hand-set.",
+          "Activation functions (ReLU, sigmoid, tanh, GELU) add non-linearity; without them, depth is pointless.",
+          "Perceptron (Rosenblatt, 1958) → limits shown by Minsky & Papert (1969) → AI winter.",
+          "Parameters = all weights + biases. “70B” counts 70 billion of these learned numbers.",
+          "Artificial neurons are loosely inspired by biology, not a model of the brain."
+        ] }
+      ],
+      "terms": [
+        { "term": "Artificial neuron", "definition": "The basic unit of a neural network: it computes a weighted sum of its inputs plus a bias, then applies an activation function." },
+        { "term": "Weight", "definition": "A learned number that scales one input to a neuron, encoding how much that input matters (positive or negative)." },
+        { "term": "Bias", "definition": "A learned constant added to a neuron's weighted sum, shifting the threshold at which it activates." },
+        { "term": "Activation function", "definition": "A simple non-linear function applied to a neuron's sum, such as ReLU, sigmoid, tanh or GELU." },
+        { "term": "ReLU", "definition": "Rectified Linear Unit: outputs the input if positive, otherwise zero. The default activation in many deep networks." },
+        { "term": "Sigmoid", "definition": "An S-shaped activation squashing any number into the range 0 to 1, handy for probabilities." },
+        { "term": "Perceptron", "definition": "Frank Rosenblatt's 1958 single-neuron learning machine; the historical starting point of neural networks." },
+        { "term": "Parameters", "definition": "All learned numbers in a model (weights and biases). Model sizes like 7B or 405B count parameters." },
+        { "term": "Non-linearity", "definition": "The property of not being a straight-line function; activations add it so stacked layers can model complex patterns." }
+      ],
+      "resources": [
+        { "title": "But what is a neural network? (Deep Learning, Chapter 1)", "url": "https://www.youtube.com/watch?v=aircAruvnKk", "kind": "video", "source": "3Blue1Brown", "minutes": 19, "note": "The most beautiful visual introduction to neurons, weights and biases ever made. Watch it today." },
+        { "title": "The Essential Main Ideas of Neural Networks", "url": "https://www.youtube.com/watch?v=CqOfi41LfDw", "kind": "video", "source": "StatQuest", "minutes": 19, "note": "Josh Starmer shows how activation functions bend lines into curves, step by step." },
+        { "title": "Neural networks: activation functions", "url": "https://developers.google.com/machine-learning/crash-course/neural-networks/activation-functions", "kind": "course", "source": "Google ML Crash Course", "minutes": 15, "note": "Short, precise reference on sigmoid, tanh and ReLU with interactive exercises." },
+        { "title": "TensorFlow Playground", "url": "https://playground.tensorflow.org/", "kind": "interactive", "source": "Google", "minutes": 15, "note": "Play with neurons and activations in your browser. Try switching activation to Linear and watch the network fail on curved data." }
+      ],
+      "quiz": [
+        { "id": "m03-l1-q1", "type": "single", "question": "A neuron has inputs (1, 0, 1), weights (4, 10, −2) and bias −1. What is its weighted sum before activation?", "options": ["1", "11", "3", "−3"], "answer": [0], "explanation": "1×4 + 0×10 + 1×(−2) + (−1) = 4 − 2 − 1 = 1. The weight of 10 does not count because its input is 0. Answering 11 or 3 usually means forgetting the zero input or the bias." },
+        { "id": "m03-l1-q2", "type": "single", "question": "What is the main job of the activation function?", "options": ["To store the training data", "To add non-linearity so stacked layers can model complex patterns", "To make the network run on GPUs", "To choose which inputs are important"], "answer": [1], "explanation": "Activations bend the output. Weights decide input importance, not the activation. Without non-linearity, any number of layers collapses to one linear function." },
+        { "id": "m03-l1-q3", "type": "truefalse", "question": "In a neural network, engineers manually choose the value of each weight based on domain knowledge.", "options": ["True", "False"], "answer": [1], "explanation": "Weights and biases are learned from data during training. Engineers choose the architecture and training setup (hyperparameters), not individual weights." },
+        { "id": "m03-l1-q4", "type": "single", "question": "Someone says their model has 8B parameters. What are they counting?", "options": ["8 billion training examples", "8 billion neurons", "8 billion learned weights and biases", "8 billion tokens of vocabulary"], "answer": [2], "explanation": "Parameters are the learned numbers. A neuron has many weights, so neurons ≠ parameters; training examples and vocabulary are entirely different quantities." },
+        { "id": "m03-l1-q5", "type": "multi", "question": "Which are activation functions you will hear about?", "options": ["ReLU", "Sigmoid", "GELU", "Bias"], "answer": [0, 1, 2], "explanation": "ReLU, sigmoid and GELU are activations. The bias is a learned parameter added before the activation, not an activation itself." }
+      ]
+    },
+    {
+      "id": "m03-l2",
+      "title": "Layers & networks: input, hidden, output, and why “deep”",
+      "subtitle": "One neuron draws a straight line. Thousands of them, stacked in layers, can recognise your face.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can name the parts of a network: input, hidden and output layers",
+        "You can explain a forward pass and what softmax does at the output",
+        "You can explain why stacking layers lets networks learn hierarchies of features",
+        "You can say what “deep” in deep learning means and why depth won"
+      ],
+      "blocks": [
+        { "type": "text", "text": "Last lesson ended with a cliffhanger: a single neuron cannot learn XOR (“one or the other, but not both”). The reason is geometric. A single neuron can only draw **one straight line** through its input space and say “yes on this side, no on that side.” Some patterns simply cannot be split by one line." },
+        { "type": "scatter", "title": "The XOR problem", "caption": "Blue points should output 1, orange points 0. Try drawing ONE straight line that separates the colours: impossible. Two neurons drawing two lines, combined by a third, solve it.", "xLabel": "input A", "yLabel": "input B", "points": [
+          { "label": "(0,0) → 0", "x": -6, "y": -6, "group": "output 0" },
+          { "label": "(1,1) → 0", "x": 6, "y": 6, "group": "output 0" },
+          { "label": "(0,1) → 1", "x": -6, "y": 6, "group": "output 1" },
+          { "label": "(1,0) → 1", "x": 6, "y": -6, "group": "output 1" }
+        ] },
+        { "type": "callout", "style": "analogy", "title": "A company org chart", "text": "Think of a big company assessing a startup pitch. Junior analysts each check one narrow thing (market size, team, cash). Middle managers combine a few analysts' reports into bigger judgments (“strong team in a hot market”). The CEO combines the managers' views into one decision. Nobody alone sees the whole picture, but the hierarchy does. A neural network's layers work the same way." },
+        { "type": "heading", "text": "The three kinds of layers" },
+        { "type": "diagram", "kind": "graph", "title": "A small fully connected network", "caption": "2 inputs → two hidden layers of 3 neurons → 1 output. Every neuron connects to every neuron in the next layer (a dense, or fully connected, network). Each arrow carries a weight.", "height": 65, "nodes": [
+          { "id": "i1", "label": "Input 1", "x": 8, "y": 35 },
+          { "id": "i2", "label": "Input 2", "x": 8, "y": 65 },
+          { "id": "a1", "label": "H1·a", "x": 36, "y": 18 },
+          { "id": "a2", "label": "H1·b", "x": 36, "y": 50 },
+          { "id": "a3", "label": "H1·c", "x": 36, "y": 82 },
+          { "id": "b1", "label": "H2·a", "x": 64, "y": 18 },
+          { "id": "b2", "label": "H2·b", "x": 64, "y": 50 },
+          { "id": "b3", "label": "H2·c", "x": 64, "y": 82 },
+          { "id": "o", "label": "Output", "x": 92, "y": 50 }
+        ], "edges": [
+          { "from": "i1", "to": "a1" }, { "from": "i1", "to": "a2" }, { "from": "i1", "to": "a3" },
+          { "from": "i2", "to": "a1" }, { "from": "i2", "to": "a2" }, { "from": "i2", "to": "a3" },
+          { "from": "a1", "to": "b1" }, { "from": "a1", "to": "b2" }, { "from": "a1", "to": "b3" },
+          { "from": "a2", "to": "b1" }, { "from": "a2", "to": "b2" }, { "from": "a2", "to": "b3" },
+          { "from": "a3", "to": "b1" }, { "from": "a3", "to": "b2" }, { "from": "a3", "to": "b3" },
+          { "from": "b1", "to": "o" }, { "from": "b2", "to": "o" }, { "from": "b3", "to": "o" }
+        ] },
+        { "type": "bullets", "items": [
+          "**Input layer**: not really neurons, just the raw numbers fed in (pixel values, sensor readings, token vectors).",
+          "**Hidden layers**: everything in between. “Hidden” because you never directly see or label their values; the network invents what they mean.",
+          "**Output layer**: the final neurons whose values are the answer: one number for a price, or one score per class for “cat / dog / car.”"
+        ] },
+        { "type": "heading", "text": "A classic example: reading handwritten digits" },
+        { "type": "text", "text": "In 3Blue1Brown's famous series, a network reads 28×28-pixel images of handwritten digits (the **MNIST** dataset). That is **784 inputs**, one per pixel brightness. Two hidden layers of 16 neurons follow, and the output layer has **10 neurons**, one per digit 0-9. Counting every weight and bias gives **13,002 parameters**. Small by today's standards, yet it reads digits with high accuracy." },
+        { "type": "steps", "title": "The forward pass: one image's journey", "steps": [
+          { "title": "Pixels in", "text": "784 brightness values enter the input layer." },
+          { "title": "Hidden layer 1", "text": "Each of 16 neurons computes its weighted sum of all 784 pixels plus bias, applies its activation. Some neurons might respond to little edges or strokes." },
+          { "title": "Hidden layer 2", "text": "Each neuron combines layer 1's outputs, perhaps detecting loops or long vertical lines." },
+          { "title": "Output layer", "text": "10 neurons produce raw scores (logits), one per digit." },
+          { "title": "Softmax", "text": "The scores are turned into probabilities that sum to 100%. The highest wins: “This is a 7 (92%).”" }
+        ] },
+        { "type": "barchart", "title": "The output after softmax", "caption": "A network looking at a scruffy handwritten 7. Softmax turns raw scores into probabilities that add up to 100%. Note the 1 is the runner-up: they look alike!", "unit": "%", "bars": [
+          { "label": "0", "value": 0.3 },
+          { "label": "1", "value": 4.5 },
+          { "label": "2", "value": 1.2 },
+          { "label": "3", "value": 0.4 },
+          { "label": "4", "value": 0.6 },
+          { "label": "5", "value": 0.2 },
+          { "label": "6", "value": 0.1 },
+          { "label": "7", "value": 91.5 },
+          { "label": "8", "value": 0.5 },
+          { "label": "9", "value": 0.7 }
+        ] },
+        { "type": "callout", "style": "insight", "title": "You will meet softmax again", "text": "When an LLM picks its next token, its final layer outputs one score per vocabulary entry (often 100,000+ of them), and softmax turns those into probabilities. Same trick, much bigger output layer. Modules 6 and 7 build on this." },
+        { "type": "heading", "text": "Why stacking layers works: hierarchies of features" },
+        { "type": "diagram", "kind": "stack", "title": "What layers in an image network tend to learn", "caption": "Visualisation research (e.g. Zeiler & Fergus, 2013) showed that early layers detect simple patterns and deeper layers combine them into concepts.", "items": [
+          { "label": "Raw pixels", "sub": "brightness and colour values" },
+          { "label": "Early layers", "sub": "edges, colour blobs, gradients" },
+          { "label": "Middle layers", "sub": "textures, corners, circles, stripes" },
+          { "label": "Deeper layers", "sub": "parts: eyes, wheels, fur, windows" },
+          { "label": "Final layers", "sub": "whole concepts: cat, car, face" }
+        ] },
+        { "type": "text", "text": "Nobody tells the network “learn edges first.” It discovers that edges are useful building blocks because that helps reduce its error. This is the magic of **representation learning**: in classical ML (Module 2) humans designed the features; in deep learning, the hidden layers learn their own features." },
+        { "type": "heading", "text": "So what does “deep” mean?" },
+        { "type": "text", "text": "**Deep learning** simply means neural networks with **many hidden layers**. There is no official cut-off; people informally call anything beyond two or three hidden layers deep. AlexNet (2012) had 8 learned layers, VGG (2014) up to 19, ResNet (2015) 152, and GPT-3 stacks 96 transformer layers." },
+        { "type": "compare", "left": { "title": "Shallow & wide", "points": [
+          "One hidden layer with a huge number of neurons",
+          "In theory can approximate any function (universal approximation theorem)",
+          "In practice needs absurdly many neurons for complex tasks",
+          "Has to learn everything “in one go”, no reuse"
+        ] }, "right": { "title": "Deep & narrower", "points": [
+          "Many layers, each building on the previous",
+          "Reuses features: one edge detector serves many shapes",
+          "Far more efficient for real-world hierarchical data",
+          "Harder to train until ReLU, better initialisation, GPUs and residual connections (~2010-2015)"
+        ] } },
+        { "type": "callout", "style": "history", "title": "Universal approximation", "text": "In 1989 George Cybenko (and soon Kurt Hornik and colleagues) proved that a network with just one hidden layer can approximate any reasonable function, given enough neurons. It sounds like depth is unnecessary, but “enough” can be astronomically many. Depth gives you the same power far more cheaply, which is why the field went deep." },
+        { "type": "callout", "style": "tip", "title": "Residual connections, in one sentence", "text": "ResNet (Kaiming He et al., 2015) added “skip connections” that let each layer pass its input straight through and only learn a *correction* on top. This made 100+ layer networks trainable, and every transformer today uses the same trick." },
+        { "type": "match", "title": "Match the layer to its role", "pairs": [
+          { "left": "Input layer", "right": "Holds the raw numbers fed into the network" },
+          { "left": "Hidden layer", "right": "Learns intermediate features nobody labelled" },
+          { "left": "Output layer", "right": "Produces the final scores or prediction" },
+          { "left": "Softmax", "right": "Turns output scores into probabilities summing to 1" },
+          { "left": "Dense layer", "right": "Every neuron connects to every neuron of the previous layer" }
+        ] },
+        { "type": "check", "question": { "id": "m03-l2-c1", "type": "single", "question": "Why can a network with hidden layers solve XOR while a single neuron cannot?", "options": ["Hidden layers store the XOR truth table in memory", "Several neurons can draw several lines and combine them into a non-linear boundary", "Hidden layers use bigger numbers", "XOR needs a GPU"], "answer": [1], "explanation": "One neuron = one straight boundary. Hidden neurons each draw their own boundary and the next layer combines them, carving shapes no single line can. It is not memorisation of a table." } },
+        { "type": "reflect", "prompt": "Your phone unlocks with your face. Using the idea of a feature hierarchy, describe in plain words what different depths of the network might be detecting.", "answer": "Early layers respond to edges and contrasts (jawline, eyebrow edges). Middle layers combine them into textures and shapes (an eye, a nostril curve). Deeper layers capture arrangements (distance between eyes, nose shape relative to mouth). The final layers turn this into a compact numeric “face signature” that is compared to the one stored for you. That signature is an embedding, the star of Module 4." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“MLP” (multi-layer perceptron) or “feed-forward network” = a plain stack of dense layers; transformers contain one in every block. “Hidden size” or “hidden dimension” = number of neurons per layer (e.g. 4096 in a mid-size LLM). “Depth” = number of layers; “width” = neurons per layer. “Logits” = raw output scores before softmax. “Forward pass” = running inputs through the network once." },
+        { "type": "bullets", "items": [
+          "Networks have an input layer, one or more hidden layers and an output layer.",
+          "A forward pass sends data layer by layer; softmax turns final scores into probabilities.",
+          "Hidden layers learn their own features, from edges up to whole concepts (representation learning).",
+          "“Deep” = many hidden layers. Depth reuses features and beats shallow-and-wide in practice.",
+          "Milestones: AlexNet (8 layers, 2012), ResNet (152 layers with skip connections, 2015), GPT-3 (96 layers)."
+        ] }
+      ],
+      "terms": [
+        { "term": "Input layer", "definition": "The entry point of a network: the raw numbers (pixels, features, token vectors) that are fed in." },
+        { "term": "Hidden layer", "definition": "Any layer between input and output. Its values are learned intermediate features that nobody labels directly." },
+        { "term": "Output layer", "definition": "The final layer whose values form the prediction, such as one score per class." },
+        { "term": "Dense (fully connected) layer", "definition": "A layer in which every neuron is connected to every neuron of the previous layer." },
+        { "term": "Forward pass", "definition": "Running an input through the network layer by layer to produce an output." },
+        { "term": "Softmax", "definition": "A function that converts a list of raw scores into probabilities that are all positive and sum to 1." },
+        { "term": "Deep learning", "definition": "Machine learning with neural networks that have many hidden layers." },
+        { "term": "MLP (multi-layer perceptron)", "definition": "A classic feed-forward network made only of dense layers with activations." },
+        { "term": "Representation learning", "definition": "The idea that a network learns its own useful features from raw data instead of relying on hand-designed ones." },
+        { "term": "Residual (skip) connection", "definition": "A shortcut that adds a layer's input to its output, making very deep networks trainable (ResNet, transformers)." }
+      ],
+      "resources": [
+        { "title": "Neural networks (lesson series)", "url": "https://www.3blue1brown.com/topics/neural-networks", "kind": "course", "source": "3Blue1Brown", "minutes": 60, "note": "The full visual series with text versions of each chapter, including the digit-recognition network from this lesson." },
+        { "title": "Neural networks module", "url": "https://developers.google.com/machine-learning/crash-course/neural-networks", "kind": "course", "source": "Google ML Crash Course", "minutes": 30, "note": "Explains hidden layers and non-linearity with interactive widgets." },
+        { "title": "Happy Halloween (Neural Networks Are Not Scary)", "url": "https://www.youtube.com/watch?v=zxagGtF9MeU", "kind": "video", "source": "StatQuest", "minutes": 5, "note": "A short, light-hearted reminder that a network is just simple pieces combined." },
+        { "title": "TensorFlow Playground", "url": "https://playground.tensorflow.org/", "kind": "interactive", "source": "Google", "minutes": 15, "note": "Pick the XOR-like dataset and add hidden layers until the network solves it." }
+      ],
+      "quiz": [
+        { "id": "m03-l2-q1", "type": "single", "question": "Why are hidden layers called “hidden”?", "options": ["They are encrypted", "Their values are not directly given or labelled; the network invents what they represent", "They are only used during training", "They are turned off at inference time"], "answer": [1], "explanation": "We only see and label inputs and outputs. Hidden layers are used at both training and inference time; their meaning is learned internally." },
+        { "id": "m03-l2-q2", "type": "single", "question": "An image classifier must choose between 1,000 categories. What would typically sit at the very end?", "options": ["1 neuron with ReLU", "1,000 output neurons followed by softmax", "1,000 hidden layers", "A sigmoid on each pixel"], "answer": [1], "explanation": "One output per class, then softmax to turn scores into probabilities summing to 1. The number of hidden layers is unrelated to the number of classes." },
+        { "id": "m03-l2-q3", "type": "truefalse", "question": "The universal approximation theorem shows that deep networks are mathematically required to learn complex functions.", "options": ["True", "False"], "answer": [1], "explanation": "It shows the opposite: one hidden layer is enough in principle. Depth wins in practice because it is far more efficient, not because shallow networks are theoretically incapable." },
+        { "id": "m03-l2-q4", "type": "single", "question": "In an image network, what do early layers typically learn?", "options": ["Whole objects like cats", "Simple patterns like edges and colour blobs", "The image's caption", "Nothing until the last layer"], "answer": [1], "explanation": "Feature hierarchies run from simple (edges) to complex (objects). Whole objects emerge in deeper layers." },
+        { "id": "m03-l2-q5", "type": "single", "question": "A colleague says “we added skip connections so the 100-layer model would train.” What architecture idea are they using?", "options": ["Dropout", "Residual connections from ResNet", "Softmax", "Pooling"], "answer": [1], "explanation": "Skip (residual) connections, introduced by ResNet in 2015, let signals and gradients flow through very deep networks. Transformers use them in every block." }
+      ]
+    },
+    {
+      "id": "m03-l3",
+      "title": "Backpropagation & the training loop: epochs, batches, learning rate",
+      "subtitle": "How millions of knobs get tuned automatically: blame flows backwards, weights nudge forwards.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can describe the training loop: forward pass, loss, backward pass, update",
+        "You can explain backpropagation intuitively as distributing blame",
+        "You can define epoch, batch, iteration and learning rate and do simple arithmetic with them",
+        "You can read a loss curve and spot a learning rate that is too high or too low"
+      ],
+      "blocks": [
+        { "type": "text", "text": "Our tiny digit reader has 13,002 knobs. GPT-3 has 175 billion. Nobody turns them by hand. In Module 2 you met **gradient descent**: the hiker in the fog, stepping downhill on the loss landscape. The open question was: *how do you know which direction is downhill for every single knob at once?* The answer is **backpropagation**, arguably the most important algorithm in modern AI." },
+        { "type": "callout", "style": "analogy", "title": "The restaurant post-mortem", "text": "A dish comes back: too salty. The head chef asks the sous-chef, who asks the line cooks, who check their own steps. Each person works out how much *their* action contributed to the saltiness and adjusts a little. Blame flows backwards from the complaint to everyone who touched the dish, in proportion to their responsibility. Backpropagation does exactly this, for every weight, mathematically." },
+        { "type": "diagram", "kind": "cycle", "title": "The training loop", "caption": "Repeat millions of times. Each lap nudges every weight slightly in the direction that lowers the loss.", "center": "one training step", "items": [
+          { "label": "Forward pass", "sub": "run a batch through the network" },
+          { "label": "Compute loss", "sub": "how wrong were the predictions?" },
+          { "label": "Backward pass", "sub": "backprop: gradient for every weight" },
+          { "label": "Update weights", "sub": "step downhill × learning rate" }
+        ] },
+        { "type": "heading", "text": "Backpropagation, intuitively" },
+        { "type": "text", "text": "After a forward pass, you compute the **loss**, a single number saying how wrong the network was. Backpropagation then works **backwards** from the output layer to the input layer, computing for each weight its **gradient**: “if I nudge this weight up a tiny bit, does the loss go up or down, and by how much?”\n\nThe trick is efficiency. Thanks to the **chain rule** from calculus, the blame computed for one layer is reused to compute the blame for the layer before it. One backward sweep gives gradients for *all* weights, costing roughly about twice a forward pass instead of millions of separate experiments." },
+        { "type": "callout", "style": "history", "title": "Who invented it?", "text": "The idea was discovered several times (Seppo Linnainmaa in 1970, Paul Werbos in 1974), but the 1986 *Nature* paper by David **Rumelhart**, Geoffrey **Hinton** and Ronald **Williams** showed it could make multi-layer networks learn useful internal representations. That paper revived neural networks. Hinton shared the 2018 Turing Award with LeCun and Bengio, and the 2024 Nobel Prize in Physics with John Hopfield." },
+        { "type": "callout", "style": "tip", "title": "You never compute it by hand", "text": "Frameworks like **PyTorch**, **JAX** and **TensorFlow** do *automatic differentiation* (autograd): you describe the forward computation and they produce the backward pass for free. When engineers say “just call backward()”, this is what they mean." },
+        { "type": "heading", "text": "The vocabulary of a training run" },
+        { "type": "text", "text": "Computing gradients on the entire dataset before each step would be painfully slow. Instead, training uses small random chunks of data called **batches** (or mini-batches). Each batch gives a noisy but useful estimate of downhill. This is **stochastic gradient descent (SGD)**: stochastic = random sampling." },
+        { "type": "table", "headers": ["Term", "Meaning", "Example"], "rows": [
+          ["Batch size", "How many examples are processed together in one step", "64 images"],
+          ["Iteration / step", "One forward + backward + update on one batch", "step 1, step 2, …"],
+          ["Epoch", "One full pass through the whole training set", "50,000 images ÷ 64 ≈ 782 steps"],
+          ["Learning rate", "How big a step each update takes", "0.001 (common Adam default)"],
+          ["Optimizer", "The rule that turns gradients into updates", "SGD, Adam, AdamW"],
+          ["Hyperparameter", "A setting chosen by humans, not learned", "batch size, learning rate, layers"]
+        ] },
+        { "type": "callout", "style": "example", "title": "Quick arithmetic", "text": "You have 100,000 training examples, batch size 100, and train for 10 epochs. Steps per epoch = 100,000 ÷ 100 = **1,000**. Total steps = 1,000 × 10 = **10,000** weight updates. Every example was seen 10 times." },
+        { "type": "steps", "title": "One full training run, start to finish", "steps": [
+          { "title": "Initialise", "text": "Set all weights to small random numbers. The untrained network is pure noise." },
+          { "title": "Shuffle & batch", "text": "Shuffle the training data and slice it into batches." },
+          { "title": "Train step", "text": "For each batch: forward pass, compute loss, backpropagate, let the optimizer update weights." },
+          { "title": "End of epoch: validate", "text": "Measure loss and accuracy on the validation set the model never trains on." },
+          { "title": "Repeat or stop", "text": "Run more epochs until validation performance stops improving (early stopping), then save a checkpoint." },
+          { "title": "Final test", "text": "Evaluate once on the held-out test set to report honest performance." }
+        ] },
+        { "type": "heading", "text": "The learning rate: the most important knob" },
+        { "type": "text", "text": "The **learning rate** decides how big a step the hiker takes. Too small and training crawls (and may get stuck). Too big and the hiker overshoots the valley, bouncing from wall to wall, and the loss may even explode. Practitioners usually start with a short **warm-up** and then gradually lower the rate (a **schedule**, such as cosine decay) as training progresses." },
+        { "type": "linechart", "title": "Loss curves for three learning rates", "caption": "Illustrative training loss. Too low: slow, steady progress. Just right: fast drop then flattening. Too high: unstable, bouncing and diverging.", "xLabel": "epoch", "yLabel": "training loss", "series": [
+          { "name": "Too low", "points": [[0, 2.3], [1, 2.2], [2, 2.1], [3, 2.0], [4, 1.92], [5, 1.85], [6, 1.78], [7, 1.72], [8, 1.66], [9, 1.6], [10, 1.55]] },
+          { "name": "Just right", "points": [[0, 2.3], [1, 1.4], [2, 0.9], [3, 0.6], [4, 0.45], [5, 0.36], [6, 0.3], [7, 0.27], [8, 0.25], [9, 0.24], [10, 0.23]] },
+          { "name": "Too high", "points": [[0, 2.3], [1, 1.6], [2, 2.4], [3, 1.3], [4, 2.8], [5, 1.9], [6, 3.3], [7, 2.5], [8, 3.9], [9, 3.2], [10, 4.5]] }
+        ] },
+        { "type": "linechart", "title": "Training vs validation loss: when to stop", "caption": "Recall Module 2: training loss keeps falling, but after about epoch 8 validation loss rises. The model has started memorising. Early stopping keeps the checkpoint with the best validation loss.", "xLabel": "epoch", "yLabel": "loss", "series": [
+          { "name": "Training loss", "points": [[1, 2.0], [2, 1.3], [4, 0.8], [6, 0.55], [8, 0.4], [10, 0.3], [12, 0.22], [14, 0.16], [16, 0.12], [18, 0.09], [20, 0.07]] },
+          { "name": "Validation loss", "points": [[1, 2.05], [2, 1.4], [4, 0.95], [6, 0.75], [8, 0.68], [10, 0.7], [12, 0.76], [14, 0.84], [16, 0.93], [18, 1.02], [20, 1.1]] }
+        ] },
+        { "type": "callout", "style": "warning", "title": "Vanishing and exploding gradients", "text": "As blame flows back through many layers, it gets multiplied again and again. If those factors are small, the gradient shrinks to almost nothing and early layers stop learning (**vanishing**). If they are large, it blows up into huge, chaotic updates (**exploding**). ReLU, careful initialisation, normalisation layers, residual connections and gradient clipping were all invented to tame this." },
+        { "type": "callout", "style": "insight", "title": "LLMs train differently in one striking way", "text": "Image models often train for dozens of epochs. Large language models are usually trained for roughly **one epoch** (or just a few) over trillions of tokens: the data is so vast that seeing it once is enough, and repeating it too often encourages memorisation. Their training runs are measured in steps and tokens, not epochs." },
+        { "type": "check", "question": { "id": "m03-l3-c1", "type": "single", "question": "Your training loss jumps around wildly and sometimes becomes NaN (not a number). What is the first thing an experienced engineer would try?", "options": ["Increase the learning rate", "Lower the learning rate", "Add more epochs", "Remove the validation set"], "answer": [1], "explanation": "Wild oscillation and NaN losses are classic signs of a learning rate that is too high (or exploding gradients). More epochs or a higher rate would make it worse." } },
+        { "type": "order", "title": "Order one training step", "prompt": "Put the steps of a single training iteration in the right order.", "items": [
+          "Take the next batch of examples",
+          "Forward pass: compute predictions",
+          "Compute the loss against the labels",
+          "Backward pass: compute gradients via backpropagation",
+          "Optimizer updates every weight a little"
+        ] },
+        { "type": "flashcards", "title": "Training loop vocabulary", "cards": [
+          { "front": "Backpropagation", "back": "Algorithm that computes how much each weight contributed to the loss by passing blame backwards using the chain rule." },
+          { "front": "Gradient", "back": "For each weight: which direction and how strongly to change it to reduce the loss." },
+          { "front": "Epoch", "back": "One complete pass over the entire training dataset." },
+          { "front": "Batch", "back": "A small group of examples processed together for one update step." },
+          { "front": "Learning rate", "back": "Step size of each update. Too high = unstable; too low = slow." },
+          { "front": "Adam / AdamW", "back": "The most popular optimizers; they adapt the step size per weight. AdamW is the standard for LLMs." },
+          { "front": "Checkpoint", "back": "A saved snapshot of all weights at some point in training." }
+        ] },
+        { "type": "reflect", "prompt": "Why use mini-batches instead of updating after every single example, or only after the whole dataset?", "answer": "After every single example, updates are very noisy and you cannot exploit GPU parallelism. After the whole dataset, each step is accurate but painfully slow and memory-hungry, so you take very few steps. Mini-batches are the sweet spot: an estimate that is good enough, processed in parallel on a GPU, with many updates per epoch. A bit of noise even helps the model escape poor solutions." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“The run diverged” = loss exploded, often a learning-rate problem. “Loss spike” = a sudden jump during an LLM run. “LR warm-up and cosine decay” = the learning rate schedule. “We trained for 15T tokens” = data seen, used instead of epochs for LLMs. “Grad norm” = how big the gradients are, a health metric on training dashboards (Weights & Biases, TensorBoard). “Hyperparameter sweep” = trying many settings to find the best." },
+        { "type": "bullets", "items": [
+          "Training loop: forward pass → loss → backward pass (backprop) → weight update, repeated many times.",
+          "Backprop distributes blame backwards with the chain rule, giving gradients for all weights in one sweep.",
+          "Rumelhart, Hinton & Williams (1986) popularised it; frameworks do it automatically (autograd).",
+          "Batch = examples per step; epoch = one pass over the data; steps per epoch = dataset size ÷ batch size.",
+          "Learning rate is the key hyperparameter: too high diverges, too low crawls. Schedules and warm-up help.",
+          "Watch validation loss for overfitting; LLMs usually train for about one epoch over trillions of tokens."
+        ] }
+      ],
+      "terms": [
+        { "term": "Backpropagation", "definition": "The algorithm that efficiently computes the gradient of the loss with respect to every weight by working backwards through the network." },
+        { "term": "Gradient", "definition": "For each parameter, the direction and size of change that would increase the loss most; training steps the opposite way." },
+        { "term": "Epoch", "definition": "One full pass through the entire training dataset." },
+        { "term": "Batch (mini-batch)", "definition": "A subset of training examples processed together to compute one update step." },
+        { "term": "Iteration (step)", "definition": "One forward pass, backward pass and weight update on a single batch." },
+        { "term": "Learning rate", "definition": "A hyperparameter controlling how large each weight update is." },
+        { "term": "Optimizer", "definition": "The update rule that turns gradients into weight changes, e.g. SGD, Adam, AdamW." },
+        { "term": "Vanishing / exploding gradients", "definition": "Gradients shrinking to nearly zero or blowing up as they pass through many layers, making training stall or become unstable." },
+        { "term": "Early stopping", "definition": "Stopping training (or keeping the best checkpoint) when validation performance stops improving." },
+        { "term": "Hyperparameter", "definition": "A training setting chosen by humans rather than learned, such as batch size, learning rate or number of layers." }
+      ],
+      "resources": [
+        { "title": "Gradient descent, how neural networks learn (Chapter 2)", "url": "https://www.youtube.com/watch?v=IHZwWFHWa-w", "kind": "video", "source": "3Blue1Brown", "minutes": 21, "note": "Visualises the loss landscape and what “learning” means for a network." },
+        { "title": "Backpropagation, intuitively (Chapter 3)", "url": "https://www.youtube.com/watch?v=Ilg3gGewQ5U", "kind": "video", "source": "3Blue1Brown", "minutes": 13, "note": "The clearest intuition for blame flowing backwards. No calculus required." },
+        { "title": "Neural networks: training using backpropagation", "url": "https://developers.google.com/machine-learning/crash-course/neural-networks/backpropagation", "kind": "course", "source": "Google ML Crash Course", "minutes": 15, "note": "Covers vanishing/exploding gradients and practical tips." },
+        { "title": "The spelled-out intro to neural networks and backpropagation", "url": "https://www.youtube.com/watch?v=VMj-3S1tku0", "kind": "video", "source": "Andrej Karpathy", "minutes": 145, "note": "Optional deep dive. It contains code, but the first half-hour of intuition is worth it even if you skip the code." }
+      ],
+      "quiz": [
+        { "id": "m03-l3-q1", "type": "single", "question": "A dataset has 20,000 examples and the batch size is 50. How many steps make one epoch?", "options": ["50", "400", "1,000", "20,000"], "answer": [1], "explanation": "20,000 ÷ 50 = 400 steps. 20,000 would be the number of steps with batch size 1." },
+        { "id": "m03-l3-q2", "type": "single", "question": "What does backpropagation compute?", "options": ["The model's prediction for a new input", "The gradient of the loss with respect to each weight", "The best learning rate", "The training data labels"], "answer": [1], "explanation": "Backprop produces gradients (how each weight affects the loss). The forward pass produces predictions; humans or tuning pick learning rates." },
+        { "id": "m03-l3-q3", "type": "truefalse", "question": "Training loss decreasing steadily guarantees the model is getting better on new data.", "options": ["True", "False"], "answer": [1], "explanation": "Training loss can keep falling while validation loss rises: that is overfitting. You need a validation set to know whether the model generalises." },
+        { "id": "m03-l3-q4", "type": "single", "question": "Your loss curve decreases extremely slowly but very smoothly. Most likely cause?", "options": ["Learning rate too high", "Learning rate too low", "Batch size of 1", "No activation functions"], "answer": [1], "explanation": "Smooth but sluggish progress suggests tiny steps. A too-high rate shows the opposite symptom: oscillation and divergence." },
+        { "id": "m03-l3-q5", "type": "multi", "question": "Which techniques help with vanishing or exploding gradients?", "options": ["ReLU activations", "Residual (skip) connections", "Gradient clipping", "Making the dataset smaller"], "answer": [0, 1, 2], "explanation": "ReLU keeps gradients flowing, residual connections provide shortcuts, clipping caps huge gradients. Shrinking the dataset does not address gradient flow." }
+      ]
+    },
+    {
+      "id": "m03-l4",
+      "title": "The architectures zoo: CNNs, RNNs, LSTMs, and why they hit limits",
+      "subtitle": "Different data has different shapes, so networks were given different shapes too, until one design ate them all.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain what “architecture” means and why it matters",
+        "You can describe how CNNs see images (filters, feature maps, pooling)",
+        "You can describe how RNNs and LSTMs read sequences with a memory",
+        "You can explain the limits of RNNs that set the stage for transformers"
+      ],
+      "blocks": [
+        { "type": "text", "text": "A plain dense network treats every input as an unrelated number. Feed it a 1000×1000 photo and the first layer alone needs a weight for every pixel for every neuron: billions of weights, and no notion that neighbouring pixels belong together. The fix is **architecture**: wiring the network in a shape that matches the data. Engineers call the built-in assumptions an **inductive bias**." },
+        { "type": "diagram", "kind": "tree", "title": "The architectures zoo", "caption": "The main families you will hear about. Transformers are the subject of Module 5.", "root": { "label": "Neural architectures", "children": [
+          { "label": "Feed-forward (MLP)", "sub": "tabular data, building block", "children": [ { "label": "Dense layers" } ] },
+          { "label": "Convolutional (CNN)", "sub": "images, grids", "children": [ { "label": "LeNet, AlexNet" }, { "label": "VGG, ResNet" } ] },
+          { "label": "Recurrent (RNN)", "sub": "sequences", "children": [ { "label": "LSTM" }, { "label": "GRU" } ] },
+          { "label": "Attention-based", "sub": "almost everything since 2017", "children": [ { "label": "Transformer" }, { "label": "Vision Transformer" } ] }
+        ] } },
+        { "type": "heading", "text": "CNNs: networks that see" },
+        { "type": "callout", "style": "analogy", "title": "The torch in a dark room", "text": "Imagine searching a huge dark poster with a small torch. You sweep it across the whole poster, looking for one thing, say, a vertical edge. Wherever the torch finds it, you mark the spot on a separate map. Then you repeat with another torch looking for curves, another for a red blob. A **convolutional layer** is a set of such torches (filters), each sweeping the whole image." },
+        { "type": "text", "text": "A **filter** (or kernel) is a tiny grid of weights, like 3×3, that slides over the image. At each position it computes a weighted sum, producing a **feature map** that lights up wherever its pattern appears. Two big ideas make CNNs efficient:\n\n**Weight sharing**: the same small filter is reused at every position, so a cat's ear is detected wherever it appears. **Locality**: each neuron only looks at a small neighbourhood. **Pooling** layers then shrink the maps (e.g. keep the maximum of each 2×2 area), giving a coarser, more abstract summary." },
+        { "type": "diagram", "kind": "flow", "title": "A classic CNN pipeline", "caption": "Convolution + pooling blocks repeat, maps get smaller but more abstract, then dense layers make the final call.", "items": [
+          { "label": "Image", "sub": "e.g. 224×224×3 pixels" },
+          { "label": "Conv + ReLU", "sub": "filters find edges" },
+          { "label": "Pooling", "sub": "shrink, keep strongest" },
+          { "label": "Conv + Pool ×N", "sub": "shapes → parts → objects" },
+          { "label": "Dense + softmax", "sub": "“cat 94%”" }
+        ] },
+        { "type": "callout", "style": "history", "title": "From cheques to ImageNet", "text": "Yann **LeCun**'s LeNet (1989, refined in 1998) read handwritten digits on bank cheques in the US. In 2012 **AlexNet** (Krizhevsky, Sutskever, Hinton), trained on two gaming GPUs, crushed the ImageNet competition, cutting the top-5 error from about 26% to about 15%. That moment kicked off the deep learning boom. ResNet (2015) went 152 layers deep and beat the commonly cited human-level error on ImageNet." },
+        { "type": "callout", "style": "example", "title": "CNNs in your pocket", "text": "Mobile vision has long been CNN territory: Google's **MobileNet** and **EfficientNet** families were designed to run on phones. Photo categorisation, document scanning edge detection, barcode and text recognition in camera apps, portrait-mode segmentation: many of these features have been powered by compact CNNs, often accelerated by the phone's NPU." },
+        { "type": "heading", "text": "RNNs: networks that read" },
+        { "type": "text", "text": "Text, speech and sensor streams arrive as **sequences**, where order matters and lengths vary. A **recurrent neural network (RNN)** processes one element at a time and carries a **hidden state**: a vector that acts as its running memory. At each step it combines the new input with its previous memory, updates the memory, and moves on." },
+        { "type": "callout", "style": "analogy", "title": "Reading with a single sticky note", "text": "Imagine reading a novel word by word, but you can only keep notes on one small sticky note. After each word, you rewrite the note to capture what matters so far. By chapter ten, details from chapter one have been overwritten many times. That is an RNN's memory problem in a nutshell." },
+        { "type": "diagram", "kind": "flow", "title": "An RNN reading a sentence, unrolled in time", "caption": "The same network (same weights) is applied at each step; the hidden state h carries memory forward. Steps must happen one after another.", "items": [
+          { "label": "“The”", "sub": "h₁ = f(h₀, The)" },
+          { "label": "“cat”", "sub": "h₂ = f(h₁, cat)" },
+          { "label": "“sat”", "sub": "h₃ = f(h₂, sat)" },
+          { "label": "“on”", "sub": "h₄ = f(h₃, on)" },
+          { "label": "“the mat”", "sub": "h₅ … final memory" }
+        ] },
+        { "type": "heading", "text": "LSTMs: a memory with gates" },
+        { "type": "text", "text": "Plain RNNs suffer badly from **vanishing gradients** across many time steps, so they forget long-range context. In 1997 Sepp **Hochreiter** and Jürgen **Schmidhuber** introduced the **LSTM** (Long Short-Term Memory). It adds a separate “cell state” conveyor belt plus learned **gates** (small sigmoid neurons) that decide what to *forget*, what to *write* and what to *output*. The **GRU** (2014) is a simpler cousin with fewer gates." },
+        { "type": "callout", "style": "history", "title": "The LSTM golden era (about 2014-2017)", "text": "LSTMs powered a wave of products: Google's neural machine translation (2016), speech recognition in Google, Apple and Amazon assistants, and next-word prediction on phone keyboards. The 2014 **seq2seq** paper by Sutskever, Vinyals and Le used LSTMs to translate whole sentences, a story continued in Module 5." },
+        { "type": "linechart", "title": "How well can each architecture use a word from N positions back?", "caption": "Illustrative, not measured data. Plain RNNs forget quickly, LSTMs hold on longer but still fade; attention can look directly at any earlier position.", "xLabel": "distance to the relevant word (tokens ago)", "yLabel": "usable information (relative)", "series": [
+          { "name": "Plain RNN", "points": [[1, 1.0], [5, 0.55], [10, 0.25], [20, 0.06], [50, 0.01], [100, 0.0]] },
+          { "name": "LSTM", "points": [[1, 1.0], [5, 0.9], [10, 0.78], [20, 0.55], [50, 0.25], [100, 0.08]] },
+          { "name": "Transformer (attention)", "points": [[1, 1.0], [5, 0.97], [10, 0.96], [20, 0.95], [50, 0.93], [100, 0.92]] }
+        ] },
+        { "type": "heading", "text": "Why they hit limits" },
+        { "type": "bullets", "items": [
+          "**Sequential bottleneck**: an RNN must finish step 41 before step 42. GPUs love doing thousands of things in parallel, so RNN training could not exploit them fully.",
+          "**Fading memory**: even LSTMs struggle to connect words hundreds of positions apart.",
+          "**One-vector summary**: in seq2seq, a whole sentence had to be squeezed into a single fixed-size hidden state before translation.",
+          "**CNNs see locally**: great for images, but relating far-apart regions needs many stacked layers."
+        ] },
+        { "type": "callout", "style": "insight", "title": "Enter attention", "text": "The 2017 paper **“Attention Is All You Need”** (Vaswani et al., Google) dropped recurrence entirely. Every word can look directly at every other word, and all positions are processed in parallel on GPUs. Transformers then spread to vision too (the Vision Transformer, ViT, 2020). Module 5 is all about them. Recurrent ideas are not dead, though: **state-space models** like Mamba (2023) revive efficient RNN-style processing for very long sequences." },
+        { "type": "table", "headers": ["Architecture", "Best at", "Key idea", "Main weakness", "Era"], "rows": [
+          ["MLP (dense)", "Tabular data, building block", "Every neuron sees everything", "No notion of space or order", "1980s →"],
+          ["CNN", "Images, video, audio spectrograms", "Sliding shared filters, pooling", "Local view, fixed grids", "1989; boom 2012-2020"],
+          ["RNN / LSTM / GRU", "Text, speech, time series", "Hidden state carried step by step", "Sequential, forgets long range", "1997; boom 2014-2017"],
+          ["Transformer", "Language, then nearly everything", "Attention over all positions in parallel", "Cost grows fast with sequence length", "2017 → today"]
+        ] },
+        { "type": "match", "title": "Match the concept to its architecture", "pairs": [
+          { "left": "Filters sliding over an image", "right": "CNN" },
+          { "left": "Hidden state passed from step to step", "right": "RNN" },
+          { "left": "Forget, input and output gates", "right": "LSTM" },
+          { "left": "Every token looks at every other token", "right": "Transformer" },
+          { "left": "Max pooling", "right": "CNN" }
+        ] },
+        { "type": "check", "question": { "id": "m03-l4-c1", "type": "single", "question": "Why were RNNs a poor fit for training huge models on GPUs?", "options": ["They cannot handle text", "They must process tokens one after another, limiting parallelism", "They have no weights", "They only work on images"], "answer": [1], "explanation": "The sequential dependency (step t needs step t−1) prevents processing a whole sequence in parallel. RNNs handle text fine and do have weights; the problem is speed and long-range memory." } },
+        { "type": "reflect", "prompt": "You are building an app feature that detects whether a plant leaf in a photo is diseased, running offline on a phone. Which architecture family would you reach for first, and why?", "answer": "A compact CNN (e.g. a MobileNet- or EfficientNet-style model) is the classic choice: images are grids where local patterns (spots, discoloured edges) matter, CNNs are parameter-efficient thanks to weight sharing, and they run well on mobile NPUs. A small Vision Transformer could also work, but CNNs remain a strong, efficient default on-device." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“Backbone” = the main feature-extracting network (e.g. a ResNet-50 backbone). “Inductive bias” = assumptions baked into the architecture. “Conv net” = CNN. “Seq2seq” = sequence-to-sequence model, e.g. translation. “Vanilla RNN” = plain RNN without gates. “ViT” = Vision Transformer. “SSM” / “Mamba” = state-space models, a modern recurrent-flavoured alternative to attention." },
+        { "type": "bullets", "items": [
+          "Architecture = how neurons are wired; it encodes assumptions about the data (inductive bias).",
+          "CNNs slide small shared filters over images, building feature maps; pooling shrinks them. LeNet → AlexNet → ResNet.",
+          "RNNs read sequences step by step with a hidden state; LSTMs (1997) add gates to remember longer.",
+          "Limits: sequential processing (slow on GPUs), fading long-range memory, single-vector bottleneck.",
+          "Transformers (2017) replaced recurrence with attention and now dominate language, and increasingly vision."
+        ] }
+      ],
+      "terms": [
+        { "term": "Architecture", "definition": "The overall design of a neural network: which layers exist and how they are connected." },
+        { "term": "CNN (convolutional neural network)", "definition": "A network that slides small learned filters over grid-like data such as images to detect local patterns anywhere." },
+        { "term": "Filter (kernel)", "definition": "A small grid of weights in a CNN that detects one pattern as it slides across the input." },
+        { "term": "Feature map", "definition": "The output of applying one filter across an input, showing where its pattern appears." },
+        { "term": "Pooling", "definition": "A CNN operation that shrinks feature maps, e.g. by keeping the maximum value in each small region." },
+        { "term": "RNN (recurrent neural network)", "definition": "A network that processes sequences one step at a time, carrying a hidden state as memory." },
+        { "term": "LSTM", "definition": "Long Short-Term Memory: an RNN with gates that control what to remember and forget, better at long sequences." },
+        { "term": "GRU", "definition": "Gated Recurrent Unit: a simpler LSTM variant with fewer gates." },
+        { "term": "Inductive bias", "definition": "The assumptions an architecture builds in, such as locality for CNNs or order for RNNs." },
+        { "term": "Vision Transformer (ViT)", "definition": "A transformer applied to images by cutting them into patches treated like tokens (2020)." }
+      ],
+      "resources": [
+        { "title": "CNN Explainer", "url": "https://poloclub.github.io/cnn-explainer/", "kind": "interactive", "source": "Georgia Tech Polo Club", "minutes": 20, "note": "Click through a real CNN and watch filters, feature maps and pooling in action." },
+        { "title": "Understanding LSTM Networks", "url": "https://colah.github.io/posts/2015-08-Understanding-LSTMs/", "kind": "article", "source": "Chris Olah", "minutes": 20, "note": "The classic illustrated explanation of LSTM gates. Read the diagrams, skim the formulas." },
+        { "title": "Recurrent Neural Networks (RNNs), Clearly Explained!!!", "url": "https://www.youtube.com/watch?v=AsNTP8Kwu80", "kind": "video", "source": "StatQuest", "minutes": 16, "note": "Gentle intuition for hidden states and the vanishing gradient problem." },
+        { "title": "The Unreasonable Effectiveness of Recurrent Neural Networks", "url": "https://karpathy.github.io/2015/05/21/rnn-effectiveness/", "kind": "article", "source": "Andrej Karpathy", "minutes": 25, "note": "A famous 2015 blog post showing character-level RNNs writing Shakespeare. A snapshot of the pre-transformer era." },
+        { "title": "But what is a convolution?", "url": "https://www.youtube.com/watch?v=KuXjwB4LzSA", "kind": "video", "source": "3Blue1Brown", "minutes": 23, "note": "Beautiful intuition for the convolution operation itself." }
+      ],
+      "quiz": [
+        { "id": "m03-l4-q1", "type": "single", "question": "What is the main reason CNNs need far fewer weights than dense networks on images?", "options": ["They use smaller images", "The same small filters are shared across all positions", "They skip the training step", "They only look at the centre of the image"], "answer": [1], "explanation": "Weight sharing: one 3×3 filter is reused everywhere instead of separate weights per pixel. CNNs do look at the whole image, by sliding." },
+        { "id": "m03-l4-q2", "type": "single", "question": "What problem were LSTM gates designed to address?", "options": ["Images being too large", "Plain RNNs forgetting long-range information due to vanishing gradients", "GPUs being too slow", "Missing labels"], "answer": [1], "explanation": "Gates let information and gradients flow across many steps, extending memory. They do not fix the sequential (non-parallel) nature of RNNs." },
+        { "id": "m03-l4-q3", "type": "truefalse", "question": "Transformers replaced recurrence with attention, allowing all positions in a sequence to be processed in parallel during training.", "options": ["True", "False"], "answer": [0], "explanation": "This parallelism, plus direct access to any position, is why transformers scaled so well on GPUs." },
+        { "id": "m03-l4-q4", "type": "single", "question": "The 2012 result that triggered the deep learning boom was…", "options": ["LSTM translating sentences", "AlexNet winning ImageNet by a large margin", "GPT-2 writing stories", "AlphaGo beating Lee Sedol"], "answer": [1], "explanation": "AlexNet's 2012 ImageNet win, trained on GPUs, is widely seen as the starting gun. AlphaGo was 2016, GPT-2 was 2019." },
+        { "id": "m03-l4-q5", "type": "single", "question": "An engineer says “we use a ResNet backbone.” What do they mean?", "options": ["The main feature extractor is a ResNet CNN", "The server runs on ResNet hardware", "The model is recurrent", "They use a residual database"], "answer": [0], "explanation": "A backbone is the core feature-extracting network; ResNet is a CNN family with residual connections." }
+      ]
+    },
+    {
+      "id": "m03-l5",
+      "title": "Hardware & scale: GPUs, TPUs, FLOPs, VRAM, and why NVIDIA matters",
+      "subtitle": "Deep learning is mostly multiplying enormous grids of numbers, and that turned a gaming-chip company into a giant.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain why GPUs beat CPUs for neural networks",
+        "You can distinguish FLOPs (amount of work) from FLOPS (speed)",
+        "You can estimate how much memory (VRAM) a model's weights need from its parameter count and precision",
+        "You can name the key players: NVIDIA, CUDA, TPUs, AMD, NPUs, and explain NVIDIA's moat"
+      ],
+      "blocks": [
+        { "type": "text", "text": "In July 2025 NVIDIA became the first company ever to pass $4 trillion in market value. A company that started out making graphics cards for video games. To understand why, you only need one fact from this module: a neural network is, computationally, an enormous pile of **multiply-and-add** operations, organised as **matrix multiplications**." },
+        { "type": "callout", "style": "analogy", "title": "Chefs vs a line of cooks", "text": "A **CPU** is like a few brilliant master chefs: each can cook anything, handle complex orders, improvise. A **GPU** is like a kitchen with thousands of line cooks who can each only chop vegetables, but all at once. If your job is “chop ten million carrots”, the line cooks win by a mile. Neural networks are ten million carrots." },
+        { "type": "compare", "left": { "title": "CPU", "points": [
+          "A handful to a few dozen powerful cores",
+          "Great at branching logic and sequential tasks",
+          "Runs your OS, app logic, databases",
+          "Large but slow-ish system RAM"
+        ] }, "right": { "title": "GPU", "points": [
+          "Thousands of simpler cores plus dedicated tensor cores",
+          "Great at doing the same math on huge arrays in parallel",
+          "Trains and runs neural networks",
+          "Very fast on-board memory (VRAM / HBM)"
+        ] } },
+        { "type": "heading", "text": "FLOPs vs FLOPS: work vs speed" },
+        { "type": "text", "text": "A **FLOP** is one floating-point operation (one multiply or add on decimal numbers). Confusingly, people use two spellings: **FLOPs** (lowercase s) = a *count* of operations, the amount of work; **FLOPS** (or FLOP/s) = operations *per second*, the speed of hardware.\n\nA useful rule of thumb for transformers: training compute ≈ **6 × parameters × training tokens** FLOPs. GPT-3 (175B parameters, ~300B tokens) comes out around **3 × 10²³ FLOPs**. A modern data-centre GPU delivers on the order of 10¹⁵ FLOPS (a petaFLOP per second) in low precision." },
+        { "type": "linechart", "title": "Training compute of landmark models (log scale)", "caption": "Approximate public estimates (largely from Epoch AI). Each +1 on the y-axis means 10× more compute. Frontier training compute has grown roughly 4-5× per year since 2010.", "xLabel": "year", "yLabel": "log₁₀ of training FLOPs", "series": [
+          { "name": "Landmark models", "points": [[2012, 17.7], [2018, 20.5], [2019, 21.2], [2020, 23.5], [2023, 25.3], [2025, 26.7]] }
+        ] },
+        { "type": "table", "headers": ["Point on the chart", "Model", "Rough training compute"], "rows": [
+          ["2012", "AlexNet", "≈ 5 × 10¹⁷ FLOPs (two gaming GPUs, ~a week)"],
+          ["2018", "BERT-Large", "≈ 3 × 10²⁰ FLOPs"],
+          ["2020", "GPT-3", "≈ 3 × 10²³ FLOPs"],
+          ["2023", "GPT-4 (estimated)", "≈ 2 × 10²⁵ FLOPs"],
+          ["2025", "Frontier models (estimated)", "≈ 10²⁶ FLOPs and beyond"]
+        ] },
+        { "type": "heading", "text": "VRAM: will it fit?" },
+        { "type": "text", "text": "To run a model fast, its weights must sit in the GPU's own memory, called **VRAM** (on data-centre GPUs, high-bandwidth memory, **HBM**). Each parameter is stored in some **precision**: FP32 uses 4 bytes, FP16 or BF16 use 2 bytes, FP8 or INT8 1 byte, INT4 half a byte. So: **memory for weights ≈ parameters × bytes per parameter**." },
+        { "type": "barchart", "title": "Memory needed just for the weights of a 70B model", "caption": "Lower precision (quantization, Module 6) shrinks models dramatically. For reference: an NVIDIA H100 has 80 GB; a high-end gaming GPU has 24-32 GB; a flagship phone has 12-16 GB of shared RAM.", "unit": "GB", "bars": [
+          { "label": "FP32 (4 bytes)", "value": 280 },
+          { "label": "BF16 (2 bytes)", "value": 140 },
+          { "label": "FP8 / INT8 (1 byte)", "value": 70 },
+          { "label": "INT4 (0.5 byte)", "value": 35 }
+        ] },
+        { "type": "callout", "style": "example", "title": "Back-of-the-envelope", "text": "An 8B model in BF16: 8 billion × 2 bytes ≈ **16 GB**, plus a few GB for activations and the KV cache (Module 5). It fits on a 24 GB card. Quantized to 4 bits it is ≈ 4-5 GB, which is how people run small LLMs on laptops and even phones. Training needs far more: weights, gradients and optimizer states take roughly **16 bytes per parameter** with Adam, so training even a 7B model needs over 100 GB spread across several GPUs." },
+        { "type": "callout", "style": "insight", "title": "Inference is often memory-bound", "text": "When an LLM generates text one token at a time, it must read essentially all of its weights from memory for each new token. Often the bottleneck is not arithmetic speed but **memory bandwidth** (how fast bytes move). That is why chips advertise terabytes per second of HBM bandwidth, and why smaller or quantized models feel snappier." },
+        { "type": "heading", "text": "The players" },
+        { "type": "diagram", "kind": "stack", "title": "The AI compute stack", "caption": "From your model down to the power plant. Every layer is a business, and a bottleneck.", "items": [
+          { "label": "Model & training code", "sub": "e.g. a Llama-style transformer" },
+          { "label": "Frameworks", "sub": "PyTorch, JAX, TensorFlow" },
+          { "label": "Kernels & compilers", "sub": "CUDA, cuDNN, XLA, Triton" },
+          { "label": "Accelerator chips", "sub": "NVIDIA GPUs, Google TPUs, AMD" },
+          { "label": "Interconnect & cluster", "sub": "NVLink, InfiniBand, thousands of GPUs" },
+          { "label": "Data centre", "sub": "power, cooling, gigawatt campuses" }
+        ] },
+        { "type": "table", "headers": ["Name", "What it is", "Why you hear about it"], "rows": [
+          ["NVIDIA A100 / H100 / H200", "Data-centre GPUs (2020 / 2022 / 2024)", "The workhorses of the LLM boom; H100 has 80 GB HBM"],
+          ["NVIDIA Blackwell (B200, GB200)", "Generation launched 2024-2025", "Rack-scale systems like GB200 NVL72 link 72 GPUs as one"],
+          ["CUDA", "NVIDIA's programming platform (2007)", "Nearly all AI software is built on it: NVIDIA's moat"],
+          ["Google TPU", "Google's custom AI chip (since 2016)", "Trains and serves Gemini; rented via Google Cloud"],
+          ["AMD Instinct (MI300X and successors)", "Competing data-centre GPUs", "Large memory; main GPU alternative to NVIDIA"],
+          ["AWS Trainium / Inferentia", "Amazon's custom chips", "Used by AWS customers, including Anthropic"],
+          ["NPU / Neural Engine", "AI accelerators in phones and laptops", "On-device AI on Apple, Qualcomm, Google Tensor chips"]
+        ] },
+        { "type": "callout", "style": "insight", "title": "Why NVIDIA, specifically?", "text": "Hardware alone is copyable. NVIDIA's moat is **CUDA** plus nearly two decades of libraries (cuDNN for neural nets, NCCL for multi-GPU communication) that PyTorch and every major framework are built on, plus fast interconnects (**NVLink**, InfiniBand via its Mellanox acquisition) that let tens of thousands of GPUs train one model. Switching away means rewriting and re-tuning a mountain of software." },
+        { "type": "callout", "style": "history", "title": "Gaming GPUs to supercomputers", "text": "GPUs were built to colour millions of pixels in parallel for video games. Researchers noticed the same parallelism suits matrix math. AlexNet (2012) was trained on two consumer GTX 580 cards. By 2024, AI labs were building clusters of 100,000+ GPUs, and by 2025 frontier data-centre projects were measured in gigawatts of power." },
+        { "type": "check", "question": { "id": "m03-l5-c1", "type": "single", "question": "A 13B-parameter model is stored in FP16 (2 bytes per parameter). Roughly how much memory do its weights need?", "options": ["6.5 GB", "13 GB", "26 GB", "52 GB"], "answer": [2], "explanation": "13 billion × 2 bytes = 26 GB. 13 GB would be 1 byte per parameter (INT8); 52 GB would be FP32." } },
+        { "type": "flashcards", "title": "Hardware jargon", "cards": [
+          { "front": "GPU", "back": "Graphics Processing Unit: a massively parallel chip that excels at the matrix math of neural networks." },
+          { "front": "TPU", "back": "Tensor Processing Unit: Google's custom chip designed specifically for neural network math." },
+          { "front": "FLOPs vs FLOPS", "back": "FLOPs = amount of computation (a count). FLOPS = operations per second (hardware speed)." },
+          { "front": "VRAM / HBM", "back": "The GPU's own fast memory. Model weights must fit here for fast inference." },
+          { "front": "CUDA", "back": "NVIDIA's software platform for programming GPUs; the foundation of the AI software ecosystem." },
+          { "front": "NPU", "back": "Neural Processing Unit: an on-device AI accelerator in phones and laptops." },
+          { "front": "Precision (FP32, BF16, INT4)", "back": "How many bits store each number. Fewer bits = less memory and faster, slight accuracy cost." }
+        ] },
+        { "type": "reflect", "prompt": "Your product manager asks: “Can we run a 70B open-weights model on our users' phones?” Answer with a quick estimate.", "answer": "Even at aggressive 4-bit quantization, 70B parameters × 0.5 bytes ≈ 35 GB for the weights alone, while flagship phones have roughly 12-16 GB of RAM shared with the OS and apps. So no. Realistic options: a small model (1-4B parameters, ≈ 1-3 GB quantized) on-device, like the on-device models Apple and Google ship, or call a large model in the cloud. This trade-off returns in Module 12." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“GPU-poor / GPU-rich” = labs without / with huge compute budgets. “H100-hours” = a unit of compute cost. “We're memory-bound, not compute-bound” = the bottleneck is moving data, not doing math. “BF16”, “FP8”, “4-bit quant” = precision formats. “Scale-up vs scale-out” = bigger nodes vs more nodes. “The CUDA moat” = NVIDIA's software lock-in. “Compute” on its own (as a noun) = processing power, as in “we need more compute.”" },
+        { "type": "bullets", "items": [
+          "Neural nets are mostly matrix multiplications, which GPUs parallelise across thousands of cores.",
+          "FLOPs = amount of work; FLOPS = speed. Training compute ≈ 6 × parameters × tokens.",
+          "Weights memory ≈ parameters × bytes per parameter (FP32 4, BF16 2, INT8 1, INT4 0.5).",
+          "LLM inference is often limited by memory bandwidth, not raw arithmetic.",
+          "NVIDIA dominates thanks to CUDA's software ecosystem and interconnects; Google TPUs, AMD, AWS chips and phone NPUs are the alternatives.",
+          "Training compute for frontier models has grown roughly 4-5× per year."
+        ] }
+      ],
+      "terms": [
+        { "term": "GPU", "definition": "Graphics Processing Unit: a highly parallel processor, originally for graphics, now the main engine of AI training and inference." },
+        { "term": "TPU", "definition": "Tensor Processing Unit: Google's custom accelerator chip for neural network workloads." },
+        { "term": "FLOPs", "definition": "Floating-point operations counted as a total amount of work, e.g. the compute used to train a model." },
+        { "term": "FLOPS (FLOP/s)", "definition": "Floating-point operations per second: a measure of hardware speed." },
+        { "term": "VRAM / HBM", "definition": "The fast memory on a GPU (HBM = high-bandwidth memory on data-centre chips); model weights need to fit here." },
+        { "term": "CUDA", "definition": "NVIDIA's parallel computing platform and programming model, underpinning most AI software." },
+        { "term": "Precision (FP32 / BF16 / INT4)", "definition": "The number format used to store each value; lower precision uses less memory and runs faster." },
+        { "term": "Memory-bound", "definition": "A workload limited by how fast data can be moved from memory rather than by arithmetic speed." },
+        { "term": "NPU", "definition": "Neural Processing Unit: a dedicated AI accelerator inside phones, tablets and laptops." },
+        { "term": "Compute", "definition": "Industry shorthand for processing power or the total computation used, as in “training compute”." }
+      ],
+      "resources": [
+        { "title": "Which GPU(s) to Get for Deep Learning", "url": "https://timdettmers.com/2023/01/30/which-gpu-for-deep-learning/", "kind": "article", "source": "Tim Dettmers", "minutes": 40, "note": "The best plain-language explanation of tensor cores, memory bandwidth and why they matter. Skim the buying advice, read the “how GPUs work” parts." },
+        { "title": "Training compute of frontier AI models grows by 4-5x per year", "url": "https://epoch.ai/blog/training-compute-of-frontier-ai-models-grows-by-4-5x-per-year", "kind": "article", "source": "Epoch AI", "minutes": 10, "note": "The data behind the compute chart in this lesson." },
+        { "title": "Introduction to Cloud TPU", "url": "https://cloud.google.com/tpu/docs/intro-to-tpu", "kind": "docs", "source": "Google Cloud", "minutes": 15, "note": "How a TPU differs from CPUs and GPUs, with clear diagrams of matrix units." },
+        { "title": "[1hr Talk] Intro to Large Language Models", "url": "https://www.youtube.com/watch?v=zjkBMFhNj_g", "kind": "video", "source": "Andrej Karpathy", "minutes": 60, "note": "Includes a memorable section on the scale of GPU clusters and money behind training an LLM." }
+      ],
+      "quiz": [
+        { "id": "m03-l5-q1", "type": "single", "question": "Why are GPUs much better than CPUs for training neural networks?", "options": ["They have higher clock speeds", "They perform huge numbers of identical math operations in parallel", "They have more storage", "They run Python faster"], "answer": [1], "explanation": "The win is parallelism on matrix math. CPUs often have higher clock speeds per core; storage and Python are irrelevant here." },
+        { "id": "m03-l5-q2", "type": "single", "question": "A headline says “Model X was trained with 10²⁵ FLOPs.” What does it describe?", "options": ["The speed of the hardware", "The total amount of computation used for training", "The number of parameters", "The size of the dataset in bytes"], "answer": [1], "explanation": "FLOPs (plural count) measures total work. Hardware speed would be FLOPS (per second). Parameters and data size are separate quantities." },
+        { "id": "m03-l5-q3", "type": "single", "question": "Which is most accurate about NVIDIA's competitive advantage?", "options": ["Only NVIDIA can make chips that multiply matrices", "Its CUDA software ecosystem and interconnects make switching costly", "It owns all AI models", "GPUs are required by law for AI"], "answer": [1], "explanation": "Competitors (Google TPU, AMD, AWS chips) do make capable hardware; NVIDIA's moat is largely software (CUDA, libraries) and networking." },
+        { "id": "m03-l5-q4", "type": "truefalse", "question": "Running an LLM to generate text is often limited by memory bandwidth rather than raw arithmetic speed.", "options": ["True", "False"], "answer": [0], "explanation": "Each new token requires reading (nearly) all weights from memory, so moving bytes is often the bottleneck. This is why quantized models generate faster." },
+        { "id": "m03-l5-q5", "type": "single", "question": "A 7B model quantized to 4 bits needs roughly how much memory for its weights?", "options": ["≈ 3.5 GB", "≈ 7 GB", "≈ 14 GB", "≈ 28 GB"], "answer": [0], "explanation": "4 bits = 0.5 bytes; 7B × 0.5 = 3.5 GB (a bit more in practice). 14 GB is BF16, 28 GB is FP32." }
+      ]
+    },
+    {
+      "id": "m03-l6",
+      "title": "Generative models: autoencoders, GANs and diffusion",
+      "subtitle": "From recognising pictures to dreaming them up: how machines learned to create images from noise.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain the difference between discriminative and generative models",
+        "You can describe autoencoders and the idea of a latent space",
+        "You can explain GANs with the forger-vs-detective analogy and name their weaknesses",
+        "You can explain how diffusion models turn noise into images guided by text"
+      ],
+      "blocks": [
+        { "type": "text", "text": "Everything so far has been about **recognising**: is this a cat, which digit is this? Now flip the question: *can a network produce a brand-new cat photo that never existed?* This is **generative AI**, and in images it went from blurry blobs (2014) to photorealism (2022) to video (2024-2025) in about a decade." },
+        { "type": "compare", "left": { "title": "Discriminative models", "points": [
+          "Learn to tell things apart: P(label | input)",
+          "“Is this email spam?” “Which digit?”",
+          "Output: a label or score",
+          "Examples: image classifiers, spam filters"
+        ] }, "right": { "title": "Generative models", "points": [
+          "Learn what the data itself looks like: how to produce new samples",
+          "“Draw a cat.” “Continue this sentence.”",
+          "Output: new images, text, audio, video",
+          "Examples: GANs, diffusion models, LLMs"
+        ] } },
+        { "type": "heading", "text": "Autoencoders: squeeze and rebuild" },
+        { "type": "callout", "style": "analogy", "title": "Describing a face over the phone", "text": "You must describe a face to a sketch artist using only 10 words. You learn to choose the *most informative* words: “round face, curly red hair, glasses, big smile.” The artist redraws the face from those words. If you both practise long enough, you develop a compact code for faces. That is an autoencoder: encoder = you, the 10-word code = latent vector, decoder = the artist." },
+        { "type": "diagram", "kind": "flow", "title": "An autoencoder", "caption": "The network is trained so that the output matches the input. Because the middle is narrow, it must learn a compact summary: the latent representation.", "items": [
+          { "label": "Input image", "sub": "e.g. 784 pixels" },
+          { "label": "Encoder", "sub": "compresses step by step" },
+          { "label": "Latent vector", "sub": "bottleneck, e.g. 16 numbers" },
+          { "label": "Decoder", "sub": "expands back" },
+          { "label": "Reconstruction", "sub": "should match input" }
+        ] },
+        { "type": "text", "text": "The narrow middle is the **latent space**: a compressed space where similar inputs land near each other. Autoencoders are used for compression, denoising and anomaly detection (things that reconstruct badly are unusual). The **Variational Autoencoder (VAE)**, by Kingma and Welling (2013), makes that latent space smooth and continuous, so you can pick a random point and decode it into a new, plausible image: generation!" },
+        { "type": "scatter", "title": "A 2D latent space learned from handwritten digits", "caption": "Illustrative. Each point is one image encoded to 2 numbers. Similar digits cluster; 4s and 9s overlap because they look alike. Decoding a point between clusters gives a blend. Keep this picture in mind for Module 4: embeddings are exactly this idea.", "xLabel": "latent dimension 1", "yLabel": "latent dimension 2", "points": [
+          { "label": "0 (a)", "x": -7, "y": 6, "group": "digit 0" },
+          { "label": "0 (b)", "x": -6, "y": 7.5, "group": "digit 0" },
+          { "label": "0 (c)", "x": -8, "y": 7, "group": "digit 0" },
+          { "label": "1 (a)", "x": 6, "y": 7, "group": "digit 1" },
+          { "label": "1 (b)", "x": 7.5, "y": 6, "group": "digit 1" },
+          { "label": "1 (c)", "x": 7, "y": 8, "group": "digit 1" },
+          { "label": "4 (a)", "x": 2, "y": -5, "group": "digit 4" },
+          { "label": "4 (b)", "x": 3, "y": -6.5, "group": "digit 4" },
+          { "label": "9 (a)", "x": 4, "y": -4.5, "group": "digit 9" },
+          { "label": "9 (b)", "x": 4.8, "y": -6, "group": "digit 9" },
+          { "label": "3 (a)", "x": -5, "y": -4, "group": "digit 3" },
+          { "label": "3 (b)", "x": -6, "y": -5.5, "group": "digit 3" },
+          { "label": "3 (c)", "x": -4.5, "y": -6, "group": "digit 3" }
+        ] },
+        { "type": "heading", "text": "GANs: the forger and the detective" },
+        { "type": "callout", "style": "analogy", "title": "An art forger vs a museum detective", "text": "A forger paints fake Monets; a detective tries to spot fakes among real ones. Each time the detective catches a fake, the forger learns what gave it away. Each time a fake slips through, the detective sharpens their eye. Locked in this contest, both get better, until the fakes are nearly indistinguishable from the real thing." },
+        { "type": "diagram", "kind": "graph", "title": "A Generative Adversarial Network", "caption": "Two networks trained against each other. The generator never sees real images directly; it learns only from the discriminator's feedback.", "height": 60, "nodes": [
+          { "id": "noise", "label": "Random noise", "sub": "a random vector", "x": 8, "y": 25 },
+          { "id": "gen", "label": "Generator", "sub": "the forger", "x": 32, "y": 25 },
+          { "id": "fake", "label": "Fake image", "x": 58, "y": 25 },
+          { "id": "real", "label": "Real images", "sub": "training data", "x": 58, "y": 78 },
+          { "id": "disc", "label": "Discriminator", "sub": "the detective", "x": 86, "y": 50 }
+        ], "edges": [
+          { "from": "noise", "to": "gen" },
+          { "from": "gen", "to": "fake" },
+          { "from": "fake", "to": "disc" },
+          { "from": "real", "to": "disc" },
+          { "from": "disc", "to": "gen", "label": "real or fake? feedback", "dashed": true }
+        ] },
+        { "type": "text", "text": "Ian **Goodfellow** proposed GANs in 2014 (legend says the idea came during a discussion at a Montreal bar). NVIDIA's **StyleGAN** (2018-2019) produced strikingly realistic faces, made famous by the website *This Person Does Not Exist*. But GANs are notoriously hard to train: the two networks can fall out of balance, and **mode collapse** happens when the generator finds a few outputs that fool the detective and produces only those, losing variety." },
+        { "type": "heading", "text": "Diffusion: sculpting images out of noise" },
+        { "type": "callout", "style": "analogy", "title": "Restoring a photo from static", "text": "Take a photo and add a little TV static. Then a bit more. After hundreds of steps, it is pure static. Now train a network to do one small thing: *look at a noisy image and predict the noise to remove, just one step's worth.* Start from pure random static, apply that denoiser hundreds of times, and an image emerges, like a sculpture appearing from marble one chip at a time." },
+        { "type": "linechart", "title": "The forward (noising) process", "caption": "Illustrative. During training, images are progressively corrupted with noise. The model learns to reverse each small step. Generation runs the chart from right to left: from pure noise back to a clean image.", "xLabel": "diffusion timestep", "yLabel": "share of the signal (%)", "series": [
+          { "name": "Original image remaining", "points": [[0, 100], [100, 95], [250, 80], [500, 45], [750, 15], [900, 4], [1000, 0]] },
+          { "name": "Noise", "points": [[0, 0], [100, 5], [250, 20], [500, 55], [750, 85], [900, 96], [1000, 100]] }
+        ] },
+        { "type": "order", "title": "How a text-to-image diffusion model creates a picture", "prompt": "Put the generation steps in order.", "items": [
+          "You type a prompt: “a corgi astronaut, watercolour”",
+          "A text encoder turns the prompt into embedding vectors",
+          "The model starts from a canvas of pure random noise",
+          "It repeatedly predicts and removes a bit of noise, guided by the text",
+          "The cleaned-up latent is decoded into the final image"
+        ] },
+        { "type": "text", "text": "Key milestones: **DDPM** (Ho, Jain, Abbeel, 2020) made diffusion practical. **DALL·E 2** (OpenAI) and Google's **Imagen** arrived in 2022, along with **Midjourney** and **Stable Diffusion**. Stable Diffusion is a **latent diffusion** model (Rombach et al.): it denoises in a small compressed latent space (a VAE again!) instead of on full pixels, making it cheap enough to run on consumer GPUs. Text guidance comes from text encoders such as **CLIP**, which you meet in Module 4." },
+        { "type": "callout", "style": "insight", "title": "Video and newer variants", "text": "Video models like OpenAI's **Sora** (2024) and Google's **Veo** apply the same idea across space and time, typically with a transformer as the denoiser (a **diffusion transformer**, DiT). Newer image models (Stable Diffusion 3, Black Forest Labs' FLUX) use a close cousin called **flow matching**. And not everything is diffusion: some multimodal LLMs generate images token by token, like text. The landscape is mixing fast." },
+        { "type": "table", "headers": ["Family", "Core idea", "Strengths", "Weaknesses", "Famous examples"], "rows": [
+          ["Autoencoder / VAE", "Compress to latent, decode back", "Smooth latent space, stable training", "Outputs often blurry on its own", "VAE inside Stable Diffusion"],
+          ["GAN", "Generator vs discriminator contest", "Sharp images, very fast generation", "Unstable training, mode collapse", "StyleGAN, This Person Does Not Exist"],
+          ["Diffusion", "Learn to remove noise step by step", "Top quality and diversity, text control", "Many steps, slower generation", "Stable Diffusion, DALL·E, Imagen, Midjourney, Sora"],
+          ["Autoregressive", "Predict the next piece, one at a time", "Same recipe as LLMs, flexible", "Sequential generation", "GPT-style LLMs (Module 6)"]
+        ] },
+        { "type": "callout", "style": "warning", "title": "Power and responsibility", "text": "The same tools that make concept art also make **deepfakes**: fake photos, cloned voices, fabricated videos. There are ongoing legal fights over training on copyrighted art. Industry responses include provenance standards like **C2PA** content credentials and invisible watermarks like Google DeepMind's **SynthID**. Module 12 returns to safety." },
+        { "type": "match", "title": "Match the model to its idea", "pairs": [
+          { "left": "Autoencoder", "right": "Compress through a bottleneck and rebuild the input" },
+          { "left": "VAE", "right": "Smooth latent space you can sample new points from" },
+          { "left": "GAN", "right": "Forger and detective networks trained against each other" },
+          { "left": "Diffusion", "right": "Turn noise into an image by repeated denoising" },
+          { "left": "Latent diffusion", "right": "Do the denoising in a compressed space for efficiency" }
+        ] },
+        { "type": "check", "question": { "id": "m03-l6-c1", "type": "single", "question": "A GAN keeps generating the same three faces no matter what noise you give it. What is this failure called?", "options": ["Overfitting", "Mode collapse", "Vanishing gradient", "Hallucination"], "answer": [1], "explanation": "Mode collapse: the generator found a few outputs that fool the discriminator and stopped exploring variety. Overfitting is a different notion (memorising training data)." } },
+        { "type": "reflect", "prompt": "Why do you think diffusion largely replaced GANs for image generation, despite being slower?", "answer": "Diffusion training is stable: the model simply learns to predict noise, a well-behaved objective, rather than balancing two competing networks. It covers the full variety of the data instead of collapsing to a few modes, and it is easy to steer with text conditioning. Slowness has been reduced with fewer-step samplers and distillation, so quality and controllability won." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“Latent space” = the compressed space a model works in. “Denoising steps” / “sampling steps” = iterations of a diffusion model (more = slower, often better). “CFG scale” (classifier-free guidance) = how strongly the image follows the prompt. “Checkpoint” or “LoRA” on sites like Civitai = model weights and small add-ons for Stable Diffusion. “Text-to-image”, “image-to-image”, “inpainting” = generate from a prompt, transform an image, fill in a masked region. “Gen AI” = generative AI broadly." },
+        { "type": "bullets", "items": [
+          "Discriminative models tell things apart; generative models learn to produce new data.",
+          "Autoencoders compress to a latent vector and rebuild; VAEs (2013) make that latent space sampleable.",
+          "GANs (Goodfellow, 2014): generator vs discriminator. Sharp results but unstable, prone to mode collapse.",
+          "Diffusion (DDPM 2020): learn to remove noise step by step; generate by denoising pure noise, guided by text.",
+          "Latent diffusion (Stable Diffusion, 2022) works in a compressed space; Sora and Veo extend diffusion to video.",
+          "LLMs are generative too, autoregressively, one token at a time: the topic of Modules 5-7."
+        ] }
+      ],
+      "terms": [
+        { "term": "Generative model", "definition": "A model that learns the patterns of its data well enough to create new, similar samples (images, text, audio)." },
+        { "term": "Discriminative model", "definition": "A model that learns to distinguish or label inputs, such as a classifier." },
+        { "term": "Autoencoder", "definition": "A network trained to reconstruct its input through a narrow bottleneck, learning a compact representation." },
+        { "term": "Latent space", "definition": "The compressed internal space of numbers where a model represents its inputs; similar items land close together." },
+        { "term": "VAE (Variational Autoencoder)", "definition": "An autoencoder with a smooth, continuous latent space from which new samples can be generated." },
+        { "term": "GAN (Generative Adversarial Network)", "definition": "Two networks, a generator and a discriminator, trained in competition to produce realistic data." },
+        { "term": "Mode collapse", "definition": "A GAN failure where the generator produces only a few kinds of outputs, losing diversity." },
+        { "term": "Diffusion model", "definition": "A generative model that creates data by starting from random noise and removing it step by step." },
+        { "term": "Latent diffusion", "definition": "Diffusion performed in a compressed latent space rather than on full-resolution pixels; used by Stable Diffusion." },
+        { "term": "Deepfake", "definition": "Synthetic media, often a face or voice, generated or altered by AI to look real." }
+      ],
+      "resources": [
+        { "title": "But how do AI images and videos actually work?", "url": "https://www.youtube.com/watch?v=iv-5mZ_9CPY", "kind": "video", "source": "3Blue1Brown (guest video by Welch Labs)", "minutes": 37, "note": "Superb visual walkthrough of diffusion and CLIP, from noise to video." },
+        { "title": "Diffusion Explainer", "url": "https://poloclub.github.io/diffusion-explainer/", "kind": "interactive", "source": "Georgia Tech Polo Club", "minutes": 15, "note": "Interactive tool showing how Stable Diffusion turns a prompt into an image step by step." },
+        { "title": "The Illustrated Stable Diffusion", "url": "https://jalammar.github.io/illustrated-stable-diffusion/", "kind": "article", "source": "Jay Alammar", "minutes": 25, "note": "Clear diagrams of the text encoder, latent denoiser and image decoder." },
+        { "title": "GAN Lab", "url": "https://poloclub.github.io/ganlab/", "kind": "interactive", "source": "Georgia Tech Polo Club & Google", "minutes": 15, "note": "Watch a generator and discriminator battle in real time in your browser." }
+      ],
+      "quiz": [
+        { "id": "m03-l6-q1", "type": "single", "question": "In a GAN, what does the discriminator do?", "options": ["Generates images from noise", "Judges whether an image is real or generated", "Removes noise step by step", "Compresses images into a latent vector"], "answer": [1], "explanation": "The discriminator is the detective. The generator creates images; removing noise is diffusion; compressing is an encoder's job." },
+        { "id": "m03-l6-q2", "type": "single", "question": "How does a diffusion model generate a new image?", "options": ["It retrieves the closest training image", "It starts from random noise and repeatedly removes predicted noise", "It paints pixel by pixel from top-left", "It blends two real photos"], "answer": [1], "explanation": "Generation reverses the noising process. It does not look up stored training images; pixel-by-pixel generation describes autoregressive approaches." },
+        { "id": "m03-l6-q3", "type": "truefalse", "question": "Stable Diffusion performs its denoising directly on full-resolution pixels to maximise quality.", "options": ["True", "False"], "answer": [1], "explanation": "It is a latent diffusion model: denoising happens in a compressed latent space, and a VAE decoder turns the result into pixels. That is what makes it efficient." },
+        { "id": "m03-l6-q4", "type": "multi", "question": "Which statements about autoencoders are correct?", "options": ["They are trained to reconstruct their own input", "They contain a narrow bottleneck called the latent representation", "They always require labelled data", "They can be used for anomaly detection"], "answer": [0, 1, 3], "explanation": "Autoencoders are self-supervised: the input is its own target, so no labels are needed. Poor reconstruction flags anomalies." },
+        { "id": "m03-l6-q5", "type": "single", "question": "Your designer says “increase the CFG scale.” What will that do in an image generator?", "options": ["Make the image larger", "Make the image follow the text prompt more strongly", "Use more GPUs", "Reduce the number of colours"], "answer": [1], "explanation": "Classifier-free guidance scale controls how strongly generation is steered by the prompt. Resolution and hardware are separate settings." }
+      ]
+    }
+  ],
+  "checkpoint": {
+    "title": "Checkpoint: Neural Networks & Deep Learning",
+    "description": "15 questions covering neurons, layers, training, architectures, hardware and generative models.",
+    "passPercent": 70,
+    "questions": [
+      { "id": "m03-cp-q1", "type": "single", "question": "What does a single artificial neuron compute?", "options": ["The average of its inputs", "A weighted sum of inputs plus a bias, passed through an activation function", "The largest of its inputs", "A lookup in a table of stored answers"], "answer": [1], "explanation": "Weights, bias, activation: the core recipe. Max of inputs resembles max pooling, not a neuron." },
+      { "id": "m03-cp-q2", "type": "single", "question": "Why does a network need non-linear activation functions?", "options": ["To reduce memory usage", "Without them, stacked layers collapse into a single linear function", "To make outputs positive", "To speed up GPUs"], "answer": [1], "explanation": "Linear-of-linear is still linear. Non-linearity is what makes depth useful." },
+      { "id": "m03-cp-q3", "type": "truefalse", "question": "A model described as “7B” has 7 billion neurons.", "options": ["True", "False"], "answer": [1], "explanation": "7B counts parameters (weights and biases), not neurons. Each neuron typically has many weights." },
+      { "id": "m03-cp-q4", "type": "single", "question": "In deep image networks, how do features typically progress from early to late layers?", "options": ["Objects → parts → edges", "Edges → textures/shapes → parts → objects", "Random in every layer", "Colours only, at every depth"], "answer": [1], "explanation": "Feature hierarchies build from simple to complex. This is representation learning in action." },
+      { "id": "m03-cp-q5", "type": "single", "question": "What does softmax do at the output of a classifier?", "options": ["Removes negative weights", "Converts raw scores into probabilities that sum to 1", "Picks a random class", "Normalises the input image"], "answer": [1], "explanation": "Softmax turns logits into a probability distribution. LLMs use the same function over their vocabulary." },
+      { "id": "m03-cp-q6", "type": "single", "question": "Which best describes backpropagation?", "options": ["Feeding data backwards through the network to make predictions", "Efficiently computing each weight's contribution to the loss by passing gradients backwards", "Reversing the training data order", "Restoring an older checkpoint"], "answer": [1], "explanation": "Backprop computes gradients via the chain rule, working from output to input. Predictions come from the forward pass." },
+      { "id": "m03-cp-q7", "type": "single", "question": "You train on 60,000 images with batch size 120 for 5 epochs. How many weight updates happen?", "options": ["500", "2,500", "300,000", "600"], "answer": [1], "explanation": "60,000 ÷ 120 = 500 steps per epoch × 5 epochs = 2,500 updates." },
+      { "id": "m03-cp-q8", "type": "single", "question": "Training loss keeps falling but validation loss started rising several epochs ago. What should you do?", "options": ["Train longer", "Raise the learning rate", "Use early stopping / the checkpoint with the best validation loss", "Delete the validation set"], "answer": [2], "explanation": "This is overfitting. Training longer makes it worse; keep the best-validation checkpoint and consider regularisation or more data." },
+      { "id": "m03-cp-q9", "type": "multi", "question": "Which statements about CNNs are true?", "options": ["They slide small shared filters across the input", "Pooling reduces the size of feature maps", "They process text one word at a time with a hidden state", "AlexNet (2012) was a CNN"], "answer": [0, 1, 3], "explanation": "The hidden-state, step-by-step description fits RNNs, not CNNs." },
+      { "id": "m03-cp-q10", "type": "single", "question": "What was the main innovation of the LSTM over a plain RNN?", "options": ["Processing all words in parallel", "Gates that control what to remember and forget, preserving information over longer spans", "Convolutional filters", "Having no hidden state"], "answer": [1], "explanation": "Gates and a cell state mitigate vanishing gradients. Parallel processing of all positions is the transformer's contribution." },
+      { "id": "m03-cp-q11", "type": "single", "question": "Which limitation of RNNs most directly motivated the transformer?", "options": ["They cannot use activation functions", "Their sequential processing limits GPU parallelism and long-range memory", "They only work on images", "They need labelled images"], "answer": [1], "explanation": "Attention lets every position see every other position, processed in parallel: solving both issues at once." },
+      { "id": "m03-cp-q12", "type": "single", "question": "A 34B model in BF16 (2 bytes per parameter). Approximately how much memory do the weights need?", "options": ["17 GB", "34 GB", "68 GB", "136 GB"], "answer": [2], "explanation": "34 billion × 2 bytes = 68 GB. 136 GB would be FP32; 17 GB would be 4-bit." },
+      { "id": "m03-cp-q13", "type": "truefalse", "question": "FLOPS (per second) measures hardware speed, while FLOPs counts total computation, such as the compute used to train a model.", "options": ["True", "False"], "answer": [0], "explanation": "The capitalisation trick is confusing but common. Many writers use FLOP/s to make the rate explicit." },
+      { "id": "m03-cp-q14", "type": "single", "question": "What is the core of NVIDIA's “moat” in AI?", "options": ["Exclusive rights to matrix multiplication", "The CUDA software ecosystem plus high-speed interconnects that the AI world is built on", "Owning the most popular LLMs", "Having the only chips with memory"], "answer": [1], "explanation": "Competitors make capable chips (TPUs, AMD Instinct, Trainium), but switching away from CUDA-based software is costly." },
+      { "id": "m03-cp-q15", "type": "single", "question": "Which pairing of generative model and description is correct?", "options": ["GAN: denoises random noise step by step", "Diffusion: forger and detective networks compete", "VAE: compresses into a smooth latent space you can sample from", "Autoencoder: predicts the next word"], "answer": [2], "explanation": "GANs are the forger/detective pair; diffusion denoises step by step; next-word prediction is autoregressive (LLMs). The VAE description is the correct one." }
+    ]
+  }
+}

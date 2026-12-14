@@ -1,0 +1,1811 @@
+{
+  "id": "m08",
+  "number": 8,
+  "title": "Semantic Search & Vector Databases",
+  "subtitle": "Finding things by meaning — the search engine underneath RAG",
+  "description": "You will understand how keyword search (BM25) and meaning-based vector search work, what vector databases store and how they find nearest neighbours fast. You will be able to discuss chunking, hybrid search and reranking fluently and sketch the design of a production semantic search system.",
+  "icon": "🗂️",
+  "color": "#14B8A6",
+  "lessons": [
+    {
+      "id": "m08-l1",
+      "title": "Keyword search vs semantic search",
+      "subtitle": "BM25 matches your words; embeddings match your meaning — and you need to know both",
+      "minutes": 30,
+      "objectives": [
+        "Explain how classic keyword search works with an inverted index, TF-IDF and BM25",
+        "Explain how semantic (dense vector) search works using embeddings",
+        "Predict which kind of query each approach handles well or badly",
+        "Use the terms sparse vs dense retrieval correctly"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "A user types “my phone dies really fast” into your app's help centre. The perfect article is titled “Improving battery life”. It shares *zero* words with the query. Classic keyword search returns nothing useful; semantic search finds it instantly. Now another user types “error E-4012”. Semantic search returns vaguely related error articles; keyword search finds the exact one. This lesson is about why — and why modern systems use both."
+        },
+        {
+          "type": "heading",
+          "text": "Keyword search: the inverted index"
+        },
+        {
+          "type": "text",
+          "text": "Since the 1960s–70s, search engines have used an **inverted index**: for each word, a list of the documents containing it — like the index at the back of a book. A query is split into terms, each term's list is looked up, and documents are scored. This is called **lexical** or **sparse** retrieval: a document is represented as a huge, mostly-empty vector with one slot per vocabulary word."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The book index vs the librarian",
+          "text": "Keyword search is the index at the back of a textbook: blazing fast and exact, but if you look up “car” and the book says “automobile”, you're out of luck. Semantic search is a well-read librarian: you describe what you need in your own words and they bring you the right book even if none of your words are in its title — but ask them for “form 27-B/6” and they may hand you something about forms in general."
+        },
+        {
+          "type": "heading",
+          "text": "Scoring: TF-IDF and BM25"
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Term frequency (TF)** — a document that mentions “battery” 5 times is probably more about batteries than one that mentions it once.",
+            "**Inverse document frequency (IDF)** — rare words are more informative. Matching “battery” matters more than matching “the” or “my”.",
+            "**Length normalisation** — a 50-page manual mentions everything; a short focused article with the same matches should rank higher."
+          ]
+        },
+        {
+          "type": "text",
+          "text": "**BM25** (“Best Matching 25”) combines these three ideas. It comes from the Okapi information-retrieval system developed by Stephen Robertson, Karen Spärck Jones and colleagues in the 1980s–90s, and it's still the default ranking function in Lucene, Elasticsearch and OpenSearch. Its key twist over naive TF-IDF: **term-frequency saturation** — the 10th mention of a word adds much less than the 2nd."
+        },
+        {
+          "type": "linechart",
+          "title": "Term-frequency saturation in BM25",
+          "caption": "Contribution of a word to the score as it appears more often in a document. BM25's k1 parameter controls how fast it saturates (default ~1.2). The old square-root formula keeps growing — so keyword stuffing paid off more.",
+          "xLabel": "Times the word appears in the document",
+          "yLabel": "Score contribution",
+          "series": [
+            { "name": "BM25, k1 = 1.2", "points": [[0, 0], [1, 1.0], [2, 1.38], [3, 1.57], [4, 1.69], [5, 1.77], [6, 1.83], [7, 1.88], [8, 1.91], [9, 1.94], [10, 1.96]] },
+            { "name": "BM25, k1 = 3", "points": [[0, 0], [1, 1.0], [2, 1.6], [3, 2.0], [4, 2.29], [5, 2.5], [6, 2.67], [7, 2.8], [8, 2.91], [9, 3.0], [10, 3.08]] },
+            { "name": "Classic √tf (old Lucene TF-IDF)", "points": [[0, 0], [1, 1.0], [2, 1.41], [3, 1.73], [4, 2.0], [5, 2.24], [6, 2.45], [7, 2.65], [8, 2.83], [9, 3.0], [10, 3.16]] }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "BM25 is a tough baseline",
+          "text": "BM25 has no training, no GPU, and is decades old — yet in many retrieval benchmarks it still beats or matches early neural methods, especially on new domains. Whenever someone proposes a fancy retrieval system, the first question an expert asks is: “What does BM25 get on this?”"
+        },
+        {
+          "type": "heading",
+          "text": "Semantic search: matching meaning"
+        },
+        {
+          "type": "text",
+          "text": "Recall Module 4: an **embedding model** turns text into a **dense vector** — a few hundred to a few thousand numbers — where similar meanings land close together. Semantic search embeds every document once (offline), embeds the query at search time, and returns the documents whose vectors are nearest to the query vector, usually by **cosine similarity**. Because both sides are encoded separately, this setup is called a **bi-encoder**."
+        },
+        {
+          "type": "scatter",
+          "title": "Meaning, not words",
+          "caption": "A 2-D sketch of embedding space. The query sits next to battery articles even though it shares no words with them; “Phone case colours” shares the word “phone” but is far away in meaning.",
+          "xLabel": "Dimension A (schematic)",
+          "yLabel": "Dimension B (schematic)",
+          "points": [
+            { "label": "Query: my phone dies really fast", "x": 5, "y": 5, "group": "Query" },
+            { "label": "Improving battery life", "x": 6.5, "y": 6, "group": "Battery" },
+            { "label": "Why does my battery drain overnight?", "x": 4, "y": 6.8, "group": "Battery" },
+            { "label": "Power saving mode explained", "x": 6.8, "y": 3.8, "group": "Battery" },
+            { "label": "Phone case colours", "x": -6, "y": -4, "group": "Accessories" },
+            { "label": "Screen protector guide", "x": -4.5, "y": -6, "group": "Accessories" },
+            { "label": "Reset your password", "x": -5, "y": 6, "group": "Account" },
+            { "label": "Two-factor authentication", "x": -7, "y": 4.5, "group": "Account" }
+          ],
+          "arrows": [
+            { "from": "Query: my phone dies really fast", "to": "Improving battery life" }
+          ]
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "Semantic search in one picture",
+          "caption": "Documents are embedded ahead of time; at query time only the query needs embedding, then a nearest-neighbour lookup.",
+          "items": [
+            { "label": "Documents", "sub": "articles, tickets, FAQs" },
+            { "label": "Embedding model", "sub": "text → dense vector" },
+            { "label": "Vector index", "sub": "stores all document vectors" },
+            { "label": "Query → vector", "sub": "same embedding model" },
+            { "label": "Nearest neighbours", "sub": "top-k most similar" }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Head to head"
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Keyword / BM25 (sparse)",
+            "points": [
+              "Exact matches: IDs, error codes, SKUs, names, acronyms",
+              "Transparent — you can see why a doc matched",
+              "No model to train or host; cheap and mature",
+              "Fails on synonyms and paraphrases (vocabulary mismatch)",
+              "Weak across languages"
+            ]
+          },
+          "right": {
+            "title": "Semantic / embeddings (dense)",
+            "points": [
+              "Understands paraphrases, synonyms, intent",
+              "Works across languages with multilingual models",
+              "Handles natural-language questions well",
+              "Can miss exact identifiers and rare jargon",
+              "Harder to explain why a result matched; needs an embedding model"
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m08-l1-c1",
+            "type": "single",
+            "question": "Which query is most likely to be handled *better* by BM25 than by pure semantic search?",
+            "options": [
+              "“how do I stop my app from draining battery”",
+              "“KMP-2291 crash on startup”",
+              "“ways to make onboarding feel friendlier”",
+              "“comment réinitialiser mon mot de passe” against English docs"
+            ],
+            "answer": [1],
+            "explanation": "An exact ticket ID like KMP-2291 is a rare token that BM25 matches precisely and weights highly via IDF. Embeddings tend to blur such identifiers. The other queries are paraphrase or cross-language problems where semantic search shines."
+          }
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "Learned sparse: the best of both?",
+          "text": "Models like **SPLADE** use a neural network to produce *sparse* keyword-style vectors that also include related terms (the document about “automobile” gets weight on “car” too). They keep the inverted-index efficiency of BM25 while reducing vocabulary mismatch. You'll hear them mentioned alongside hybrid search (Lesson 5)."
+        },
+        {
+          "type": "flashcards",
+          "title": "Search vocabulary",
+          "cards": [
+            { "front": "Inverted index", "back": "A map from each word to the list of documents containing it — the core of keyword search." },
+            { "front": "IDF", "back": "Inverse document frequency: rare terms get more weight than common ones." },
+            { "front": "BM25", "back": "The standard keyword ranking function: TF with saturation, IDF, and document-length normalisation." },
+            { "front": "Sparse vector", "back": "A huge vector (one slot per vocabulary term) that is almost all zeros — the keyword representation." },
+            { "front": "Dense vector", "back": "A compact embedding (hundreds to thousands of numbers, all non-zero) representing meaning." },
+            { "front": "Vocabulary mismatch", "back": "When the query and the relevant document use different words for the same thing." }
+          ]
+        },
+        {
+          "type": "match",
+          "title": "Which approach wins?",
+          "pairs": [
+            { "left": "Searching for an exact error code", "right": "BM25 / keyword" },
+            { "left": "“phone dies fast” → battery article", "right": "Semantic / dense" },
+            { "left": "Polish query, English documents", "right": "Multilingual embeddings" },
+            { "left": "Legal search where users must see why a doc matched", "right": "Keyword (with highlighted terms)" },
+            { "left": "Mixed real-world traffic", "right": "Hybrid: both combined" }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "“Lexical vs semantic” = keyword vs embedding search. “Sparse vs dense retrieval” = the same split, named by vector shape. “BM25 baseline” = the classic keyword method to compare against. “Bi-encoder” = query and docs embedded separately (fast, precomputable). “Vector search”, “similarity search”, “kNN search” and “neural search” are near-synonyms for semantic search. “Elastic” usually means Elasticsearch, the most common home of BM25."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Think of the search box in an app you've built or used (e.g. contacts, settings, a shop, a docs site). Which queries would break a keyword-only search, and which would break an embedding-only search?",
+          "answer": "Keyword-only breaks on paraphrases and synonyms (“dark theme” vs “night mode”), typos without fuzzy matching, and other languages. Embedding-only breaks on exact identifiers (order numbers, SKUs, version strings), very short queries with little meaning (“iOS 18”), names, and newly coined jargon the embedding model never saw. That's the argument for hybrid search."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Recap:** keyword search uses an inverted index and scores with BM25 — TF with saturation, IDF and length normalisation.",
+            "Semantic search embeds queries and documents into dense vectors and returns nearest neighbours.",
+            "Keyword wins on exact identifiers and transparency; semantic wins on paraphrases, intent and cross-language.",
+            "Sparse = keyword-style vectors; dense = embeddings; learned sparse (SPLADE) blends ideas.",
+            "BM25 remains a strong baseline — always compare against it."
+          ]
+        }
+      ],
+      "terms": [
+        { "term": "Lexical (keyword) search", "definition": "Finding documents by matching the actual words in the query." },
+        { "term": "Inverted index", "definition": "A data structure mapping each term to the documents that contain it." },
+        { "term": "TF-IDF", "definition": "A weighting scheme combining how often a term appears in a document with how rare it is across all documents." },
+        { "term": "BM25", "definition": "The standard probabilistic keyword ranking function, adding term-frequency saturation and length normalisation to TF-IDF." },
+        { "term": "Semantic search", "definition": "Search that matches meaning by comparing embedding vectors rather than exact words." },
+        { "term": "Dense retrieval", "definition": "Retrieval using compact learned embedding vectors." },
+        { "term": "Sparse retrieval", "definition": "Retrieval using high-dimensional, mostly-zero term vectors such as BM25 or SPLADE." },
+        { "term": "Bi-encoder", "definition": "A setup where queries and documents are embedded independently, allowing document vectors to be precomputed." },
+        { "term": "Vocabulary mismatch", "definition": "The problem that relevant documents may use different words than the query." }
+      ],
+      "resources": [
+        { "title": "Practical BM25 – Part 2: The BM25 Algorithm and its Variables", "url": "https://www.elastic.co/blog/practical-bm25-part-2-the-bm25-algorithm-and-its-variables", "kind": "article", "source": "Elastic", "minutes": 20, "note": "The clearest walk-through of IDF, k1 and b with intuitive explanations — skim the formula, read the intuition." },
+        { "title": "Okapi BM25", "url": "https://en.wikipedia.org/wiki/Okapi_BM25", "kind": "article", "source": "Wikipedia", "minutes": 10, "note": "Concise reference for the history and the parameters." },
+        { "title": "Large Language Models with Semantic Search", "url": "https://www.deeplearning.ai/short-courses/large-language-models-semantic-search/", "kind": "course", "source": "DeepLearning.AI & Cohere", "minutes": 60, "note": "Free short course comparing keyword search, dense retrieval and reranking; watch the videos for the concepts." },
+        { "title": "Embeddings: What they are and why they matter", "url": "https://simonwillison.net/2023/Oct/23/embeddings/", "kind": "article", "source": "Simon Willison", "minutes": 25, "note": "Friendly explanation of embeddings and how they power related-content and semantic search." }
+      ],
+      "quiz": [
+        {
+          "id": "m08-l1-q1",
+          "type": "single",
+          "question": "In BM25, why does matching a rare word like “defibrillator” count more than matching “the”?",
+          "options": ["Term-frequency saturation", "Inverse document frequency (IDF)", "Length normalisation", "Cosine similarity"],
+          "answer": [1],
+          "explanation": "IDF boosts terms that appear in few documents, since they're more informative. Saturation limits repeated mentions; length normalisation adjusts for document size."
+        },
+        {
+          "id": "m08-l1-q2",
+          "type": "single",
+          "question": "What does BM25's term-frequency saturation achieve?",
+          "options": [
+            "Ignores all words appearing more than once",
+            "Each additional occurrence of a word adds less and less to the score",
+            "Makes search case-insensitive",
+            "Converts words into embeddings"
+          ],
+          "answer": [1],
+          "explanation": "Saturation means the 10th mention adds much less than the 2nd, limiting the benefit of keyword stuffing."
+        },
+        {
+          "id": "m08-l1-q3",
+          "type": "multi",
+          "question": "Which are strengths of semantic (dense) search? (Select all that apply.)",
+          "options": [
+            "Matching paraphrases and synonyms",
+            "Cross-language matching with multilingual models",
+            "Precise matching of product SKUs",
+            "Understanding natural-language questions"
+          ],
+          "answer": [0, 1, 3],
+          "explanation": "Dense search captures meaning across wording and languages. Exact SKU matching is a classic keyword strength."
+        },
+        {
+          "id": "m08-l1-q4",
+          "type": "truefalse",
+          "question": "In a bi-encoder setup, document embeddings can be computed once, ahead of time, before any query arrives.",
+          "options": ["True", "False"],
+          "answer": [0],
+          "explanation": "True. Queries and documents are encoded independently, so documents are embedded offline and only the query is embedded at search time."
+        },
+        {
+          "id": "m08-l1-q5",
+          "type": "single",
+          "question": "A colleague calls BM25 “sparse retrieval.” Why sparse?",
+          "options": [
+            "It only searches a few documents",
+            "Documents are represented as huge vectors with one slot per vocabulary word, almost all zero",
+            "It uses little memory",
+            "It's rarely used"
+          ],
+          "answer": [1],
+          "explanation": "Sparse refers to the vector shape: vocabulary-sized and mostly zeros, unlike dense embeddings."
+        }
+      ]
+    },
+    {
+      "id": "m08-l2",
+      "title": "Vector databases: what they store and why",
+      "subtitle": "Pinecone, Weaviate, Qdrant, Chroma, Milvus, pgvector — and when you even need one",
+      "minutes": 30,
+      "objectives": [
+        "Describe what a vector database stores and the operations it supports",
+        "Explain why vector search needs specialised indexes at scale (and when brute force is fine)",
+        "Compare the main options: dedicated vector DBs, Postgres with pgvector, search engines and libraries",
+        "Estimate memory requirements and explain quantization's role"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "In 2023 vector databases were the hottest category in AI infrastructure — Pinecone, Weaviate, Qdrant, Chroma and Milvus raised large funding rounds, and every existing database rushed to add “vector support”. By now the dust has settled: vector search is a standard feature, and the real question is *which* home suits your system. First, what exactly are we storing?"
+        },
+        {
+          "type": "heading",
+          "text": "Anatomy of a vector record"
+        },
+        {
+          "type": "table",
+          "headers": ["Field", "Example", "Used for"],
+          "rows": [
+            ["ID", "help-article-812#chunk-3", "Updates, deletes, deduplication"],
+            ["Vector", "[0.021, -0.113, 0.087, … 1,024 numbers]", "Similarity search"],
+            ["Metadata (payload)", "language: en, product: android, updated: 2026-11-02, access: public", "Filtering, permissions, freshness, citations"],
+            ["Original text (optional)", "“To reduce battery drain, open Settings…”", "Showing results, feeding an LLM (RAG)"],
+            ["Sparse vector (optional)", "keyword weights for hybrid search", "Combining with BM25-style matching"]
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Upsert** — insert or update records (vector + metadata).",
+            "**Query** — “give me the top-k nearest vectors to this one”, optionally **filtered** by metadata (only language = en, only documents this user may see).",
+            "**Delete / update** — keep the index in sync when source documents change.",
+            "**Namespaces / collections / tenants** — keep different datasets or customers separated."
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "A library shelved by meaning",
+          "text": "A normal database is a library sorted alphabetically: perfect if you know the exact title. A vector database is a library where books are shelved by *what they're about*, so books on similar topics sit next to each other. You walk to the spot matching your question and grab what's nearby. The metadata is the sticker on each spine: language, date, who's allowed to borrow it."
+        },
+        {
+          "type": "heading",
+          "text": "Why not just loop over everything?"
+        },
+        {
+          "type": "text",
+          "text": "Exact nearest-neighbour search (“brute force” or “flat” search) compares the query with *every* vector. With 10,000 vectors that's trivial — milliseconds, and perfectly accurate. With 100 million vectors of 1,024 dimensions, it's about 100 billion multiply-adds *per query*. At that scale you need an **index** that finds *approximately* the nearest neighbours while checking only a tiny fraction of vectors — the topic of the next lesson."
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "You may not need a vector database yet",
+          "text": "Up to roughly tens or hundreds of thousands of vectors, brute-force search in memory (or in the database you already have) is often fast enough and 100% accurate. Many successful RAG prototypes run on Postgres with pgvector or even an in-process library. Reach for dedicated infrastructure when scale, latency, filtering or operations demand it."
+        },
+        {
+          "type": "diagram",
+          "kind": "stack",
+          "title": "Inside a vector database",
+          "caption": "Layers you'll hear about. Libraries like FAISS provide only the index layer; databases add everything around it.",
+          "items": [
+            { "label": "API / SDKs", "sub": "upsert, query, filter, delete" },
+            { "label": "Query engine", "sub": "filters, hybrid scoring, top-k" },
+            { "label": "ANN index", "sub": "HNSW, IVF, DiskANN…" },
+            { "label": "Compression", "sub": "scalar / product / binary quantization" },
+            { "label": "Storage & replication", "sub": "persistence, sharding, backups" }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "The landscape"
+        },
+        {
+          "type": "table",
+          "headers": ["Option", "Type", "Known for"],
+          "rows": [
+            ["Pinecone", "Managed cloud service (closed source)", "Fully managed, serverless; popular with teams that don't want to run infrastructure"],
+            ["Weaviate", "Open source (Go) + cloud", "Built-in hybrid search, modules that call embedding models for you"],
+            ["Qdrant", "Open source (Rust) + cloud", "Performance and rich payload filtering"],
+            ["Chroma", "Open source + cloud", "Developer-friendly, runs embedded in your app; a favourite for prototypes"],
+            ["Milvus / Zilliz", "Open source + cloud", "Designed for very large, distributed deployments"],
+            ["pgvector", "Postgres extension", "Vectors next to your relational data; HNSW and IVFFlat indexes; “just use Postgres”"],
+            ["Elasticsearch / OpenSearch", "Search engines with vector fields", "Mature BM25 plus vector search in one place"],
+            ["FAISS", "Library (Meta, 2017)", "The classic toolkit of ANN index algorithms; not a database by itself"],
+            ["Others", "Mixed", "MongoDB Atlas Vector Search, Redis, LanceDB, turbopuffer, cloud-native options in AWS/GCP/Azure"]
+          ]
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Dedicated vector database",
+            "points": [
+              "Built and tuned for vector workloads",
+              "Advanced features: quantization, hybrid, multi-tenancy",
+              "Scales to billions of vectors",
+              "Another system to run, sync and pay for"
+            ]
+          },
+          "right": {
+            "title": "Vectors in your existing DB",
+            "points": [
+              "One system: transactions, joins and vectors together",
+              "Easy permission filtering with SQL",
+              "No sync pipeline between two databases",
+              "May need more tuning at very large scale"
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m08-l2-c1",
+            "type": "single",
+            "question": "Your startup has 40,000 help-centre chunks, already uses Postgres, and needs per-customer permission filtering. What's a sensible first choice?",
+            "options": [
+              "A distributed Milvus cluster",
+              "pgvector in the existing Postgres, filtering with ordinary SQL",
+              "Write your own HNSW implementation",
+              "Skip embeddings and use only regular expressions"
+            ],
+            "answer": [1],
+            "explanation": "At this scale pgvector is simple, fast enough and keeps permissions in one place. A distributed cluster is overkill; writing your own index is unnecessary; regex search loses all semantic benefits."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Memory math and quantization"
+        },
+        {
+          "type": "text",
+          "text": "Each dimension is normally a 32-bit float (4 bytes). So 1 million vectors × 1,024 dimensions × 4 bytes ≈ **4.1 GB** — before the index's own overhead. Fast indexes like HNSW want this in RAM, which gets expensive at 100M+ vectors. **Quantization** (the same idea as model quantization in Module 6) stores each number with fewer bits, trading a little accuracy for much less memory."
+        },
+        {
+          "type": "barchart",
+          "title": "Memory for 1 million 1,024-dimensional vectors",
+          "caption": "Raw vector storage only (index overhead extra). Binary quantization keeps just the sign of each number — 32× smaller — and is usually paired with rescoring the top candidates using full-precision vectors.",
+          "unit": "GB",
+          "bars": [
+            { "label": "float32", "value": 4.1 },
+            { "label": "float16", "value": 2.05 },
+            { "label": "int8 (scalar quantization)", "value": 1.02 },
+            { "label": "binary (1 bit)", "value": 0.13 }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Embedding model lock-in",
+          "text": "Vectors from different embedding models live in different spaces — you cannot compare a vector from model A with one from model B. Switching (or upgrading) your embedding model means **re-embedding your entire corpus**. Store the model name and version with your vectors, and keep the original text so re-embedding is possible."
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Match the distance metric to the model",
+          "text": "Indexes are built for a specific metric: cosine similarity, dot product or Euclidean (L2) distance (Module 4). Use the one your embedding model was trained for — usually stated in its documentation. With normalised vectors, cosine and dot product rank results identically."
+        },
+        {
+          "type": "flashcards",
+          "title": "Vector DB vocabulary",
+          "cards": [
+            { "front": "Upsert", "back": "Insert a record, or update it if the ID already exists." },
+            { "front": "Metadata / payload", "back": "Structured fields stored alongside each vector, used for filtering and display." },
+            { "front": "Top-k", "back": "The number of nearest results a query returns." },
+            { "front": "Flat index", "back": "No index structure: brute-force comparison with every vector. Exact but slow at scale." },
+            { "front": "pgvector", "back": "A Postgres extension adding a vector column type, distance operators and ANN indexes." },
+            { "front": "Namespace / collection", "back": "A logical partition of vectors, e.g. per dataset or per customer." }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "“Just use pgvector” = keep vectors in Postgres until you can't. “Vector DB” is often used loosely for anything with vector search, including Elasticsearch or Redis. “We upserted the corpus” = embedded and loaded all documents. “Payload filtering” (Qdrant's term) = metadata filtering. “Binary quantization with rescoring” = tiny 1-bit vectors for a fast first pass, full precision for the final ranking. “It's a FAISS index” = a library-level index, not a managed database."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Estimate: you plan to index 20 million product-review chunks with a 1,536-dimension embedding model. Roughly how much RAM do the raw float32 vectors need, and what would you do about it?",
+          "answer": "20M × 1,536 × 4 bytes ≈ 123 GB, plus index overhead — expensive to hold in RAM. Options: int8 scalar quantization (~31 GB) or binary quantization (~4 GB) with full-precision rescoring of top candidates; use an embedding model that supports shorter vectors (some models let you truncate dimensions, e.g. Matryoshka-style embeddings) — 512 dims would cut memory by 3×; or use a disk-based index such as DiskANN or a storage-backed service. Also ask: do all 20M chunks need indexing, or can you deduplicate?"
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Recap:** a vector DB stores IDs, vectors, metadata and often the original text; core operations are upsert, filtered top-k query and delete.",
+            "Brute force is exact and fine for small sets; large collections need approximate indexes.",
+            "Options range from managed services (Pinecone) and open-source DBs (Weaviate, Qdrant, Chroma, Milvus) to pgvector, search engines and libraries like FAISS.",
+            "Memory ≈ vectors × dimensions × bytes per number; quantization shrinks it dramatically.",
+            "Changing embedding models means re-embedding everything — store model versions and source text."
+          ]
+        }
+      ],
+      "terms": [
+        { "term": "Vector database", "definition": "A database specialised in storing embedding vectors with metadata and finding nearest neighbours quickly." },
+        { "term": "Metadata filtering", "definition": "Restricting a vector search to records whose metadata matches conditions, such as language or access rights." },
+        { "term": "Top-k query", "definition": "A request for the k vectors most similar to a query vector." },
+        { "term": "Brute-force (flat) search", "definition": "Exact search comparing the query with every stored vector." },
+        { "term": "pgvector", "definition": "An open-source Postgres extension for storing and searching vectors." },
+        { "term": "FAISS", "definition": "Meta's open-source library of similarity-search algorithms and index types." },
+        { "term": "Vector quantization", "definition": "Storing vector components with fewer bits (e.g. int8 or 1-bit) to save memory at a small accuracy cost." },
+        { "term": "Rescoring", "definition": "Re-ranking a shortlist found with compressed vectors using the full-precision vectors." },
+        { "term": "Multi-tenancy", "definition": "Serving many separate customers or datasets from one system while keeping their data isolated." }
+      ],
+      "resources": [
+        { "title": "What is a Vector Database & How Does it Work?", "url": "https://www.pinecone.io/learn/vector-database/", "kind": "article", "source": "Pinecone", "minutes": 20, "note": "Well-illustrated overview of what vector DBs add on top of a plain index: metadata, CRUD, scaling." },
+        { "title": "What is a Vector Database?", "url": "https://qdrant.tech/articles/what-is-a-vector-database/", "kind": "article", "source": "Qdrant", "minutes": 20, "note": "Another vendor's take with good explanations of payloads, collections and quantization." },
+        { "title": "pgvector on GitHub", "url": "https://github.com/pgvector/pgvector", "kind": "docs", "source": "pgvector", "minutes": 10, "note": "Skim the README to see how vectors live in Postgres and which index types (HNSW, IVFFlat) are offered." },
+        { "title": "Binary and Scalar Embedding Quantization", "url": "https://huggingface.co/blog/embedding-quantization", "kind": "article", "source": "Hugging Face", "minutes": 20, "note": "Shows the real memory savings and accuracy retained with int8 and binary quantization plus rescoring." },
+        { "title": "Vector Databases: from Embeddings to Applications", "url": "https://www.deeplearning.ai/short-courses/vector-databases-embeddings-applications/", "kind": "course", "source": "DeepLearning.AI & Weaviate", "minutes": 60, "note": "Free short course covering vector search, ANN indexes and hybrid search — watch for the concepts." }
+      ],
+      "quiz": [
+        {
+          "id": "m08-l2-q1",
+          "type": "multi",
+          "question": "What does a typical vector database record contain? (Select all that apply.)",
+          "options": ["An ID", "The embedding vector", "Metadata such as language or access level", "The embedding model's weights"],
+          "answer": [0, 1, 2],
+          "explanation": "Records hold an ID, the vector and metadata (often plus original text). The embedding model itself lives elsewhere."
+        },
+        {
+          "id": "m08-l2-q2",
+          "type": "truefalse",
+          "question": "For a few thousand vectors, brute-force search is usually fast enough and gives exact results.",
+          "options": ["True", "False"],
+          "answer": [0],
+          "explanation": "True. Approximate indexes matter at large scale; small collections can be scanned exactly in milliseconds."
+        },
+        {
+          "id": "m08-l2-q3",
+          "type": "single",
+          "question": "You upgrade to a newer, better embedding model. What must you do with existing vectors?",
+          "options": [
+            "Nothing; vectors are model-independent",
+            "Re-embed the whole corpus with the new model, since vectors from different models aren't comparable",
+            "Only re-embed new documents",
+            "Convert them with a simple scaling factor"
+          ],
+          "answer": [1],
+          "explanation": "Each model defines its own vector space; mixing them makes similarity meaningless. Re-embedding everything is required."
+        },
+        {
+          "id": "m08-l2-q4",
+          "type": "single",
+          "question": "Roughly how much memory do 1 million float32 vectors of 1,024 dimensions need (raw)?",
+          "options": ["About 4 MB", "About 4 GB", "About 4 TB", "About 400 GB"],
+          "answer": [1],
+          "explanation": "1,000,000 × 1,024 × 4 bytes ≈ 4.1 GB."
+        },
+        {
+          "id": "m08-l2-q5",
+          "type": "single",
+          "question": "What's the key difference between FAISS and a vector database like Qdrant?",
+          "options": [
+            "FAISS can't do approximate search",
+            "FAISS is a library providing index algorithms; a database adds persistence, metadata filtering, APIs, replication and updates",
+            "Qdrant doesn't support similarity search",
+            "There's no difference"
+          ],
+          "answer": [1],
+          "explanation": "FAISS provides the core ANN algorithms; a database wraps them with storage, CRUD, filtering and operations."
+        }
+      ]
+    },
+    {
+      "id": "m08-l3",
+      "title": "Approximate nearest neighbours: HNSW and IVF",
+      "subtitle": "How to find the closest needle among a billion without checking every one",
+      "minutes": 30,
+      "objectives": [
+        "Explain the trade-off between exact and approximate nearest-neighbour search (recall vs speed)",
+        "Describe IVF (clustering into cells) intuitively, including nlist and nprobe",
+        "Describe HNSW (layered navigable graphs) intuitively, including M and ef",
+        "Recognise product quantization and disk-based indexes and when they're used"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Finding the single closest point among a billion in high-dimensional space — exactly — is brutally expensive. The trick that makes vector search practical is to give up a tiny bit of accuracy: find *almost certainly* the nearest neighbours, by looking at maybe 0.1% of the data. This family of techniques is called **approximate nearest neighbour (ANN)** search, and two ideas dominate: **IVF** and **HNSW**."
+        },
+        {
+          "type": "heading",
+          "text": "Measuring “approximate”: recall"
+        },
+        {
+          "type": "text",
+          "text": "If the true 10 nearest neighbours are known (from brute force), **recall@10** is the fraction of them the ANN index actually returned. Recall 0.95 means it found 9.5 out of 10 on average. Every ANN index has knobs that trade recall against speed: search more of the index and recall goes up but queries get slower."
+        },
+        {
+          "type": "linechart",
+          "title": "The recall–speed trade-off (illustrative)",
+          "caption": "The typical shape seen on benchmarks like ann-benchmarks.com: the last few percent of recall cost a lot of speed. Graph indexes like HNSW usually sit above IVF at high recall.",
+          "xLabel": "Recall@10",
+          "yLabel": "Queries per second (thousands)",
+          "series": [
+            { "name": "HNSW", "points": [[0.8, 20], [0.9, 15], [0.95, 11], [0.98, 7], [0.99, 4.5], [1.0, 1]] },
+            { "name": "IVF", "points": [[0.8, 14], [0.9, 9], [0.95, 6], [0.98, 3.5], [0.99, 2], [1.0, 0.5]] },
+            { "name": "Brute force", "points": [[1.0, 0.3]] }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "IVF: divide space into neighbourhoods"
+        },
+        {
+          "type": "text",
+          "text": "**IVF (inverted file index)** first clusters all vectors with k-means into, say, 1,000 groups (`nlist`). Each group has a centre point (centroid), and every vector is filed under its nearest centroid — like sorting addresses by postcode. At query time you find the few centroids closest to the query (`nprobe`, e.g. 10) and only scan the vectors in those cells. You've searched 1% of the data."
+        },
+        {
+          "type": "scatter",
+          "title": "IVF: only search the nearby cells",
+          "caption": "Vectors are grouped around centroids (C1–C4). The query is closest to C1 and C2, so only those two cells are scanned. The risk: a true neighbour just across the border in C3 might be missed — raise nprobe to reduce that.",
+          "xLabel": "Dimension A (schematic)",
+          "yLabel": "Dimension B (schematic)",
+          "points": [
+            { "label": "C1", "x": 3, "y": 5, "group": "Centroids" },
+            { "label": "C2", "x": 6, "y": -1, "group": "Centroids" },
+            { "label": "C3", "x": -5, "y": 4, "group": "Centroids" },
+            { "label": "C4", "x": -4, "y": -6, "group": "Centroids" },
+            { "label": "Query", "x": 4.5, "y": 2.5, "group": "Query" },
+            { "label": "a1", "x": 2, "y": 6.5, "group": "Cell vectors" },
+            { "label": "a2", "x": 4, "y": 4, "group": "Cell vectors" },
+            { "label": "b1", "x": 7, "y": 0.5, "group": "Cell vectors" },
+            { "label": "b2", "x": 5, "y": -2.5, "group": "Cell vectors" },
+            { "label": "c1", "x": -3, "y": 3, "group": "Cell vectors" },
+            { "label": "d1", "x": -5, "y": -4.5, "group": "Cell vectors" }
+          ],
+          "arrows": [
+            { "from": "Query", "to": "C1" },
+            { "from": "Query", "to": "C2" }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Postcodes",
+          "text": "To find the nearest pizza place, you don't measure the distance to every restaurant in the country. You look in your own postcode and the neighbouring ones. That's IVF. Occasionally the best pizza is just over the border of a postcode you didn't check — that's the recall you trade for speed."
+        },
+        {
+          "type": "heading",
+          "text": "HNSW: a skip-list of small worlds"
+        },
+        {
+          "type": "text",
+          "text": "**HNSW (Hierarchical Navigable Small World)**, published by Yury Malkov and Dmitry Yashunin in 2016, is the most popular ANN index today — the default in pgvector's fast mode, Qdrant, Weaviate, Elasticsearch/OpenSearch and many more. It builds a **graph** where each vector is connected to a handful of near neighbours, organised in **layers**: the top layer has very few nodes with long-range links; each lower layer has more nodes; the bottom layer contains every vector."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Motorways, main roads, side streets",
+          "text": "Driving to a friend's house in another city, you take the motorway to the right region, switch to main roads to the right district, then side streets to the door. HNSW search does exactly this: greedy hops on the sparse top layer cover huge distances fast, then each lower layer refines the position until the bottom layer pinpoints the nearest neighbours."
+        },
+        {
+          "type": "diagram",
+          "kind": "stack",
+          "title": "HNSW layers",
+          "caption": "Search enters at the top and greedily moves towards the query, dropping a layer each time it can't get closer.",
+          "items": [
+            { "label": "Layer 2 — motorways", "sub": "a few nodes, long-range links" },
+            { "label": "Layer 1 — main roads", "sub": "more nodes, medium links" },
+            { "label": "Layer 0 — side streets", "sub": "every vector, short links to neighbours" }
+          ]
+        },
+        {
+          "type": "order",
+          "title": "How an HNSW query proceeds",
+          "prompt": "Put the search steps in order.",
+          "items": [
+            "Start at the fixed entry point on the top layer",
+            "Greedily hop to whichever neighbour is closer to the query",
+            "When no neighbour is closer, drop down one layer",
+            "Repeat the greedy search on each lower layer",
+            "On the bottom layer, explore a candidate list of size ef and return the top-k"
+          ]
+        },
+        {
+          "type": "table",
+          "headers": ["Knob", "Index", "Turn it up and…"],
+          "rows": [
+            ["nlist", "IVF", "More, smaller cells: faster scans but more risk of missing neighbours at the borders"],
+            ["nprobe", "IVF", "Scan more cells per query: higher recall, slower"],
+            ["M", "HNSW", "More links per node: better recall, more memory, slower build"],
+            ["efConstruction", "HNSW", "More careful graph building: better quality, slower indexing"],
+            ["ef / efSearch", "HNSW", "Larger candidate list at query time: higher recall, slower queries"]
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m08-l3-c1",
+            "type": "single",
+            "question": "Your HNSW-based search sometimes misses obviously relevant results, but latency has plenty of headroom. Which knob should you try first?",
+            "options": [
+              "Decrease M to 2",
+              "Increase ef (efSearch) at query time",
+              "Switch to brute force for all queries",
+              "Lower the embedding dimensions"
+            ],
+            "answer": [1],
+            "explanation": "efSearch is a query-time knob that directly trades speed for recall, without rebuilding. Lowering M reduces recall; brute force is overkill; shrinking dimensions changes the embedding quality."
+          }
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "HNSW",
+            "points": [
+              "Excellent recall/speed at high recall",
+              "Supports incremental inserts well",
+              "Memory-hungry: vectors plus graph links in RAM",
+              "Deletes and heavy filtering need care"
+            ]
+          },
+          "right": {
+            "title": "IVF",
+            "points": [
+              "Simpler, smaller memory overhead",
+              "Pairs naturally with product quantization (IVF-PQ)",
+              "Needs a training step (k-means) on representative data",
+              "Recall can degrade as data drifts; may need rebuilding"
+            ]
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Squeezing further: PQ and disk-based indexes"
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Product quantization (PQ)** — split each vector into chunks and replace each chunk with the ID of its nearest “codebook” entry. A 1,024-float vector (4 KB) can shrink to a few dozen bytes. Distances become approximate, so results are often rescored. IVF-PQ is a classic FAISS combination for billion-scale search.",
+            "**DiskANN** — a graph index from Microsoft Research designed to keep most data on fast SSDs instead of RAM, making billion-scale search affordable on a single machine.",
+            "**Filtered search** — combining “nearest neighbours” with “only where tenant = X” is genuinely hard for graph indexes; engines use tricks like pre-filtering, filter-aware graph traversal or per-tenant partitions. It's a common source of surprising recall drops.",
+            "**LSH (locality-sensitive hashing)** — an older family that hashes similar vectors into the same buckets; you'll see it in textbooks more than in modern vector DBs."
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Filters can silently hurt recall",
+          "text": "If you ask for the top 10 results, and the engine finds 10 nearest neighbours first and *then* applies a filter (post-filtering), you might get only 2 results — or none — even though matching documents exist. Know whether your database pre-filters, post-filters or filters during traversal, and test filtered queries specifically."
+        },
+        {
+          "type": "match",
+          "title": "Match the concept",
+          "pairs": [
+            { "left": "HNSW", "right": "Layered graph navigated greedily from top to bottom" },
+            { "left": "IVF", "right": "Clusters vectors into cells and scans only the nearest cells" },
+            { "left": "Product quantization", "right": "Compresses vectors into short codes" },
+            { "left": "DiskANN", "right": "Graph index designed to live mostly on SSD" },
+            { "left": "Recall@k", "right": "Share of the true nearest neighbours actually returned" }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "“We're at 0.98 recall with ef=128” = HNSW tuned for high accuracy. “IVF-PQ for the billion-scale tier” = clustered and compressed. “ANN” here means approximate nearest neighbour, not artificial neural network — context tells you which. “Flat index” = brute force. “The graph's memory footprint” = HNSW's links. “Check ann-benchmarks” = the standard public comparison of ANN libraries."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Why is it acceptable for a semantic search system to return *approximate* nearest neighbours? When might it not be acceptable?",
+          "answer": "Embeddings are themselves an approximation of relevance — the exact nearest vector isn't guaranteed to be the most useful document anyway, and a reranker or the LLM downstream smooths over small misses. Missing 2% of true neighbours is usually invisible to users while making search 100–1000× faster. It's less acceptable when the result must be complete or exact: deduplication or legal discovery where every match matters, or near-duplicate detection for safety (e.g. matching known harmful content) — there you'd raise recall settings or use exact search on a filtered subset."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Recap:** ANN search trades a little recall for huge speed-ups; recall@k measures how much you gave up.",
+            "IVF clusters vectors into cells (nlist) and scans only the closest few (nprobe).",
+            "HNSW builds a layered navigable graph — motorways to side streets — tuned with M, efConstruction and ef.",
+            "PQ compresses vectors; DiskANN keeps indexes on SSD for billion-scale search.",
+            "Filtering interacts with ANN in tricky ways — test filtered recall explicitly."
+          ]
+        }
+      ],
+      "terms": [
+        { "term": "Approximate nearest neighbour (ANN)", "definition": "Search that finds very likely nearest vectors quickly instead of guaranteeing the exact ones." },
+        { "term": "Recall@k", "definition": "The fraction of the true k nearest neighbours that the search actually returns." },
+        { "term": "IVF (inverted file index)", "definition": "An ANN index that clusters vectors into cells and only searches the cells nearest to the query." },
+        { "term": "Centroid", "definition": "The centre point of a cluster, used by IVF to decide which cell a vector belongs to." },
+        { "term": "nprobe", "definition": "The number of IVF cells searched per query; higher means better recall but slower queries." },
+        { "term": "HNSW", "definition": "Hierarchical Navigable Small World: a layered proximity graph navigated greedily from sparse to dense layers." },
+        { "term": "ef / efSearch", "definition": "HNSW's query-time candidate list size; larger improves recall at the cost of speed." },
+        { "term": "Product quantization (PQ)", "definition": "A compression technique that encodes chunks of a vector as short codebook IDs." },
+        { "term": "DiskANN", "definition": "A graph-based ANN index designed to store most of its data on SSD rather than RAM." }
+      ],
+      "resources": [
+        { "title": "Hierarchical Navigable Small Worlds (HNSW)", "url": "https://www.pinecone.io/learn/series/faiss/hnsw/", "kind": "article", "source": "Pinecone (Faiss series)", "minutes": 30, "note": "The best visual explanation of skip lists, small-world graphs and HNSW parameters." },
+        { "title": "Nearest Neighbor Indexes for Similarity Search", "url": "https://www.pinecone.io/learn/series/faiss/vector-indexes/", "kind": "article", "source": "Pinecone (Faiss series)", "minutes": 25, "note": "Compares flat, LSH, HNSW and IVF indexes with clear speed/recall charts." },
+        { "title": "Efficient and robust approximate nearest neighbor search using HNSW graphs", "url": "https://arxiv.org/abs/1603.09320", "kind": "paper", "source": "Malkov & Yashunin, arXiv", "minutes": 15, "note": "The original HNSW paper — read the abstract and look at the layered-graph figure." },
+        { "title": "ANN-Benchmarks", "url": "https://ann-benchmarks.com/", "kind": "interactive", "source": "ann-benchmarks.com", "minutes": 10, "note": "Real recall vs queries-per-second plots for many ANN libraries — the trade-off curve from this lesson, with data." },
+        { "title": "Product Quantization", "url": "https://www.pinecone.io/learn/series/faiss/product-quantization/", "kind": "article", "source": "Pinecone (Faiss series)", "minutes": 20, "note": "Visual intuition for how PQ compresses vectors into codes." }
+      ],
+      "quiz": [
+        {
+          "id": "m08-l3-q1",
+          "type": "single",
+          "question": "An ANN index returns 9 of the true 10 nearest neighbours on average. What is its recall@10?",
+          "options": ["0.09", "0.9", "9", "1.0"],
+          "answer": [1],
+          "explanation": "Recall@10 = found true neighbours ÷ 10 = 0.9."
+        },
+        {
+          "id": "m08-l3-q2",
+          "type": "single",
+          "question": "In IVF, what happens when you increase nprobe?",
+          "options": [
+            "Fewer clusters are created",
+            "More cells are scanned per query: higher recall, slower search",
+            "Vectors are compressed more",
+            "The graph gets more links"
+          ],
+          "answer": [1],
+          "explanation": "nprobe controls how many nearby cells are searched at query time. nlist sets the number of clusters; graph links are an HNSW concept."
+        },
+        {
+          "id": "m08-l3-q3",
+          "type": "single",
+          "question": "Which analogy best describes HNSW search?",
+          "options": [
+            "Looking up a word in a dictionary alphabetically",
+            "Taking motorways, then main roads, then side streets to reach a destination",
+            "Checking every house in the country",
+            "Flipping a coin"
+          ],
+          "answer": [1],
+          "explanation": "HNSW's sparse top layers act like long-range motorways and the dense bottom layer like local streets."
+        },
+        {
+          "id": "m08-l3-q4",
+          "type": "multi",
+          "question": "Which statements about HNSW are true? (Select all that apply.)",
+          "options": [
+            "It is a layered graph index",
+            "It is memory-hungry because it stores graph links in RAM",
+            "It always returns exact nearest neighbours",
+            "Its ef parameter trades speed for recall at query time"
+          ],
+          "answer": [0, 1, 3],
+          "explanation": "HNSW is approximate, not exact; the other three statements are correct."
+        },
+        {
+          "id": "m08-l3-q5",
+          "type": "truefalse",
+          "question": "Applying a metadata filter *after* retrieving the top-k nearest neighbours can return fewer results than requested, even if enough matching documents exist.",
+          "options": ["True", "False"],
+          "answer": [0],
+          "explanation": "True. Post-filtering discards non-matching results from an already small top-k, which is why filter strategy matters."
+        }
+      ]
+    },
+    {
+      "id": "m08-l4",
+      "title": "Chunking: size, overlap, structure and metadata",
+      "subtitle": "How you cut your documents decides what your search can ever find",
+      "minutes": 30,
+      "objectives": [
+        "Explain why documents are split into chunks before embedding",
+        "Compare fixed-size, recursive, structure-aware, semantic and LLM-based chunking",
+        "Reason about chunk size and overlap trade-offs using real evaluation results",
+        "Design useful metadata and explain contextual retrieval"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "You can have the best embedding model and the fastest index in the world, and still get terrible results — because of how you **chunked** your documents. Chunking is the unglamorous step everyone underestimates. Practitioners regularly report that fixing chunking improved their retrieval more than swapping models did."
+        },
+        {
+          "type": "heading",
+          "text": "Why chunk at all?"
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Embedding models have input limits** — some accept only 512 tokens, others several thousand; text beyond the limit is cut off.",
+            "**One vector can't represent a whole manual.** Embedding a 40-page document produces a blurry “average” of every topic in it, matching nothing specifically.",
+            "**Precision for the LLM.** In RAG (Module 9) you want to hand the model the exact paragraphs that answer the question, not 40 pages of noise — that costs tokens and invites “lost in the middle”.",
+            "**Citations.** Smaller units make it possible to point to the precise source passage."
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Index cards, not books",
+          "text": "Imagine researching with a box of index cards. If each card holds an entire book, finding the one fact you need is hopeless. If each card holds three random words, no card makes sense on its own. The art is making each card a **self-contained idea** — big enough to be meaningful, small enough to be specific."
+        },
+        {
+          "type": "heading",
+          "text": "Chunking strategies"
+        },
+        {
+          "type": "table",
+          "headers": ["Strategy", "How it works", "Good for / watch out"],
+          "rows": [
+            ["Fixed-size", "Cut every N tokens (or characters), often with overlap", "Simple and predictable; may cut mid-sentence or mid-table"],
+            ["Recursive", "Try to split on paragraphs, then sentences, then words, until pieces fit the size limit", "The popular default (e.g. LangChain's recursive splitter); respects natural boundaries"],
+            ["Structure-aware", "Split by document structure: Markdown/HTML headings, code functions, PDF sections, table rows", "Docs, code, manuals; requires good parsing"],
+            ["Semantic", "Embed sentences and cut where meaning shifts (similarity between neighbours drops)", "Topic-coherent chunks; more compute, variable sizes"],
+            ["LLM-based / agentic", "Ask an LLM to split the document into coherent, self-contained sections", "High quality, but slowest and most expensive at ingestion"]
+          ]
+        },
+        {
+          "type": "diagram",
+          "kind": "tree",
+          "title": "Recursive splitting, intuitively",
+          "caption": "Try the biggest natural boundary first; only split more finely when a piece is still too large.",
+          "root": {
+            "label": "Document (5,000 tokens)",
+            "children": [
+              {
+                "label": "Split on headings",
+                "children": [
+                  { "label": "Section A (350 tok)", "sub": "fits → keep as a chunk" },
+                  {
+                    "label": "Section B (1,400 tok)",
+                    "sub": "too big → split paragraphs",
+                    "children": [
+                      { "label": "Paragraphs B1–B3", "sub": "≈ 400 tok each" },
+                      { "label": "Long paragraph B4", "sub": "→ split on sentences" }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Size and overlap"
+        },
+        {
+          "type": "text",
+          "text": "**Chunk size** is a trade-off. Small chunks are precise but can lose context (“it increased by 12%” — *what* did?). Large chunks keep context but dilute the embedding and waste LLM tokens. **Overlap** repeats a little text between neighbouring chunks (say 10–20%) so that an idea straddling a boundary appears intact in at least one chunk — at the cost of duplicated storage and sometimes duplicated results."
+        },
+        {
+          "type": "linechart",
+          "title": "The chunk-size trade-off (illustrative)",
+          "caption": "As chunks grow, each retrieved chunk carries more surrounding context, but precision — the share of retrieved text that's actually relevant — falls. Many systems land somewhere around 200–800 tokens; test on your own data.",
+          "xLabel": "Chunk size (tokens)",
+          "yLabel": "Relative score",
+          "series": [
+            { "name": "Precision of retrieved text", "points": [[100, 90], [200, 82], [400, 65], [800, 42], [1600, 25]] },
+            { "name": "Context completeness", "points": [[100, 35], [200, 60], [400, 78], [800, 88], [1600, 93]] }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "What an evaluation actually found",
+          "text": "Chroma's 2024 chunking study measured token-level recall and precision across strategies. Recall stayed in a fairly narrow band (roughly 85–92%) across many settings, but precision varied hugely: a recursive splitter at 200 tokens with no overlap was consistently strong, while a popular default of 800-token chunks with 400-token overlap had good recall but very low precision — lots of irrelevant tokens retrieved. Smaller chunks improved efficiency; overlap helped recall mainly for small chunks. The authors note their dataset was small — the lesson is to measure, not to copy a magic number."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m08-l4-c1",
+            "type": "single",
+            "question": "Your retrieved chunks often contain the answer, but buried in lots of unrelated text, and LLM costs are high. Which change is most likely to help?",
+            "options": [
+              "Double the chunk size and add 50% overlap",
+              "Use smaller, structure-aware chunks so each one is focused on a single idea",
+              "Remove all metadata",
+              "Switch from cosine to Euclidean distance"
+            ],
+            "answer": [1],
+            "explanation": "Buried answers plus high token costs signal low precision — chunks are too big or poorly bounded. Bigger chunks make it worse; metadata and the distance metric don't address this."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Metadata: the secret weapon"
+        },
+        {
+          "type": "diagram",
+          "kind": "hub",
+          "title": "Metadata worth attaching to every chunk",
+          "caption": "Metadata enables filtering, permissions, freshness and citations — things pure similarity can't do.",
+          "center": "Chunk",
+          "items": [
+            { "label": "Source & URL", "sub": "for citations and links" },
+            { "label": "Title & section path", "sub": "e.g. Guide › Billing › Refunds" },
+            { "label": "Dates", "sub": "created / updated, for freshness" },
+            { "label": "Access control", "sub": "who may see it" },
+            { "label": "Type & product", "sub": "FAQ, API doc, ticket; Android/iOS" },
+            { "label": "Language", "sub": "for filtering or routing" }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Contextual retrieval: give chunks back their context"
+        },
+        {
+          "type": "text",
+          "text": "A chunk like “Revenue grew 3% over the previous quarter” is ambiguous on its own — which company, which quarter? In September 2024 Anthropic described **contextual retrieval**: before embedding, an LLM reads the whole document and writes a short note (typically 50–100 tokens) situating each chunk — “This chunk is from ACME's Q2 2023 SEC filing…” — which is prepended to the chunk for both the embedding and the BM25 index. Prompt caching made this affordable."
+        },
+        {
+          "type": "barchart",
+          "title": "Retrieval failure rate (top-20), Anthropic's 2024 experiments",
+          "caption": "Lower is better. Contextual embeddings cut failures by 35%; adding contextual BM25 by 49%; adding a reranker (Lesson 5) by 67%.",
+          "unit": "% of queries failing",
+          "bars": [
+            { "label": "Standard embeddings", "value": 5.7 },
+            { "label": "Contextual embeddings", "value": 3.7 },
+            { "label": "+ Contextual BM25", "value": 2.9 },
+            { "label": "+ Reranking", "value": 1.9 }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Related tricks you'll hear about",
+          "text": "**Parent-child (small-to-big) retrieval** — search small chunks for precision, then hand the LLM the larger parent section for context (Module 9). **Late chunking** (Jina AI, 2024) — embed the whole long document with a long-context model first, then pool token embeddings per chunk so each chunk's vector “remembers” its surroundings. **Heading prefixing** — a cheap version of contextual retrieval: prepend the document title and section path to every chunk."
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Garbage in, garbage out",
+          "text": "Many chunking “problems” are really **parsing** problems: PDFs with two columns read as interleaved lines, tables flattened into number soup, headers and footers repeated on every page, navigation menus scraped with every web page. Look at your actual chunks before tuning anything else."
+        },
+        {
+          "type": "flashcards",
+          "title": "Chunking vocabulary",
+          "cards": [
+            { "front": "Chunk", "back": "A piece of a document that gets its own embedding and is retrieved as a unit." },
+            { "front": "Chunk overlap", "back": "Text repeated between consecutive chunks so boundary-spanning ideas stay intact." },
+            { "front": "Recursive splitting", "back": "Splitting on the largest natural boundary first (sections, paragraphs, sentences) until pieces fit." },
+            { "front": "Semantic chunking", "back": "Cutting where the meaning shifts, detected by drops in similarity between neighbouring sentences." },
+            { "front": "Contextual retrieval", "back": "Prepending an LLM-written note that situates each chunk within its document before indexing." },
+            { "front": "Parent-child retrieval", "back": "Search small chunks, but return their larger parent section to the LLM." }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "“What's your chunking strategy?” is the first question in any RAG debugging session. “512 with 50 overlap” = chunk size and overlap in tokens. “Chunks are too big, the signal gets diluted” = embedding averages too many topics. “We use the recursive splitter” = LangChain-style default. “Contextual chunking” = contextual retrieval. “Ingestion pipeline” = parse → clean → chunk → enrich → embed → index."
+        },
+        {
+          "type": "reflect",
+          "prompt": "You're indexing your company's Android and iOS developer docs (Markdown with headings, code blocks and tables). Propose a chunking strategy and the metadata you'd attach.",
+          "answer": "Structure-aware splitting on Markdown headings, keeping each code block and table intact within its section; recursively split long sections by paragraph to stay around a few hundred tokens, with modest overlap only where splits fall inside prose. Prefix each chunk with the document title and heading path (“Payments SDK › Android › Handling errors”) as cheap context. Metadata: platform (android/ios), SDK version, doc URL and anchor, last-updated date, doc type (guide, API reference, changelog), and visibility (public/internal). Then evaluate with real developer questions."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Recap:** chunking exists because of embedding limits, blurry whole-document vectors, LLM precision and citations.",
+            "Strategies: fixed-size, recursive, structure-aware, semantic and LLM-based — recursive/structure-aware are strong defaults.",
+            "Smaller chunks raise precision; larger ones keep context; overlap helps boundary cases. Measure on your data.",
+            "Metadata enables filters, permissions, freshness and citations.",
+            "Contextual retrieval re-attaches document context to chunks and measurably reduces retrieval failures."
+          ]
+        }
+      ],
+      "terms": [
+        { "term": "Chunking", "definition": "Splitting documents into smaller pieces that are embedded and retrieved individually." },
+        { "term": "Chunk size", "definition": "The length of each chunk, usually measured in tokens." },
+        { "term": "Chunk overlap", "definition": "The amount of text shared between consecutive chunks to avoid cutting ideas in half." },
+        { "term": "Recursive character splitting", "definition": "Splitting text using a hierarchy of separators (sections, paragraphs, sentences, words) until chunks fit a size limit." },
+        { "term": "Structure-aware chunking", "definition": "Splitting along a document's own structure, such as headings, code blocks or table rows." },
+        { "term": "Semantic chunking", "definition": "Placing chunk boundaries where the topic changes, detected via embedding similarity." },
+        { "term": "Contextual retrieval", "definition": "Anthropic's technique of prepending LLM-generated, document-aware context to each chunk before embedding and keyword indexing." },
+        { "term": "Late chunking", "definition": "Embedding a long document as a whole and then pooling token embeddings per chunk so chunk vectors keep document context." },
+        { "term": "Ingestion pipeline", "definition": "The offline process that parses, cleans, chunks, enriches, embeds and indexes documents." }
+      ],
+      "resources": [
+        { "title": "Chunking Strategies for LLM Applications", "url": "https://www.pinecone.io/learn/chunking-strategies/", "kind": "article", "source": "Pinecone", "minutes": 20, "note": "A clear tour of fixed, recursive, structure-aware and semantic chunking with trade-offs." },
+        { "title": "Evaluating Chunking Strategies for Retrieval", "url": "https://www.trychroma.com/research/evaluating-chunking", "kind": "paper", "source": "Chroma Research", "minutes": 25, "note": "The empirical study cited in this lesson — great for seeing how much defaults matter." },
+        { "title": "Introducing Contextual Retrieval", "url": "https://www.anthropic.com/news/contextual-retrieval", "kind": "article", "source": "Anthropic", "minutes": 15, "note": "The source of the failure-rate numbers; also a neat explanation of combining embeddings, BM25 and reranking." },
+        { "title": "Chunking Strategies to Improve Your RAG Performance", "url": "https://weaviate.io/blog/chunking-strategies-for-rag", "kind": "article", "source": "Weaviate", "minutes": 20, "note": "Another practical overview including late chunking and agentic chunking." },
+        { "title": "Late Chunking in Long-Context Embedding Models", "url": "https://jina.ai/news/late-chunking-in-long-context-embedding-models/", "kind": "article", "source": "Jina AI", "minutes": 15, "note": "Explains the late-chunking idea with clear diagrams." }
+      ],
+      "quiz": [
+        {
+          "id": "m08-l4-q1",
+          "type": "multi",
+          "question": "Why do we split documents into chunks before embedding? (Select all that apply.)",
+          "options": [
+            "Embedding models have input length limits",
+            "A single vector for a long document blurs many topics together",
+            "Smaller units let the LLM receive just the relevant passages and enable precise citations",
+            "Vector databases cannot store long text at all"
+          ],
+          "answer": [0, 1, 2],
+          "explanation": "Limits, blurry averages, precision and citations are the reasons. Databases can store long text as metadata; that isn't the motivation."
+        },
+        {
+          "id": "m08-l4-q2",
+          "type": "single",
+          "question": "What's the main purpose of chunk overlap?",
+          "options": [
+            "To make the index smaller",
+            "To ensure ideas that cross a chunk boundary appear intact in at least one chunk",
+            "To speed up embedding",
+            "To replace metadata"
+          ],
+          "answer": [1],
+          "explanation": "Overlap protects boundary-spanning content, at the cost of some duplication."
+        },
+        {
+          "id": "m08-l4-q3",
+          "type": "single",
+          "question": "In contextual retrieval, what is added to each chunk before indexing?",
+          "options": [
+            "A random ID",
+            "A short LLM-written explanation of where the chunk fits in its source document",
+            "The full original document",
+            "The user's previous queries"
+          ],
+          "answer": [1],
+          "explanation": "An LLM generates 50–100 tokens of situating context which is prepended for both embedding and BM25."
+        },
+        {
+          "id": "m08-l4-q4",
+          "type": "truefalse",
+          "question": "Larger chunks always give better retrieval because they contain more context.",
+          "options": ["True", "False"],
+          "answer": [1],
+          "explanation": "False. Larger chunks dilute embeddings and lower precision; the right size depends on content and must be tested."
+        },
+        {
+          "id": "m08-l4-q5",
+          "type": "single",
+          "question": "Which chunking approach places boundaries where the topic changes, using embedding similarity between neighbouring sentences?",
+          "options": ["Fixed-size chunking", "Semantic chunking", "Recursive character splitting", "Late chunking"],
+          "answer": [1],
+          "explanation": "Semantic chunking cuts at drops in similarity. Fixed-size and recursive use length and separators; late chunking is about embedding the whole document first."
+        }
+      ]
+    },
+    {
+      "id": "m08-l5",
+      "title": "Hybrid search and reranking",
+      "subtitle": "Combine keyword and vector retrieval, then let a smarter model put the best results on top",
+      "minutes": 30,
+      "objectives": [
+        "Explain hybrid search and how results are fused, including Reciprocal Rank Fusion",
+        "Contrast bi-encoders and cross-encoders and explain why rerankers are more accurate but slower",
+        "Describe the two-stage retrieve-then-rerank funnel and where ColBERT fits",
+        "Name common reranking options and decide when reranking is worth it"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Lesson 1 ended with a cliffhanger: keyword search nails exact identifiers, semantic search nails meaning, and real users send both kinds of query. The production answer is almost always **hybrid search** — run both, merge the results — followed by **reranking**, where a more careful model re-scores the shortlist. Together they're one of the cheapest, biggest quality wins in search and RAG."
+        },
+        {
+          "type": "heading",
+          "text": "Hybrid search: two retrievers, one list"
+        },
+        {
+          "type": "diagram",
+          "kind": "graph",
+          "title": "Hybrid retrieval",
+          "caption": "The query goes to both retrievers in parallel; their ranked lists are fused into one.",
+          "height": 55,
+          "nodes": [
+            { "id": "q", "label": "Query", "x": 6, "y": 50 },
+            { "id": "bm", "label": "BM25 / keyword", "sub": "top 50 by lexical match", "x": 38, "y": 18 },
+            { "id": "vec", "label": "Vector search", "sub": "top 50 by meaning", "x": 38, "y": 82 },
+            { "id": "f", "label": "Fusion (RRF)", "sub": "merge ranked lists", "x": 68, "y": 50 },
+            { "id": "out", "label": "Hybrid results", "x": 94, "y": 50 }
+          ],
+          "edges": [
+            { "from": "q", "to": "bm" },
+            { "from": "q", "to": "vec" },
+            { "from": "bm", "to": "f" },
+            { "from": "vec", "to": "f" },
+            { "from": "f", "to": "out" }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "The tricky part is merging: BM25 scores (like 14.2) and cosine similarities (like 0.83) live on completely different scales. Two approaches dominate. **Weighted score fusion** normalises both scores and mixes them with a weight (often called alpha: 0 = pure keyword, 1 = pure vector). **Reciprocal Rank Fusion (RRF)** ignores the raw scores and uses only *ranks*: each document gets 1 ÷ (k + rank) from each list it appears in, summed, with k usually 60. It was proposed by Cormack, Clarke and Büttcher in 2009 and is popular because it needs no tuning."
+        },
+        {
+          "type": "table",
+          "headers": ["Document", "BM25 rank", "Vector rank", "RRF score (k = 60)", "Final"],
+          "rows": [
+            ["Doc B", "2", "1", "1/62 + 1/61 ≈ 0.0325", "1st"],
+            ["Doc A", "1", "3", "1/61 + 1/63 ≈ 0.0323", "2nd"],
+            ["Doc D", "—", "2", "1/62 ≈ 0.0161", "3rd"],
+            ["Doc C", "5", "—", "1/65 ≈ 0.0154", "4th"]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Two judges, one podium",
+          "text": "Two judges rank the same contestants using very different scoring scales — one marks out of 100, the other out of 6. Averaging raw marks would be meaningless. RRF just asks: “Where did each judge place them?” A contestant ranked highly by *both* judges wins, even if neither ranked them first."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m08-l5-c1",
+            "type": "single",
+            "question": "Why does Reciprocal Rank Fusion use ranks instead of raw scores?",
+            "options": [
+              "Ranks are faster to compute than scores",
+              "BM25 and vector similarity scores are on incomparable scales; ranks sidestep normalisation",
+              "Raw scores are always zero",
+              "Ranks make search exact"
+            ],
+            "answer": [1],
+            "explanation": "Different retrievers produce scores on different scales and distributions. Using ranks avoids fragile normalisation and works without tuning."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Reranking: a second, smarter opinion"
+        },
+        {
+          "type": "text",
+          "text": "Retrieval models (bi-encoders, BM25) must be fast because they search millions of documents, so they compare a query and a document only through precomputed representations. A **reranker** works on a shortlist — say the top 50–200 candidates — and can afford a much more expensive model: a **cross-encoder** that reads the query and the document *together* and outputs a relevance score."
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Bi-encoder (retrieval)",
+            "points": [
+              "Encodes query and document separately",
+              "Document vectors precomputed once",
+              "Compare with a cheap dot product: scales to billions",
+              "Misses fine-grained interactions between query and text"
+            ]
+          },
+          "right": {
+            "title": "Cross-encoder (reranker)",
+            "points": [
+              "Reads query + document together in one pass",
+              "Attention connects every query word to every document word",
+              "Much more accurate relevance judgements",
+              "Must run per candidate at query time: only feasible on a shortlist"
+            ]
+          }
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "CV screening vs interviews",
+          "text": "Hiring for one role with 5,000 applicants: a keyword-and-summary screen (retrieval) quickly narrows to 50 CVs. Then someone actually reads each CV carefully against the job description (reranking) to pick the top 5 for interviews. Nobody reads all 5,000 carefully — and nobody hires straight from the keyword screen."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "The retrieve-then-rerank funnel",
+          "caption": "Each stage looks at fewer items with a more expensive, more accurate method.",
+          "items": [
+            { "label": "Corpus", "sub": "millions of chunks" },
+            { "label": "Hybrid retrieval", "sub": "BM25 + vectors → ~100–200" },
+            { "label": "Fusion", "sub": "RRF merged candidates" },
+            { "label": "Reranker", "sub": "cross-encoder → top 5–20" },
+            { "label": "User or LLM", "sub": "results page or RAG context" }
+          ]
+        },
+        {
+          "type": "barchart",
+          "title": "Reranking in Anthropic's contextual retrieval tests",
+          "caption": "Retrieval failure rate (top-20). They retrieved 150 candidates, reranked them and kept the top 20. Lower is better.",
+          "unit": "% failing",
+          "bars": [
+            { "label": "Contextual embeddings + BM25", "value": 2.9 },
+            { "label": "… + reranker", "value": 1.9 }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Your reranking options"
+        },
+        {
+          "type": "table",
+          "headers": ["Option", "What it is", "Notes"],
+          "rows": [
+            ["Hosted rerank APIs", "Cohere Rerank, Voyage AI rerankers, Jina rerankers and others", "Send query + candidates, get scores back; easy to adopt, usually multilingual"],
+            ["Open-source cross-encoders", "e.g. BAAI's BGE rerankers, MS MARCO cross-encoders via Sentence Transformers", "Self-host for privacy and cost control"],
+            ["Late interaction (ColBERT)", "Stores a vector per token; scores via token-level matching (“MaxSim”)", "Middle ground: more precise than bi-encoders, cheaper than cross-encoders; larger index"],
+            ["LLM as reranker", "Ask an LLM to score or order candidates", "Flexible and strong but slower and costlier; useful for small candidate sets"]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Reranking costs latency",
+          "text": "A cross-encoder scoring 100 candidates can add tens to hundreds of milliseconds, depending on model size and hardware. For type-ahead search that may be too slow; for RAG answers taking seconds anyway, it's usually a bargain. Tune the shortlist size: reranking 1,000 candidates rarely beats reranking 100 by much."
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Rerankers enable smarter thresholds",
+          "text": "Cross-encoder scores are much better calibrated for relevance than raw cosine similarity. That lets you set a cut-off (“drop anything below this relevance”) so an LLM receives 3 strong passages instead of 20 mediocre ones — or nothing at all, triggering an honest “I couldn't find that” answer."
+        },
+        {
+          "type": "order",
+          "title": "Build the pipeline",
+          "prompt": "Order the stages of a hybrid search with reranking.",
+          "items": [
+            "Embed the user's query",
+            "Run BM25 and vector search in parallel",
+            "Fuse the two ranked lists with RRF",
+            "Rerank the top candidates with a cross-encoder",
+            "Return the top few results (or pass them to the LLM)"
+          ]
+        },
+        {
+          "type": "match",
+          "title": "Match the term",
+          "pairs": [
+            { "left": "Hybrid search", "right": "Combining keyword and vector retrieval" },
+            { "left": "RRF", "right": "Merging lists by summing 1/(k + rank)" },
+            { "left": "Cross-encoder", "right": "Reads query and document together to score relevance" },
+            { "left": "ColBERT", "right": "Late interaction using per-token vectors" },
+            { "left": "Alpha", "right": "Weight balancing keyword vs vector scores" }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "“We do hybrid with RRF, then Cohere rerank on the top 100” = the standard modern stack in one sentence. “Two-stage retrieval” = retrieve then rerank. “First-stage recall, second-stage precision” = the retriever must not miss things; the reranker sorts them. “Late interaction” = ColBERT-style. “Alpha 0.5” = equal keyword/vector weighting. “Reranker as a relevance gate” = thresholding on reranker scores."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Your RAG assistant answers well when the right chunk is in the top 5, but often the right chunk is at position 30–60. Which part of today's lesson would you add first, and why?",
+          "answer": "Add a reranker: the retriever *is* finding the right chunk (it's in the top 60), so recall is fine — the problem is ordering. Retrieve ~100 candidates, rerank with a cross-encoder, and pass the top 5. If the right chunk sometimes isn't in the top 100 at all, that's a first-stage recall problem: then add hybrid search (e.g. BM25 for identifiers) or fix chunking."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Recap:** hybrid search runs keyword and vector retrieval together and fuses the results.",
+            "RRF fuses by rank (1 ÷ (k + rank)), avoiding incompatible score scales; weighted fusion uses a tunable alpha.",
+            "Bi-encoders are fast and precomputable; cross-encoders read query + doc together and are more accurate but slower.",
+            "The standard funnel: retrieve many cheaply, rerank a shortlist carefully, keep the best few.",
+            "Rerankers improve ordering and enable relevance thresholds; they can't fix documents the retriever never found."
+          ]
+        }
+      ],
+      "terms": [
+        { "term": "Hybrid search", "definition": "Combining keyword (sparse) and vector (dense) retrieval and merging their results." },
+        { "term": "Reciprocal Rank Fusion (RRF)", "definition": "A method that merges ranked lists by summing 1 ÷ (k + rank) for each document across lists." },
+        { "term": "Weighted score fusion", "definition": "Merging normalised scores from different retrievers using a tunable weight (alpha)." },
+        { "term": "Reranker", "definition": "A model that re-scores a shortlist of retrieved candidates to improve their order." },
+        { "term": "Cross-encoder", "definition": "A model that processes the query and a document together to output a relevance score." },
+        { "term": "Two-stage retrieval", "definition": "Fast, broad first-stage retrieval followed by slower, precise reranking." },
+        { "term": "ColBERT / late interaction", "definition": "A retrieval approach storing per-token embeddings and matching them token-by-token at query time." },
+        { "term": "Relevance threshold", "definition": "A minimum reranker score below which results are discarded." }
+      ],
+      "resources": [
+        { "title": "Rerankers and Two-Stage Retrieval", "url": "https://www.pinecone.io/learn/series/rag/rerankers/", "kind": "article", "source": "Pinecone", "minutes": 20, "note": "Clear explanation of why bi-encoders lose information and how cross-encoders recover it." },
+        { "title": "Hybrid Search Explained", "url": "https://weaviate.io/blog/hybrid-search-explained", "kind": "article", "source": "Weaviate", "minutes": 15, "note": "Walks through sparse + dense fusion, RRF and the alpha parameter with examples." },
+        { "title": "Rerank overview", "url": "https://docs.cohere.com/docs/rerank-overview", "kind": "docs", "source": "Cohere", "minutes": 10, "note": "How a hosted reranker is used conceptually: query + documents in, relevance scores out." },
+        { "title": "Retrieve & Re-Rank", "url": "https://www.sbert.net/examples/applications/retrieve_rerank/README.html", "kind": "docs", "source": "Sentence Transformers", "minutes": 15, "note": "The classic diagram and explanation of bi-encoder retrieval plus cross-encoder reranking." },
+        { "title": "Reciprocal Rank Fusion outperforms Condorcet and individual rank learning methods", "url": "https://plg.uwaterloo.ca/~gvcormac/cormacksigir09-rrf.pdf", "kind": "paper", "source": "Cormack, Clarke & Büttcher (SIGIR 2009)", "minutes": 10, "note": "The short original RRF paper — two pages, surprisingly readable." }
+      ],
+      "quiz": [
+        {
+          "id": "m08-l5-q1",
+          "type": "single",
+          "question": "Doc X is ranked 1st by BM25 and absent from vector results; Doc Y is ranked 3rd in both. With RRF (k = 60), which ranks higher?",
+          "options": [
+            "Doc X, because it was ranked first somewhere",
+            "Doc Y, because 1/63 + 1/63 ≈ 0.0317 beats 1/61 ≈ 0.0164",
+            "They tie",
+            "RRF can't handle missing documents"
+          ],
+          "answer": [1],
+          "explanation": "RRF rewards consistent presence across lists. Y gets two contributions; X only one."
+        },
+        {
+          "id": "m08-l5-q2",
+          "type": "single",
+          "question": "Why can't we use a cross-encoder to search the whole corpus directly?",
+          "options": [
+            "Cross-encoders can't read text",
+            "It must run the model on every query–document pair at query time, which is far too slow for millions of documents",
+            "Cross-encoders only work with BM25",
+            "They require GPUs that don't exist"
+          ],
+          "answer": [1],
+          "explanation": "Cross-encoders can't precompute document representations, so cost grows with corpus size per query. That's why they rerank shortlists."
+        },
+        {
+          "id": "m08-l5-q3",
+          "type": "multi",
+          "question": "Which are benefits of adding a reranker? (Select all that apply.)",
+          "options": [
+            "Better ordering of the most relevant results",
+            "Better-calibrated scores for relevance thresholds",
+            "Finding documents the first-stage retriever missed entirely",
+            "Fewer, better passages sent to the LLM"
+          ],
+          "answer": [0, 1, 3],
+          "explanation": "Rerankers improve order, calibration and context quality. They only see what retrieval returned, so they can't recover missed documents."
+        },
+        {
+          "id": "m08-l5-q4",
+          "type": "truefalse",
+          "question": "In weighted hybrid fusion, alpha = 0 typically means pure keyword search and alpha = 1 pure vector search.",
+          "options": ["True", "False"],
+          "answer": [0],
+          "explanation": "True in the common convention (e.g. Weaviate). Always check your engine's docs, as conventions can differ."
+        },
+        {
+          "id": "m08-l5-q5",
+          "type": "single",
+          "question": "Where does ColBERT sit between bi-encoders and cross-encoders?",
+          "options": [
+            "It's identical to BM25",
+            "It stores per-token vectors and matches them at query time — more precise than a bi-encoder, cheaper than a cross-encoder",
+            "It's a type of vector database",
+            "It's a chunking strategy"
+          ],
+          "answer": [1],
+          "explanation": "ColBERT's late interaction keeps token-level detail while allowing precomputation of document token vectors."
+        }
+      ]
+    },
+    {
+      "id": "m08-l6",
+      "title": "Putting it together: designing a semantic search system",
+      "subtitle": "From messy documents to fast, relevant, permission-aware results — and how to know it works",
+      "minutes": 30,
+      "objectives": [
+        "Sketch the full architecture: ingestion pipeline and query pipeline",
+        "Make the key design decisions (embedding model, chunking, store, hybrid, reranking) with clear reasons",
+        "Evaluate retrieval with recall@k, MRR and nDCG and a golden query set",
+        "Plan for production concerns: freshness, permissions, re-embedding, latency and cost"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Time to wear the architect's hat. Your company asks for “a search that actually understands what people mean” across its help centre, internal docs and resolved support tickets — and they'll later want an AI assistant on top (Module 9). Everything from this module now snaps together. Let's design it the way a senior engineer would: pipelines, decisions, evaluation, operations."
+        },
+        {
+          "type": "heading",
+          "text": "Two pipelines"
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "Ingestion pipeline (offline, continuous)",
+          "caption": "Runs when documents are added or changed. Most quality problems are born here.",
+          "items": [
+            { "label": "Connectors", "sub": "help centre, wiki, tickets" },
+            { "label": "Parse & clean", "sub": "HTML/PDF → text, strip boilerplate" },
+            { "label": "Chunk & enrich", "sub": "structure-aware + metadata" },
+            { "label": "Embed", "sub": "dense (+ sparse) vectors" },
+            { "label": "Index", "sub": "vector index + BM25 index" }
+          ]
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "Query pipeline (online, every search)",
+          "caption": "Runs within the user's latency budget — often a few hundred milliseconds for search.",
+          "items": [
+            { "label": "Query understanding", "sub": "clean, detect filters, maybe rewrite" },
+            { "label": "Permission filter", "sub": "only what this user may see" },
+            { "label": "Hybrid retrieval", "sub": "BM25 + vectors, fused" },
+            { "label": "Rerank", "sub": "cross-encoder on top ~100" },
+            { "label": "Results", "sub": "snippets, links, or to an LLM" }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "The key design decisions"
+        },
+        {
+          "type": "table",
+          "headers": ["Decision", "Sensible default", "When to deviate"],
+          "rows": [
+            ["Embedding model", "A strong general model from a reputable provider or MTEB's top open models; multilingual if users are", "Specialised domains (code, legal, medical) or strict privacy → self-hosted or fine-tuned model"],
+            ["Chunking", "Structure-aware/recursive, a few hundred tokens, title + section path prefix", "Very short docs (FAQs, tickets) → one chunk per doc"],
+            ["Store", "Existing Postgres (pgvector) or search engine at small/medium scale", "Hundreds of millions of vectors, heavy multi-tenancy → dedicated vector DB"],
+            ["Retrieval", "Hybrid (BM25 + dense) with RRF", "Purely conversational queries with no identifiers → dense may suffice"],
+            ["Reranking", "Cross-encoder on the top ~50–150", "Strict latency budgets (type-ahead) → skip or use a tiny reranker"],
+            ["Permissions", "Filter by access metadata inside the query", "Never “retrieve then hide” on the client"]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Permissions are not optional",
+          "text": "If an intern can find the CEO's compensation memo through semantic search, you have a data breach, not a search feature. Store access-control metadata on every chunk, filter **in the retrieval query**, keep it in sync when permissions change, and test it explicitly. This becomes even more critical once an LLM summarises results (Module 11 covers data leakage)."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "A restaurant kitchen",
+          "text": "The ingestion pipeline is prep work done before service: washing, chopping, labelling containers (parse, chunk, add metadata). The query pipeline is service: an order comes in and must be plated in minutes from what's prepped. Sloppy prep can't be fixed during service — and a great chef can't save mislabelled ingredients."
+        },
+        {
+          "type": "heading",
+          "text": "How do you know it's good? Evaluation"
+        },
+        {
+          "type": "text",
+          "text": "Build a **golden set**: 50–200 realistic queries (from search logs, support tickets, or written by experts — LLMs can help draft them) each labelled with the documents that should be found. Then measure retrieval offline every time you change chunking, models or settings. Without this, you're tuning by vibes."
+        },
+        {
+          "type": "table",
+          "headers": ["Metric", "Question it answers", "Intuition"],
+          "rows": [
+            ["Recall@k", "Did the relevant docs appear anywhere in the top k?", "Crucial for RAG: the LLM can't use what wasn't retrieved"],
+            ["Precision@k", "What fraction of the top k is relevant?", "How much noise users or the LLM must wade through"],
+            ["MRR (mean reciprocal rank)", "How high is the first relevant result?", "1st place → 1, 2nd → 0.5, 4th → 0.25; averaged over queries"],
+            ["nDCG@k", "Are the most relevant docs near the very top?", "Rewards graded relevance and penalises good results placed low"],
+            ["Online metrics", "Do real users succeed?", "Click-through, reformulation rate, “no results”, ticket deflection, A/B tests"]
+          ]
+        },
+        {
+          "type": "linechart",
+          "title": "Recall@k as the system improves (illustrative)",
+          "caption": "A typical progression on a golden set. Hybrid retrieval lifts recall across the board; reranking mostly lifts the very top positions, which is what users and LLMs actually see.",
+          "xLabel": "k (results considered)",
+          "yLabel": "Recall@k (%)",
+          "series": [
+            { "name": "BM25 only", "points": [[1, 38], [3, 55], [5, 62], [10, 70], [20, 77]] },
+            { "name": "Dense only", "points": [[1, 42], [3, 60], [5, 68], [10, 76], [20, 82]] },
+            { "name": "Hybrid (RRF)", "points": [[1, 48], [3, 67], [5, 75], [10, 84], [20, 90]] },
+            { "name": "Hybrid + rerank", "points": [[1, 63], [3, 80], [5, 86], [10, 89], [20, 90]] }
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m08-l6-c1",
+            "type": "single",
+            "question": "For a query, the first relevant result appears at position 4. What is that query's reciprocal rank?",
+            "options": ["4", "0.25", "0.4", "1"],
+            "answer": [1],
+            "explanation": "Reciprocal rank = 1 ÷ position of the first relevant result = 1/4 = 0.25. MRR averages this across all queries."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Running it in production"
+        },
+        {
+          "type": "steps",
+          "title": "Operational concerns checklist",
+          "steps": [
+            { "title": "Freshness", "text": "Process changes incrementally (webhooks or change feeds), re-chunk and re-embed only changed documents, and delete chunks of removed documents — stale chunks are a silent source of wrong answers." },
+            { "title": "Versioning", "text": "Store the embedding model and chunking version with each vector. Upgrading the model means a full re-embed, ideally into a new index you swap in once it's evaluated (blue/green)." },
+            { "title": "Latency budget", "text": "Embed the query (~tens of ms with an API), retrieval (~tens of ms), reranking (~tens to hundreds of ms). Measure p95, not just averages; cache popular queries." },
+            { "title": "Cost", "text": "One-off embedding of the corpus is usually cheap; recurring costs are hosting the index (RAM!), reranking and query embedding at volume." },
+            { "title": "Observability", "text": "Log queries, retrieved IDs, scores and clicks. Zero-result and low-score queries are your to-do list." },
+            { "title": "Feedback loop", "text": "Turn failed queries from logs into new golden-set entries; re-run evals before every change ships." }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Start simple, add complexity with evidence",
+          "text": "A good path: (1) BM25 baseline + golden set, (2) add dense retrieval → hybrid, (3) fix chunking and metadata by inspecting failures, (4) add a reranker, (5) consider contextual retrieval or fine-tuned embeddings only if metrics demand it. Each step should move a number you measured."
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "From search to RAG",
+          "text": "Everything you designed here is the “R” in RAG. In Module 9 the top results won't go to a results page; they'll go into an LLM's prompt as grounding. That raises the stakes: a result at position 8 that a human would scroll past may now be silently ignored by the model or, worse, a wrong chunk may be confidently quoted. Retrieval quality is answer quality."
+        },
+        {
+          "type": "order",
+          "title": "Order the build plan",
+          "prompt": "Arrange a sensible sequence for building the system.",
+          "items": [
+            "Collect realistic queries and label relevant documents (golden set)",
+            "Build the ingestion pipeline and a BM25 baseline; measure it",
+            "Add embeddings and hybrid retrieval; compare metrics",
+            "Inspect failures and improve chunking and metadata",
+            "Add a reranker and tune the shortlist size",
+            "Ship with logging, then feed failed queries back into the golden set"
+          ]
+        },
+        {
+          "type": "flashcards",
+          "title": "System design vocabulary",
+          "cards": [
+            { "front": "Golden set", "back": "A curated list of realistic queries with known relevant documents, used to evaluate retrieval." },
+            { "front": "Recall@k", "back": "The share of relevant documents found within the top k results." },
+            { "front": "MRR", "back": "Mean reciprocal rank: average of 1 ÷ (position of first relevant result)." },
+            { "front": "nDCG", "back": "Normalised discounted cumulative gain: rewards placing the most relevant results highest." },
+            { "front": "Re-indexing / re-embedding", "back": "Rebuilding vectors for the whole corpus, e.g. after changing the embedding model." },
+            { "front": "p95 latency", "back": "The latency that 95% of requests beat — the slow tail users notice." }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "“What's our recall@10 on the golden set?” = the core health metric. “It's a retrieval problem, not a generation problem” = the LLM never got the right chunk. “Blue/green re-index” = build a new index beside the old one and switch over. “ACL filtering” = permission-aware retrieval (access control lists). “Zero-result rate” = share of queries returning nothing. “Offline vs online eval” = golden-set metrics vs real-user behaviour."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Design exercise: an e-commerce app wants semantic product search across 2 million products in 5 languages. Users search by both descriptions (“warm waterproof jacket for kids”) and exact codes (“SKU 88-1932”). Sketch your choices for embedding model, chunking, store, retrieval, reranking and evaluation.",
+          "answer": "Embedding: a multilingual embedding model (check MTEB multilingual results), one chunk per product built from title + key attributes + description, with metadata for category, price, size, stock, language/market. Store: at 2M items, pgvector or the existing search engine could work; a dedicated vector DB if filters and traffic are heavy. Retrieval: hybrid — BM25 handles SKUs, brand names and sizes; dense handles descriptive queries; fuse with RRF; apply structured filters (in stock, market) in the query. Reranking: a fast multilingual cross-encoder on the top ~50, within a tight latency budget. Evaluation: golden queries per language from search logs, recall@k and nDCG offline, then A/B test on click-through and add-to-cart rate."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Recap:** a semantic search system = offline ingestion pipeline + online query pipeline.",
+            "Sensible defaults: structure-aware chunks with metadata, hybrid retrieval with RRF, cross-encoder reranking, permission filtering in the query.",
+            "Evaluate with a golden set using recall@k, precision@k, MRR and nDCG, then validate online.",
+            "Production needs freshness, versioned embeddings, latency budgets, cost control and logging-driven improvement.",
+            "Retrieval quality directly limits answer quality in RAG — which is exactly where Module 9 picks up."
+          ]
+        }
+      ],
+      "terms": [
+        { "term": "Ingestion pipeline", "definition": "The offline process that turns raw sources into indexed chunks: connect, parse, clean, chunk, enrich, embed, index." },
+        { "term": "Query pipeline", "definition": "The online steps executed for each search: understand, filter, retrieve, fuse, rerank, return." },
+        { "term": "Golden set", "definition": "A labelled set of representative queries and their relevant documents, used for repeatable evaluation." },
+        { "term": "Precision@k", "definition": "The fraction of the top k results that are relevant." },
+        { "term": "Mean reciprocal rank (MRR)", "definition": "The average over queries of 1 divided by the rank of the first relevant result." },
+        { "term": "nDCG", "definition": "A ranking metric that rewards highly relevant results appearing near the top, normalised to 0–1." },
+        { "term": "ACL filtering", "definition": "Restricting retrieval to documents the current user is allowed to access, using access-control metadata." },
+        { "term": "Blue/green re-index", "definition": "Building a new index alongside the live one and switching traffic once it is validated." },
+        { "term": "Zero-result rate", "definition": "The share of queries returning no results — a key signal for search quality problems." }
+      ],
+      "resources": [
+        { "title": "Evaluation Measures in Information Retrieval", "url": "https://www.pinecone.io/learn/offline-evaluation/", "kind": "article", "source": "Pinecone", "minutes": 20, "note": "Clear explanations of recall@k, MRR, MAP and nDCG with worked examples." },
+        { "title": "Retrieval Evaluation Metrics", "url": "https://weaviate.io/blog/retrieval-evaluation-metrics", "kind": "article", "source": "Weaviate", "minutes": 15, "note": "A second, visual take on the same metrics, oriented towards vector search." },
+        { "title": "Systematically Improving Your RAG", "url": "https://jxnl.co/writing/2024/05/22/systematically-improving-your-rag/", "kind": "article", "source": "Jason Liu", "minutes": 20, "note": "A practitioner's playbook: start with retrieval evals, synthetic queries, then iterate — exactly this lesson's mindset." },
+        { "title": "MTEB Leaderboard", "url": "https://huggingface.co/spaces/mteb/leaderboard", "kind": "interactive", "source": "Hugging Face", "minutes": 10, "note": "Compare embedding models by task and language when choosing yours (recall Module 4)." },
+        { "title": "Vector search filtering guide", "url": "https://qdrant.tech/articles/vector-search-filtering/", "kind": "article", "source": "Qdrant", "minutes": 15, "note": "How filtering interacts with ANN indexes — relevant for permissions and multi-tenancy." }
+      ],
+      "quiz": [
+        {
+          "id": "m08-l6-q1",
+          "type": "single",
+          "question": "Your RAG answers are wrong for a query, and logs show the right document isn't in the top 20 retrieved. Which metric captures this failure most directly?",
+          "options": ["Recall@20", "p95 latency", "Temperature", "Zero-result rate"],
+          "answer": [0],
+          "explanation": "Recall@k measures whether relevant documents were retrieved at all within the top k — here they weren't."
+        },
+        {
+          "id": "m08-l6-q2",
+          "type": "single",
+          "question": "What's the correct way to enforce document permissions in semantic search?",
+          "options": [
+            "Retrieve everything, then hide restricted results in the app UI",
+            "Store access metadata on chunks and filter inside the retrieval query",
+            "Rely on the LLM to refuse to mention restricted content",
+            "Use a separate embedding model per user"
+          ],
+          "answer": [1],
+          "explanation": "Filtering at retrieval time ensures restricted chunks never leave the store. UI hiding and LLM instructions leak easily."
+        },
+        {
+          "id": "m08-l6-q3",
+          "type": "multi",
+          "question": "Which belong in the ingestion pipeline rather than the query pipeline? (Select all that apply.)",
+          "options": ["Parsing PDFs and HTML", "Chunking and attaching metadata", "Reranking candidates for a user's query", "Embedding documents"],
+          "answer": [0, 1, 3],
+          "explanation": "Parsing, chunking and document embedding happen offline. Reranking runs per query online."
+        },
+        {
+          "id": "m08-l6-q4",
+          "type": "truefalse",
+          "question": "When you switch to a new embedding model, a safe approach is to build a fresh index alongside the old one, evaluate it on the golden set, then switch traffic over.",
+          "options": ["True", "False"],
+          "answer": [0],
+          "explanation": "True — a blue/green re-index avoids mixing incompatible vectors and lets you verify quality before cutover."
+        },
+        {
+          "id": "m08-l6-q5",
+          "type": "single",
+          "question": "Over three queries, the first relevant result appears at positions 1, 2 and 4. What is the MRR?",
+          "options": ["About 0.58", "About 2.33", "0.25", "1.0"],
+          "answer": [0],
+          "explanation": "(1 + 0.5 + 0.25) ÷ 3 = 1.75 ÷ 3 ≈ 0.58."
+        }
+      ]
+    }
+  ],
+  "checkpoint": {
+    "title": "Checkpoint: Semantic Search & Vector Databases",
+    "description": "Fifteen questions covering keyword vs semantic search, vector databases, ANN indexes, chunking, hybrid search, reranking and system design.",
+    "passPercent": 70,
+    "questions": [
+      {
+        "id": "m08-cp-q1",
+        "type": "single",
+        "question": "A user searches “night mode” and the right article is titled “Enable dark theme”. Which approach is most likely to find it?",
+        "options": ["Exact keyword matching", "Semantic search with embeddings", "Sorting by date", "Regex search"],
+        "answer": [1],
+        "explanation": "This is vocabulary mismatch — different words, same meaning — which embeddings handle well."
+      },
+      {
+        "id": "m08-cp-q2",
+        "type": "multi",
+        "question": "Which ideas are part of BM25? (Select all that apply.)",
+        "options": ["Inverse document frequency", "Term-frequency saturation", "Document length normalisation", "Cosine similarity between embeddings"],
+        "answer": [0, 1, 2],
+        "explanation": "BM25 combines IDF, saturating TF and length normalisation. Cosine similarity belongs to dense retrieval."
+      },
+      {
+        "id": "m08-cp-q3",
+        "type": "single",
+        "question": "Which query type is a classic weakness of pure embedding search?",
+        "options": ["Paraphrased questions", "Exact identifiers like order numbers or error codes", "Cross-language queries", "Long natural-language questions"],
+        "answer": [1],
+        "explanation": "Embeddings blur rare exact tokens such as IDs; keyword search excels there."
+      },
+      {
+        "id": "m08-cp-q4",
+        "type": "single",
+        "question": "Which is NOT typically stored in a vector database record?",
+        "options": ["A vector", "Metadata for filtering", "An ID", "The weights of the embedding model"],
+        "answer": [3],
+        "explanation": "Records hold IDs, vectors, metadata and often text. Model weights live in the embedding service."
+      },
+      {
+        "id": "m08-cp-q5",
+        "type": "single",
+        "question": "A team with 30,000 chunks and an existing Postgres database asks whether they need a dedicated vector DB. The best answer is:",
+        "options": [
+          "Yes, vector search is impossible in Postgres",
+          "Probably not yet — pgvector (or even brute force) is likely sufficient at this scale",
+          "Yes, any amount of vectors requires a distributed cluster",
+          "No, they should avoid embeddings entirely"
+        ],
+        "answer": [1],
+        "explanation": "Small collections are well served by pgvector or exact search; dedicated systems shine at larger scale or with specialised needs."
+      },
+      {
+        "id": "m08-cp-q6",
+        "type": "single",
+        "question": "Roughly how much raw memory do 10 million float32 vectors with 768 dimensions take?",
+        "options": ["About 3 GB", "About 31 GB", "About 310 GB", "About 300 MB"],
+        "answer": [1],
+        "explanation": "10,000,000 × 768 × 4 bytes ≈ 30.7 GB."
+      },
+      {
+        "id": "m08-cp-q7",
+        "type": "single",
+        "question": "What does ANN search trade away to gain speed?",
+        "options": ["Security", "A small amount of recall (it may miss some true nearest neighbours)", "The ability to store metadata", "Support for cosine similarity"],
+        "answer": [1],
+        "explanation": "Approximate search checks only part of the data, occasionally missing true neighbours, in exchange for large speed-ups."
+      },
+      {
+        "id": "m08-cp-q8",
+        "type": "single",
+        "question": "Which description matches IVF?",
+        "options": [
+          "A layered graph navigated from long-range links to local links",
+          "Vectors clustered around centroids; only the nearest cells are scanned at query time",
+          "A per-token late-interaction model",
+          "A keyword ranking function"
+        ],
+        "answer": [1],
+        "explanation": "IVF partitions space into cells via k-means and probes the closest few. The layered graph is HNSW."
+      },
+      {
+        "id": "m08-cp-q9",
+        "type": "truefalse",
+        "question": "Increasing HNSW's efSearch generally increases recall and query latency.",
+        "options": ["True", "False"],
+        "answer": [0],
+        "explanation": "True. A larger candidate list explores more of the graph: better recall, slower queries."
+      },
+      {
+        "id": "m08-cp-q10",
+        "type": "single",
+        "question": "Your retrieved chunks are huge and only a sentence of each is relevant, wasting LLM tokens. What's the most direct fix?",
+        "options": ["Smaller, structure-aware chunks", "More overlap", "A higher temperature", "Switching to IVF"],
+        "answer": [0],
+        "explanation": "Low precision from oversized chunks is fixed by smaller, well-bounded chunks. Overlap increases duplication; temperature and index type don't affect chunk content."
+      },
+      {
+        "id": "m08-cp-q11",
+        "type": "single",
+        "question": "What problem does contextual retrieval address?",
+        "options": [
+          "Chunks losing the context of their source document (e.g. which company or quarter they refer to)",
+          "Slow ANN queries",
+          "Embedding model licence costs",
+          "Duplicate IDs"
+        ],
+        "answer": [0],
+        "explanation": "It prepends LLM-generated, document-aware context so ambiguous chunks become findable and interpretable."
+      },
+      {
+        "id": "m08-cp-q12",
+        "type": "single",
+        "question": "With RRF (k = 60), a document ranked 2nd in BM25 and 1st in vector search scores about:",
+        "options": ["0.0325", "3", "0.5", "120"],
+        "answer": [0],
+        "explanation": "1/62 + 1/61 ≈ 0.0161 + 0.0164 ≈ 0.0325."
+      },
+      {
+        "id": "m08-cp-q13",
+        "type": "multi",
+        "question": "Which statements about cross-encoder rerankers are true? (Select all that apply.)",
+        "options": [
+          "They read the query and document together",
+          "They are typically more accurate than bi-encoders for relevance",
+          "They are cheap enough to score millions of documents per query",
+          "They are usually applied to a shortlist from first-stage retrieval"
+        ],
+        "answer": [0, 1, 3],
+        "explanation": "Cross-encoders are accurate but costly per pair, so they rerank shortlists rather than whole corpora."
+      },
+      {
+        "id": "m08-cp-q14",
+        "type": "single",
+        "question": "For a single query the first relevant result is at position 2. Its reciprocal rank is:",
+        "options": ["2", "0.5", "0.2", "1"],
+        "answer": [1],
+        "explanation": "Reciprocal rank = 1 ÷ 2 = 0.5."
+      },
+      {
+        "id": "m08-cp-q15",
+        "type": "single",
+        "question": "A senior engineer says: “It's a retrieval problem, not a generation problem.” What do they mean?",
+        "options": [
+          "The LLM's writing style is poor",
+          "The right information never reached the LLM because search didn't retrieve it (or ranked it too low)",
+          "The model's temperature is too high",
+          "The vector database is out of disk space"
+        ],
+        "answer": [1],
+        "explanation": "When the needed chunk isn't retrieved or is ranked too low, no LLM can answer correctly — fix recall, ranking, chunking or hybrid retrieval first."
+      }
+    ]
+  }
+}

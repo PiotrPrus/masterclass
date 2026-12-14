@@ -1,0 +1,3116 @@
+{
+ "id": "b12",
+ "number": 12,
+ "title": "Debugging, Performance & Graduation",
+ "subtitle": "Read the evidence, tune the system, learn from failures, ship like a hero",
+ "description": "Master the BLE debugging toolbox from HCI snoop logs to air sniffers, read a trace packet by packet, and tune performance and battery end to end. Explore the frontier (LE Audio, Channel Sounding, finding networks), learn from real-world failures, and graduate with a complete design review and a hero checklist.",
+ "icon": "🏆",
+ "color": "#EC4899",
+ "lessons": [
+  {
+   "id": "b12-l1",
+   "title": "Tools of the Trade",
+   "subtitle": "From a free phone app to a five-figure wideband sniffer: which tool sees what, and which one to grab first.",
+   "minutes": 30,
+   "objectives": [
+    "Choose the right tool for a BLE problem: generic client apps, HCI snoop logs, air sniffers or professional analysers",
+    "Capture an Android HCI snoop log and bug report, and open it in Wireshark",
+    "Explain what an air sniffer can and cannot see (channel hopping, encryption, missed CONNECT_IND)",
+    "Use iOS logging tools when the problem only appears on iPhone"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Someone files a ticket: \"Device disconnects after the update, sometimes.\" Without tools you're guessing. With the right ones you can usually answer in an hour: which side disconnected, with what reason code, right after which packet.\n\nIn Module 10 you built observability into your app. This lesson is about the tools that look **underneath** your app: at the stack, the HCI boundary and the air itself."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Doctors don't start with an MRI",
+     "text": "A good doctor starts by talking to you and taking your temperature, then orders a blood test, and only then books the MRI. BLE debugging works the same way. First a generic client app (\"does the device even behave?\"), then your logs, then the HCI snoop log, and only when needed an air sniffer or a professional analyser."
+    },
+    {
+     "type": "heading",
+     "text": "Where each tool taps in"
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Where each tool sees the conversation",
+     "caption": "Each tool sees one layer. The air sniffer is the only neutral witness between the two devices.",
+     "height": 70,
+     "nodes": [
+      {
+       "id": "app",
+       "label": "Your app",
+       "sub": "logcat, your BLE logs",
+       "x": 10,
+       "y": 15
+      },
+      {
+       "id": "host",
+       "label": "Android BT stack",
+       "sub": "dumpsys, bug report",
+       "x": 10,
+       "y": 50
+      },
+      {
+       "id": "hci",
+       "label": "HCI boundary",
+       "sub": "btsnoop log",
+       "x": 10,
+       "y": 85
+      },
+      {
+       "id": "air",
+       "label": "The air",
+       "sub": "nRF Sniffer, Ellisys",
+       "x": 50,
+       "y": 85
+      },
+      {
+       "id": "dev",
+       "label": "Device",
+       "sub": "RTT/UART logs",
+       "x": 90,
+       "y": 85
+      }
+     ],
+     "edges": [
+      {
+       "from": "app",
+       "to": "host",
+       "label": "API calls"
+      },
+      {
+       "from": "host",
+       "to": "hci",
+       "label": "HCI cmds/events"
+      },
+      {
+       "from": "hci",
+       "to": "air",
+       "label": "controller → radio"
+      },
+      {
+       "from": "air",
+       "to": "dev",
+       "label": "LL packets"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "The toolbox"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Tool",
+      "What it sees",
+      "Cost",
+      "Best for"
+     ],
+     "rows": [
+      [
+       "nRF Connect for Mobile (Nordic)",
+       "Scan results, GATT table, reads/writes/notifications, its own log",
+       "Free",
+       "\"Is it the device or my app?\" Also a configurable GATT server and macros"
+      ],
+      [
+       "LightBlue (Punch Through)",
+       "Scanner and GATT client on iOS, Android, macOS",
+       "Free",
+       "Quick checks, especially iOS behaviour"
+      ],
+      [
+       "Android HCI snoop log",
+       "Every HCI command, event and ACL packet on the phone",
+       "Free",
+       "The workhorse: real MTU, parameters, ATT errors, disconnect reasons"
+      ],
+      [
+       "Wireshark",
+       "Opens btsnoop and sniffer captures, decodes HCI/L2CAP/ATT/SMP",
+       "Free",
+       "Reading and filtering traces"
+      ],
+      [
+       "nRF Sniffer for Bluetooth LE",
+       "Over-the-air packets of one connection, via a Nordic dev kit or dongle",
+       "≈ $10–50 board",
+       "Seeing what the phone's log can't: empty packets, retransmissions, timing, the device's side"
+      ],
+      [
+       "Sniffle (open source)",
+       "Air sniffer on TI CC26x2/CC1352 boards, supports BT5 PHYs and extended advertising",
+       "≈ $40–100 board",
+       "Free alternative with BT5 support"
+      ],
+      [
+       "Ellisys, Teledyne LeCroy (Frontline)",
+       "All 40 channels at once, wideband, often Wi-Fi too, timing to the microsecond",
+       "Thousands to tens of thousands of dollars",
+       "Certification labs, chip vendors, hard interop bugs"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Capturing an Android HCI snoop log"
+    },
+    {
+     "type": "steps",
+     "title": "Get a btsnoop log from an Android phone",
+     "steps": [
+      {
+       "title": "1. Developer options",
+       "text": "Settings → About phone → tap Build number seven times."
+      },
+      {
+       "title": "2. Enable the log",
+       "text": "Developer options → Enable Bluetooth HCI snoop log. On some recent builds this is a list (e.g. Disabled / Filtered / Enabled). Pick the full \"Enabled\" mode, because filtered modes strip payloads."
+      },
+      {
+       "title": "3. Restart Bluetooth",
+       "text": "Toggle Bluetooth off and on so the stack starts logging."
+      },
+      {
+       "title": "4. Reproduce",
+       "text": "Run the failing scenario. Note the wall-clock time of each user action."
+      },
+      {
+       "title": "5. Pull a bug report",
+       "text": "Run `adb bugreport` (or Developer options → Take bug report). The zip contains the btsnoop file (often under FS/data/misc/bluetooth/logs/, path varies by OEM) plus logcat and dumpsys."
+      },
+      {
+       "title": "6. Open in Wireshark",
+       "text": "File → Open the btsnoop_hci.log. Filter `btatt` for GATT traffic or `bthci_evt` for HCI events."
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Useful adb commands",
+     "code": "adb bugreport bug.zip                      # full report incl. btsnoop (on most devices)\nadb shell dumpsys bluetooth_manager        # adapter state, bonded devices, GATT clients\nadb logcat -s BluetoothGatt BluetoothAdapter BtGatt.GattService\nadb shell settings get secure bluetooth_address   # may be restricted on newer Android",
+     "caption": "Tag names and dumpsys contents vary between Android versions and OEMs. Use them as starting points, not as an API."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Privacy and the snoop log",
+     "text": "A full HCI log contains everything your app sent and received, including tokens and personal data in your payloads. Treat field logs from users like any other sensitive data: get consent, scrub, and delete them when you're done."
+    },
+    {
+     "type": "heading",
+     "text": "Air sniffers: powerful, but not magic"
+    },
+    {
+     "type": "text",
+     "text": "An air sniffer is a radio listening to the same channels as your devices. The cheap ones (nRF Sniffer, Sniffle) use **one** radio, so they follow **one** connection by catching its `CONNECT_IND` and then hopping with it. Miss that packet and you miss the connection. Professional analysers capture all channels at once, so they never \"miss the start\"."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Start the sniffer before connecting**, and select the device in the Wireshark toolbar so it follows that advertiser.",
+      "**Encryption**: once the link is encrypted you see only ciphertext unless the sniffer knows the key. Legacy Just Works pairing can be decoded from a captured pairing exchange. For LE Secure Connections you must supply the LTK, or use debug keys on test builds.",
+      "**Privacy**: devices with resolvable private addresses change addresses. Give the sniffer the IRK or follow the device by name.",
+      "**Range and placement**: put the sniffer between the two devices. A sniffer that loses packets creates fake \"bugs\" in the trace."
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b12-l1-c1",
+      "type": "single",
+      "question": "Your nRF Sniffer capture shows advertising but none of the connection packets, even though the phone connected fine. What's the most likely reason?",
+      "options": [
+       "The sniffer missed the CONNECT_IND, so it never followed the connection to the data channels",
+       "BLE connections are always invisible to sniffers",
+       "The phone used Bluetooth Classic",
+       "Wireshark can't decode ATT"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Single-radio sniffers must catch the connection request on an advertising channel to learn the hopping parameters. If they miss it (wrong advertiser selected, out of range, started too late), they see nothing after it. Start the sniffer and follow the device before connecting."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "When the problem only happens on iPhone"
+    },
+    {
+     "type": "text",
+     "text": "iOS doesn't have a developer-options toggle. Apple provides a **Bluetooth logging profile** you install on the device (from Apple's developer bug-reporting profiles page), then capture a **sysdiagnose**. **PacketLogger**, part of Xcode's Additional Tools, decodes the result and can stream live HCI traffic from a connected iPhone. The view is similar to an Android btsnoop: HCI commands, events and ATT payloads."
+    },
+    {
+     "type": "match",
+     "title": "Match the question to the first tool to reach for",
+     "pairs": [
+      {
+       "left": "Does the device's GATT table even look right?",
+       "right": "nRF Connect for Mobile or LightBlue"
+      },
+      {
+       "left": "What MTU and connection interval did Android actually negotiate?",
+       "right": "HCI snoop log in Wireshark"
+      },
+      {
+       "left": "Is the device sending empty packets or retransmitting?",
+       "right": "Air sniffer"
+      },
+      {
+       "left": "Why does it fail only on iPhone?",
+       "right": "Bluetooth logging profile + PacketLogger"
+      },
+      {
+       "left": "Is Wi-Fi interference killing the link on all channels?",
+       "right": "Wideband professional analyser"
+      }
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Tool vocabulary",
+     "cards": [
+      {
+       "front": "btsnoop",
+       "back": "The file format of Android's HCI snoop log, readable by Wireshark."
+      },
+      {
+       "front": "Bug report",
+       "back": "adb bugreport zip with logcat, dumpsys and (usually) the btsnoop log."
+      },
+      {
+       "front": "Air sniffer",
+       "back": "A radio that passively captures BLE packets over the air."
+      },
+      {
+       "front": "extcap",
+       "back": "Wireshark's plugin interface that lets nRF Sniffer appear as a capture interface."
+      },
+      {
+       "front": "PacketLogger",
+       "back": "Apple's tool for viewing Bluetooth HCI logs from macOS and iOS devices."
+      },
+      {
+       "front": "Wideband sniffer",
+       "back": "Captures all BLE channels simultaneously, e.g. Ellisys or Teledyne LeCroy analysers."
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "A colleague says: \"I don't need an HCI log, I already log every callback in the app.\" Give two concrete things the HCI log shows that your app logs can't.",
+     "answer": "Examples: (1) The connection parameters and PHY actually in use (LE Connection Complete, Connection Update Complete, PHY Update events), which Android doesn't fully expose. (2) The real HCI disconnect reason, which Android often flattens to status 133 or 8. (3) The ATT Error Response code and the exact handle that failed. (4) Packets your app never asked for: the stack's own MTU exchange, Service Changed indications, SMP pairing traffic. (5) Timing between a request and its response, down to the millisecond."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Send me a btsnoop.\" · \"Grab a bug report right after it happens.\" · \"Did you catch the CONNECT_IND?\" · \"It's encrypted, give me the LTK.\" · \"Repro it with nRF Connect first, if it fails there it's firmware.\" · \"We need the Ellisys for this one.\" · \"Filter on btatt and look for error responses.\" · \"Install the Bluetooth profile and take a sysdiagnose\" (iOS)."
+    },
+    {
+     "type": "heading",
+     "text": "Recap"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Escalate: client apps (nRF Connect, LightBlue) → your logs → HCI snoop log → air sniffer → professional analyser.",
+      "Android: Developer options → HCI snoop log (full mode), restart Bluetooth, reproduce, adb bugreport, open in Wireshark.",
+      "Air sniffers (nRF Sniffer, Sniffle) follow one connection and must catch CONNECT_IND; encrypted links need keys.",
+      "iOS: Bluetooth logging profile + sysdiagnose, decoded in PacketLogger.",
+      "HCI logs hold sensitive data: consent, scrub, delete."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "HCI snoop log",
+     "definition": "A log of all traffic crossing the Host Controller Interface on a phone, saved in btsnoop format."
+    },
+    {
+     "term": "btsnoop",
+     "definition": "The file format for HCI captures, opened by Wireshark and other analysers."
+    },
+    {
+     "term": "nRF Connect for Mobile",
+     "definition": "Nordic's free app for scanning, exploring GATT, and acting as a test GATT server."
+    },
+    {
+     "term": "LightBlue",
+     "definition": "Punch Through's free BLE explorer for iOS, Android and macOS."
+    },
+    {
+     "term": "nRF Sniffer for Bluetooth LE",
+     "definition": "Nordic firmware plus a Wireshark plugin that turns a dev kit or dongle into an air sniffer."
+    },
+    {
+     "term": "Wireshark",
+     "definition": "Free protocol analyser that decodes HCI, L2CAP, ATT, SMP and link-layer packets."
+    },
+    {
+     "term": "Wideband analyser",
+     "definition": "Professional sniffer that captures all 40 channels at once (e.g. Ellisys, Teledyne LeCroy Frontline)."
+    },
+    {
+     "term": "PacketLogger",
+     "definition": "Apple tool that displays Bluetooth HCI traffic captured on iOS or macOS."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth verify and debug (AOSP)",
+     "url": "https://source.android.com/docs/core/connect/bluetooth/verifying_debugging",
+     "kind": "docs",
+     "source": "Android Open Source Project",
+     "minutes": 15,
+     "note": "Official instructions for HCI snoop logging and where Android stores the logs."
+    },
+    {
+     "title": "Capture and read bug reports",
+     "url": "https://developer.android.com/studio/debug/bug-report",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "How to take a bug report and what's inside the zip."
+    },
+    {
+     "title": "Running nRF Sniffer",
+     "url": "https://docs.nordicsemi.com/r/bundle/nrfutil/page/nrfutil-ble-sniffer/wireshark_sniffer_running.html",
+     "kind": "docs",
+     "source": "Nordic Semiconductor",
+     "minutes": 20,
+     "note": "Setting up and using the nRF Sniffer with Wireshark."
+    },
+    {
+     "title": "Wireshark Bluetooth wiki",
+     "url": "https://wiki.wireshark.org/Bluetooth",
+     "kind": "docs",
+     "source": "Wireshark",
+     "minutes": 10,
+     "note": "Overview of Bluetooth capture and dissector support in Wireshark."
+    },
+    {
+     "title": "LightBlue",
+     "url": "https://punchthrough.com/lightblue/",
+     "kind": "interactive",
+     "source": "Punch Through",
+     "minutes": 5,
+     "note": "Free BLE explorer app, handy for cross-checking iOS behaviour."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b12-l1-q1",
+     "type": "single",
+     "question": "A user reports \"disconnects after 30 s\". Your app only logs onConnectionStateChange with status 8. What's the cheapest next step that shows the actual link parameters and the HCI disconnect reason?",
+     "options": [
+      "Buy a wideband analyser",
+      "Capture an HCI snoop log + bug report while reproducing, then read it in Wireshark",
+      "Add more logcat statements",
+      "Ask firmware to add a UART log"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The HCI snoop log shows LE Connection Complete parameters, updates and the Disconnection Complete reason, for free. A wideband analyser is overkill to start with, more app logs can't show controller events, and a UART log only shows the device's side."
+    },
+    {
+     "id": "b12-l1-q2",
+     "type": "multi",
+     "question": "Which statements about single-radio air sniffers like nRF Sniffer are true? (Select all that apply.)",
+     "options": [
+      "They must capture the CONNECT_IND to follow a connection",
+      "They can decrypt any encrypted link without keys",
+      "They show packets the phone's HCI log never sees, such as empty packets and retransmissions",
+      "Placing them between the devices helps capture quality"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "They follow one connection from its CONNECT_IND, see link-layer details below HCI, and benefit from good placement. They cannot decrypt LE Secure Connections links without the key."
+    },
+    {
+     "id": "b12-l1-q3",
+     "type": "single",
+     "question": "The bug only reproduces on iPhones. What is Apple's supported way to see HCI-level traffic?",
+     "options": [
+      "Enable HCI snoop in iOS Settings → Developer",
+      "Install Apple's Bluetooth logging profile, capture a sysdiagnose and view it in PacketLogger",
+      "Use adb bugreport with the iPhone",
+      "There is no way to see iOS Bluetooth traffic"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "iOS has no snoop toggle. Apple's logging profile plus sysdiagnose (and PacketLogger, which can also stream live) is the supported route. adb is Android-only."
+    },
+    {
+     "id": "b12-l1-q4",
+     "type": "single",
+     "question": "You want to check quickly whether a new firmware build's GATT table and notifications work, before suspecting your own app. What do you use?",
+     "options": [
+      "A wideband analyser",
+      "nRF Connect for Mobile or LightBlue",
+      "Android Studio's Layout Inspector",
+      "A spectrum analyser"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "A generic GATT client isolates the device from your code. If it fails there too, start with firmware. The other tools are too low-level or unrelated."
+    },
+    {
+     "id": "b12-l1-q5",
+     "type": "truefalse",
+     "question": "Full HCI snoop logs from users can contain personal data and app secrets, so they should be handled like sensitive data.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "True. Every byte your app exchanges with the device is in the log, including tokens, health data or lock credentials. Get consent, scrub and delete them."
+    }
+   ]
+  },
+  {
+   "id": "b12-l2",
+   "title": "Reading a btsnoop Trace",
+   "subtitle": "Advertising, connection, MTU, discovery, notifications and the disconnect: following one conversation packet by packet.",
+   "minutes": 30,
+   "objectives": [
+    "Navigate an HCI trace in Wireshark and follow a connection from scan to disconnect",
+    "Recognise the key HCI events and ATT opcodes and what they reveal",
+    "Use display filters to jump to errors, MTU exchanges and disconnect reasons",
+    "Diagnose common failures (auth errors, MTU stuck at 23, 0x3E, timeouts) from the trace alone"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "You have the btsnoop file from lesson 1. Wireshark opens it and shows 4 000 lines of `HCI_EVT`, `Rcvd`, `Sent`, `ACL Data`. It looks like noise.\n\nIt isn't. A BLE session tells a story with a fixed plot: **scan → connect → negotiate → discover → subscribe → exchange data → disconnect**. Once you know the plot, you can skim straight to the chapter where things went wrong."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A flight recorder",
+     "text": "The HCI log is your phone's black box. It records every command the host gave the controller (\"start scanning\", \"connect to this address\") and every event the controller reported back (\"connected, interval 30 ms\", \"disconnected, reason 0x08\"). Investigators don't read a black box start to finish. They jump to the last minutes before the incident and work backwards."
+    },
+    {
+     "type": "heading",
+     "text": "The plot of every BLE session"
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "The chapters of a BLE session in an HCI log",
+     "caption": "What you'll find, in order, in almost every trace",
+     "items": [
+      {
+       "label": "Scan",
+       "sub": "LE Set Scan Enable, Adv Reports"
+      },
+      {
+       "label": "Connect",
+       "sub": "LE Create Conn → Conn Complete"
+      },
+      {
+       "label": "Negotiate",
+       "sub": "MTU, Data Length, PHY, params"
+      },
+      {
+       "label": "Discover",
+       "sub": "Read By Group Type / By Type"
+      },
+      {
+       "label": "Subscribe",
+       "sub": "Write 0x0001 to CCCD"
+      },
+      {
+       "label": "Data + end",
+       "sub": "Notifications … Disconn Complete"
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "An annotated trace excerpt (simplified, illustrative)",
+     "code": "#   dir   protocol  info\n12  Sent  HCI_CMD   LE Set Extended Scan Enable (enable)\n15  Rcvd  HCI_EVT   LE Extended Advertising Report  addr=E4:..:9A  rssi=-61\n31  Sent  HCI_CMD   LE Extended Create Connection  peer=E4:..:9A\n33  Rcvd  HCI_EVT   LE Enhanced Connection Complete status=0x00 handle=0x0040\n                    interval=36 (45 ms) latency=0 timeout=500 (5 s)\n36  Sent  ATT       Exchange MTU Request  client_rx_mtu=517\n37  Rcvd  ATT       Exchange MTU Response server_rx_mtu=247\n38  Rcvd  HCI_EVT   LE Data Length Change  max_tx_octets=251\n41  Sent  ATT       Read By Group Type Request  0x0001..0xffff  (primary services)\n55  Sent  ATT       Write Request  handle=0x0012 value=0100   (CCCD: notify on)\n56  Rcvd  ATT       Error Response  Write Request, handle 0x0012:\n                    Insufficient Encryption (0x0f)\n90  Rcvd  HCI_EVT   Disconnection Complete handle=0x0040 reason=0x13",
+     "caption": "Line 56 is the story: the CCCD requires an encrypted link, so the app must bond first (Module 5 lesson 5). Line 90: the remote side closed the connection (0x13)."
+    },
+    {
+     "type": "heading",
+     "text": "The HCI events worth knowing by heart"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Event",
+      "Why you care"
+     ],
+     "rows": [
+      [
+       "LE (Enhanced) Connection Complete",
+       "Status (0x00 = OK, 0x3E = failed to establish), connection handle, role, initial interval, latency, supervision timeout"
+      ],
+      [
+       "LE Connection Update Complete",
+       "Parameters changed: did your CONNECTION_PRIORITY_HIGH take effect? Did the device ask for a slower interval?"
+      ],
+      [
+       "LE Data Length Change",
+       "DLE in effect: max TX/RX octets (27 = off, 251 = full)"
+      ],
+      [
+       "LE PHY Update Complete",
+       "1M, 2M or Coded actually in use"
+      ],
+      [
+       "Encryption Change",
+       "Link is now encrypted (or failed). Comes after SMP pairing or bond re-encryption"
+      ],
+      [
+       "Number Of Completed Packets",
+       "The controller freed buffers. Long gaps hint at flow-control stalls"
+      ],
+      [
+       "Disconnection Complete",
+       "The reason code: 0x08 timeout, 0x13 remote user terminated, 0x16 local host terminated, 0x3E failed to establish (Module 3 lesson 5)"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "The ATT opcodes you'll read every day"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Opcode",
+      "Name",
+      "Typical meaning in a trace"
+     ],
+     "rows": [
+      [
+       "0x01",
+       "Error Response",
+       "Something failed: look at the request opcode, handle and error code"
+      ],
+      [
+       "0x02 / 0x03",
+       "Exchange MTU Req / Rsp",
+       "Negotiated MTU = min(client, server)"
+      ],
+      [
+       "0x10 / 0x11",
+       "Read By Group Type Req / Rsp",
+       "Primary service discovery"
+      ],
+      [
+       "0x08 / 0x09",
+       "Read By Type Req / Rsp",
+       "Characteristic discovery (and reads by UUID)"
+      ],
+      [
+       "0x04 / 0x05",
+       "Find Information Req / Rsp",
+       "Descriptor discovery, where the CCCD is found"
+      ],
+      [
+       "0x12 / 0x13",
+       "Write Req / Rsp",
+       "Acknowledged write (e.g. enabling the CCCD)"
+      ],
+      [
+       "0x52",
+       "Write Command",
+       "Write without response"
+      ],
+      [
+       "0x1B",
+       "Handle Value Notification",
+       "Device → phone data, no confirmation"
+      ],
+      [
+       "0x1D / 0x1E",
+       "Handle Value Indication / Confirmation",
+       "Device → phone data that must be confirmed"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Not every Error Response is an error",
+     "text": "Discovery ends with an Error Response **Attribute Not Found (0x0A)**. That's how the server says \"no more services in that range\". Don't chase it. The ones that matter are usually 0x05 Insufficient Authentication, 0x0F Insufficient Encryption, 0x03 Write Not Permitted, 0x0D Invalid Attribute Value Length, and application errors 0x80–0x9F from your own firmware."
+    },
+    {
+     "type": "heading",
+     "text": "Wireshark filters that save hours"
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Display filters to paste into Wireshark",
+     "code": "btatt                               # all GATT/ATT traffic\nbtatt.opcode == 0x01                # only ATT Error Responses\nbtatt.error_code == 0x0f            # Insufficient Encryption\nbtatt.opcode == 0x02 || btatt.opcode == 0x03   # MTU exchange\nbtatt.opcode == 0x1b                # notifications\nbthci_evt.code == 0x05              # Disconnection Complete\nbthci_evt.reason == 0x08            # ... caused by supervision timeout\nbthci_evt.le_meta_subevent          # LE meta events (connection, updates, PHY, DLE)\nbtsmp                               # pairing (Security Manager Protocol)",
+     "caption": "Tip: right-click a field in the packet details and choose \"Apply as Filter\" to build filters without memorising names."
+    },
+    {
+     "type": "steps",
+     "title": "Reading a trace for a bug ticket",
+     "steps": [
+      {
+       "title": "1. Anchor in time",
+       "text": "Find the user's action by wall-clock time, or the last Disconnection Complete before the report."
+      },
+      {
+       "title": "2. Read the ending",
+       "text": "Disconnect reason and who initiated it. 0x08 = link lost. 0x13 = the device closed it. 0x16 = your phone closed it (did your app call disconnect?)."
+      },
+      {
+       "title": "3. Walk backwards",
+       "text": "What was the last ATT request before the end? Did it get a response? How long did it take?"
+      },
+      {
+       "title": "4. Check the negotiation",
+       "text": "MTU, DLE, PHY and connection parameters. Many \"slow\" bugs end here."
+      },
+      {
+       "title": "5. Check security",
+       "text": "Is there an SMP exchange and an Encryption Change? Any 0x05/0x0F errors?"
+      },
+      {
+       "title": "6. Write it down",
+       "text": "Quote frame numbers in the ticket so firmware can look at exactly the same packets."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b12-l2-c1",
+      "type": "single",
+      "question": "In a trace, you see Exchange MTU Request client_rx_mtu=517 and Exchange MTU Response server_rx_mtu=23. What MTU is in use, and who should you talk to?",
+      "options": [
+       "517, nothing to do",
+       "23, the device firmware is advertising a 23-byte receive MTU, so ask firmware to raise it",
+       "247, Android always rounds it",
+       "23, because Android 14 caps MTU"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "The negotiated ATT MTU is the minimum of both sides, so 23. The device's stack is configured for the default, so the fix is in firmware (e.g. CONFIG_BT_L2CAP_TX_MTU / buffer sizes in Zephyr). Android doesn't cap at 23 or round to 247."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Five classic traces and what they mean"
+    },
+    {
+     "type": "match",
+     "title": "Match what you see in the trace to the diagnosis",
+     "pairs": [
+      {
+       "left": "Error Response 0x0F on Write to CCCD",
+       "right": "Characteristic needs encryption: bond first"
+      },
+      {
+       "left": "LE Connection Complete with status 0x3E",
+       "right": "Connection failed to establish (Android often shows GATT 133)"
+      },
+      {
+       "left": "Disconnection Complete reason 0x08 after a long silence",
+       "right": "Supervision timeout: range, interference or a stalled device"
+      },
+      {
+       "left": "Exchange MTU Response 23, then many 20-byte notifications",
+       "right": "Firmware never raised its MTU"
+      },
+      {
+       "left": "Disconnection Complete reason 0x16 right after your write",
+       "right": "Your own phone's host closed it: check your app's disconnect logic"
+      }
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Order the events of a healthy session",
+     "prompt": "Put these HCI/ATT events in the order they normally appear.",
+     "items": [
+      "LE Advertising Report",
+      "LE Connection Complete",
+      "Exchange MTU Request/Response",
+      "Read By Group Type Request (service discovery)",
+      "Write Request 0x0001 to the CCCD",
+      "Handle Value Notification",
+      "Disconnection Complete"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "A trace shows: connection complete at t=0, MTU exchange at t=0.1 s, service discovery done at t=0.6 s, Write Request to your command characteristic at t=0.7 s, then nothing until Disconnection Complete reason 0x08 at t=5.7 s. What happened, and what would you check next?",
+     "answer": "The device never answered the Write Request, and 5 s later the link timed out (a 5 s supervision timeout with no packets from the device). Most likely the device firmware hung or crashed while handling the write (a watchdog reboot would also stop it answering), or it stopped responding at the link layer. The ATT transaction timeout is 30 s, so the link died first. Next: get the device's RTT/UART log for the same moment, check for a reset reason after the event, and capture with an air sniffer to see whether the device still sent empty packets. Send firmware the frame number of the Write Request and the payload bytes."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Look at frame 412, that's the error response.\" · \"It's a 0x3E on connection complete, so a 133 on Android.\" · \"Remote user terminated, so the device kicked us.\" · \"The MTU response says 23.\" · \"DLE never kicked in, no data length change event.\" · \"Filter on btatt.opcode == 0x01.\" · \"Attribute not found is just end of discovery, ignore it.\" · \"There's no Encryption Change, so we never re-encrypted with the bond.\""
+    },
+    {
+     "type": "heading",
+     "text": "Recap"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Every trace follows the same plot: scan, connect, negotiate, discover, subscribe, data, disconnect.",
+      "Key HCI events: Connection Complete, Connection Update Complete, Data Length Change, PHY Update Complete, Encryption Change, Disconnection Complete (with reason).",
+      "Key ATT opcodes: 0x01 Error, 0x02/0x03 MTU, 0x10 and 0x08 discovery, 0x12/0x13 write, 0x52 write command, 0x1B notification, 0x1D/0x1E indication.",
+      "Attribute Not Found during discovery is normal. Auth/encryption errors (0x05/0x0F) mean bond first.",
+      "Read backwards from the disconnect, and quote frame numbers in tickets."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "HCI command / event",
+     "definition": "Messages between host and controller: commands go down (e.g. LE Create Connection), events come up (e.g. Connection Complete)."
+    },
+    {
+     "term": "LE Meta Event",
+     "definition": "The HCI event (code 0x3E) wrapping all LE-specific sub-events such as connection complete and PHY update."
+    },
+    {
+     "term": "Connection handle",
+     "definition": "A number the controller assigns to each connection, used to tie HCI events and ACL data together."
+    },
+    {
+     "term": "ATT Error Response",
+     "definition": "ATT opcode 0x01, returned by a server with the failed request's opcode, handle and an error code."
+    },
+    {
+     "term": "Disconnection reason",
+     "definition": "HCI error code in Disconnection Complete, e.g. 0x08 timeout, 0x13 remote terminated, 0x16 local host terminated."
+    },
+    {
+     "term": "Display filter",
+     "definition": "Wireshark expression (e.g. btatt.opcode == 0x01) that shows only matching packets."
+    },
+    {
+     "term": "Attribute Not Found (0x0A)",
+     "definition": "ATT error that normally marks the end of a discovery range, not a real failure."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Wireshark ATT field reference",
+     "url": "https://www.wireshark.org/docs/dfref/b/btatt.html",
+     "kind": "docs",
+     "source": "Wireshark",
+     "minutes": 10,
+     "note": "Every btatt field you can filter on, including opcode and error_code."
+    },
+    {
+     "title": "Wireshark HCI event field reference",
+     "url": "https://www.wireshark.org/docs/dfref/b/bthci_evt.html",
+     "kind": "docs",
+     "source": "Wireshark",
+     "minutes": 10,
+     "note": "Field names for HCI events: code, reason, le_meta_subevent and more."
+    },
+    {
+     "title": "Nordic DevAcademy: Bluetooth LE sniffer lesson",
+     "url": "https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-6-bluetooth-le-sniffer/",
+     "kind": "course",
+     "source": "Nordic Semiconductor",
+     "minutes": 60,
+     "note": "Hands-on lesson that walks through a real capture: advertising, connection, parameters and GATT."
+    },
+    {
+     "title": "The Ultimate Guide to Managing Your BLE Connection",
+     "url": "https://punchthrough.com/manage-ble-connection/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "Connection lifecycle and parameters from the app side. Helps you know what to look for in a trace."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b12-l2-q1",
+     "type": "single",
+     "question": "Your app shows GATT status 133 on connect. The HCI log shows LE Connection Complete with status 0x3E. What does that mean?",
+     "options": [
+      "The device rejected pairing",
+      "The connection failed to establish: the initiator sent the request but the link never really started",
+      "The MTU exchange failed",
+      "The app lacks BLUETOOTH_CONNECT permission"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "0x3E is \"Connection Failed to be Established\", a frequent root of Android's generic 133. Typical causes are range, interference, or a device that stopped advertising or connectable mode. Pairing, MTU and permission problems produce different signs."
+    },
+    {
+     "id": "b12-l2-q2",
+     "type": "single",
+     "question": "Service discovery ends with ATT Error Response \"Attribute Not Found\" for a Read By Group Type Request. What should you conclude?",
+     "options": [
+      "The device's GATT table is corrupted",
+      "Nothing: that's how the server signals the end of the discovery range",
+      "Encryption is required",
+      "The MTU is too small"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Attribute Not Found (0x0A) is the normal terminator for discovery procedures. It only matters if a specific attribute you need is missing."
+    },
+    {
+     "id": "b12-l2-q3",
+     "type": "multi",
+     "question": "Which trace observations point to a throughput problem? (Select all that apply.)",
+     "options": [
+      "Exchange MTU Response with server_rx_mtu=23",
+      "No LE Data Length Change event",
+      "Connection Update Complete showing a 500 ms interval during a sync",
+      "Encryption Change with status 0x00"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "A 23-byte MTU, no DLE and a long connection interval all limit throughput. A successful Encryption Change is normal and doesn't limit throughput noticeably."
+    },
+    {
+     "id": "b12-l2-q4",
+     "type": "single",
+     "question": "Disconnection Complete shows reason 0x16 right after your app writes a command. Who ended the connection?",
+     "options": [
+      "The remote device",
+      "The local host, meaning your phone's stack, often because the app called disconnect() or close()",
+      "The supervision timeout",
+      "The Bluetooth SIG"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "0x16 is \"Connection Terminated by Local Host\". Look at your own code path (a disconnect on error, a timeout in your queue) or another app on the phone. Remote termination would be 0x13 and a timeout 0x08."
+    },
+    {
+     "id": "b12-l2-q5",
+     "type": "truefalse",
+     "question": "In Wireshark, the filter btatt.opcode == 0x1b shows only notifications.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "True. 0x1B is Handle Value Notification. Indications are 0x1D and their confirmations 0x1E."
+    }
+   ]
+  },
+  {
+   "id": "b12-l3",
+   "title": "Performance and Battery Tuning, End to End",
+   "subtitle": "Fast, reliable and a battery that lasts a year: the parameters that buy you each one, and how to measure instead of guess.",
+   "minutes": 30,
+   "objectives": [
+    "Estimate device battery life from sleep current, event charge and interval",
+    "Choose advertising and connection parameters for a use case, and switch them dynamically",
+    "Reduce the phone-side cost of scanning and connections",
+    "Measure current with a power profiler and read the waveform"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Two complaints arrive in the same week. Marketing: \"The app takes 6 seconds to find the device.\" Support: \"Customers say the battery dies after 3 months, the box says 12.\" Both are tuning problems, and fixing one can easily make the other worse.\n\nYou've met the individual knobs in Modules 2, 3, 6 and 7. This lesson puts them on one dashboard, phone and device together."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A delivery van schedule",
+     "text": "A van that visits every 15 minutes delivers fast but burns fuel all day. One that visits once a day is cheap but slow. The smart company runs a slow schedule normally and sends an express van when there's a big order.\n\nConnection interval, peripheral latency and advertising interval are your van schedules. **Dynamic switching** is the express van."
+    },
+    {
+     "type": "heading",
+     "text": "Where the device's energy goes"
+    },
+    {
+     "type": "text",
+     "text": "A BLE device spends almost all its time asleep at a few microamps. Every few milliseconds to seconds it wakes, runs the radio at a few milliamps for a millisecond or two (an advertising event or a connection event), and sleeps again. Average current is roughly:\n\n**I_avg ≈ I_sleep + (charge per event ÷ interval)**\n\nSo two numbers dominate: how deep it sleeps, and how often it wakes."
+    },
+    {
+     "type": "linechart",
+     "title": "Coin-cell life vs connection interval (illustrative)",
+     "caption": "CR2032 (~220 mAh), ~8 µC per connection event, no data. Real values depend on chip, TX power, payload and battery behaviour. Self-discharge also caps very long lifetimes.",
+     "xLabel": "Connection interval (ms)",
+     "yLabel": "Battery life (days)",
+     "series": [
+      {
+       "name": "Sleep 3 µA",
+       "points": [
+        [
+         7.5,
+         8.6
+        ],
+        [
+         15,
+         17
+        ],
+        [
+         30,
+         34
+        ],
+        [
+         50,
+         56
+        ],
+        [
+         100,
+         110
+        ],
+        [
+         250,
+         262
+        ],
+        [
+         500,
+         482
+        ],
+        [
+         1000,
+         833
+        ],
+        [
+         2000,
+         1310
+        ]
+       ]
+      },
+      {
+       "name": "Sleep 15 µA (leaky design)",
+       "points": [
+        [
+         7.5,
+         8.5
+        ],
+        [
+         15,
+         16.7
+        ],
+        [
+         30,
+         32.5
+        ],
+        [
+         50,
+         52
+        ],
+        [
+         100,
+         96
+        ],
+        [
+         250,
+         195
+        ],
+        [
+         500,
+         296
+        ],
+        [
+         1000,
+         399
+        ],
+        [
+         2000,
+         486
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Two regimes",
+     "text": "At short intervals the radio dominates and sleep current barely matters. At long intervals **sleep current dominates**, and a sensor or LED leaking 12 µA can halve battery life. That's why the factory measures sleep current on every unit (Module 11 lesson 6)."
+    },
+    {
+     "type": "heading",
+     "text": "The device-side knobs"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Knob",
+      "Faster / more responsive",
+      "Lower power",
+      "Rule of thumb"
+     ],
+     "rows": [
+      [
+       "Advertising interval",
+       "20–100 ms",
+       "1–2 s or more",
+       "Fast for the first ~30 s after a button press or power-on, then slow. Apple's accessory guidelines recommend 20 ms for the first 30 s"
+      ],
+      [
+       "Connection interval",
+       "7.5–15 ms",
+       "100 ms – 1 s+",
+       "Short only during transfers, long when idle"
+      ],
+      [
+       "Peripheral latency",
+       "0",
+       "e.g. 4–30 events",
+       "Lets the device skip events when it has nothing to say, but still answer quickly when it does"
+      ],
+      [
+       "Supervision timeout",
+       "short (fast loss detection)",
+       "longer",
+       "Must exceed (1 + latency) × interval × 2. Typically 2–6 s"
+      ],
+      [
+       "TX power",
+       "+4 to +8 dBm",
+       "0 dBm or lower",
+       "More range costs mA per event. Antenna quality matters more"
+      ],
+      [
+       "Notification pattern",
+       "Send immediately",
+       "Batch samples, send fewer, fuller packets",
+       "One 244-byte packet beats twelve 20-byte ones"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Peripheral latency is underrated",
+     "text": "Interval 30 ms with latency 15 means the device *may* sleep through up to 15 events (~480 ms) when idle, yet the phone can still reach it every 30 ms whenever the device chooses to listen, and the device can send data at the very next 30 ms event. You get near-idle power with a responsive link. Check the phone accepts it: iOS and some Android builds are picky about latency combinations."
+    },
+    {
+     "type": "heading",
+     "text": "Dynamic switching: the express van"
+    },
+    {
+     "type": "steps",
+     "title": "A typical parameter strategy for a sensor",
+     "steps": [
+      {
+       "title": "Idle, disconnected",
+       "text": "Advertise slowly (e.g. 1 s). Wake fast advertising (e.g. 20–50 ms for 30 s) on a button press or motion."
+      },
+      {
+       "title": "Just connected",
+       "text": "Phone requests CONNECTION_PRIORITY_HIGH while discovering and syncing (Module 7 lesson 5)."
+      },
+      {
+       "title": "Bulk sync",
+       "text": "Keep the short interval, big MTU, DLE, 2M PHY (Module 11 lesson 3)."
+      },
+      {
+       "title": "Idle but connected",
+       "text": "Phone drops to BALANCED or LOW_POWER, or the device requests a long interval with latency via a connection parameter update."
+      },
+      {
+       "title": "Done",
+       "text": "Disconnect if the use case allows it. Often the cheapest connection is no connection."
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "The phone-side knobs"
+    },
+    {
+     "type": "barchart",
+     "title": "Android scan duty cycle by mode (approximate)",
+     "caption": "Scan window ÷ scan interval for app scans. The exact milliseconds differ between Android versions and OEMs, and screen-off scans use lower duty. Opportunistic scans add no duty of their own.",
+     "bars": [
+      {
+       "label": "SCAN_MODE_LOW_POWER",
+       "value": 10
+      },
+      {
+       "label": "SCAN_MODE_BALANCED",
+       "value": 25
+      },
+      {
+       "label": "SCAN_MODE_LOW_LATENCY",
+       "value": 100
+      }
+     ],
+     "unit": "% radio time"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Scan with **filters** and stop as soon as you find the device. Never leave LOW_LATENCY running in the background (and Android will throttle or stop it anyway, Module 6 lesson 5).",
+      "Use **batching** (report delay) or **PendingIntent** scans for background discovery instead of a continuous foreground service.",
+      "Prefer **notifications** over polling reads. A read every 200 ms keeps both radios busy and your queue full.",
+      "Release `CONNECTION_PRIORITY_HIGH` after the transfer. It's not just the device's battery, it's the phone's too.",
+      "Consider **disconnecting** between infrequent syncs. Reconnecting to a known device with a filtered scan is cheap."
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b12-l3-c1",
+      "type": "single",
+      "question": "A wearable must answer a phone command within ~100 ms, but is idle 99 % of the time. Which parameter set fits best?",
+      "options": [
+       "Interval 7.5 ms, latency 0, always",
+       "Interval 30 ms with peripheral latency ~2–3 (wake at least every ~90–120 ms)",
+       "Interval 4 s, latency 0",
+       "Disconnect and reconnect for every command"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "A short interval with some latency gives low idle power while bounding the response time. With latency L the device may skip L events, so phone-to-device latency is up to (L+1) × interval. 30 ms × 3–4 events stays around 100 ms. 7.5 ms always-on wastes energy, 4 s is too slow, and reconnecting per command adds seconds."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Measure, don't guess"
+    },
+    {
+     "type": "text",
+     "text": "Firmware teams measure current with a **power profiler** placed in series with the battery: Nordic's **Power Profiler Kit II** (PPK2), Qoitech **Otii**, or a Joulescope. You get a waveform: a flat floor (sleep), spikes (radio events), and occasionally a mysterious plateau (a peripheral left on, a busy loop). Nordic's **Online Power Profiler** estimates current for given parameters before you even have hardware. On the phone side, Android Studio's **Power Profiler** (on supported Pixel devices) shows the radio's share of the phone's energy."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "What a current waveform tells you",
+     "caption": "Read it like an ECG: floor, spikes, and anything that shouldn't be there.",
+     "height": 60,
+     "nodes": [
+      {
+       "id": "floor",
+       "label": "Sleep floor",
+       "sub": "target ~1–5 µA",
+       "x": 10,
+       "y": 30
+      },
+      {
+       "id": "spike",
+       "label": "Event spikes",
+       "sub": "mA for ~1–3 ms",
+       "x": 50,
+       "y": 30
+      },
+      {
+       "id": "plat",
+       "label": "Unexpected plateau",
+       "sub": "sensor or UART left on",
+       "x": 90,
+       "y": 30
+      },
+      {
+       "id": "avg",
+       "label": "Average current",
+       "sub": "what the battery sees",
+       "x": 50,
+       "y": 85
+      }
+     ],
+     "edges": [
+      {
+       "from": "floor",
+       "to": "avg"
+      },
+      {
+       "from": "spike",
+       "to": "avg"
+      },
+      {
+       "from": "plat",
+       "to": "avg",
+       "label": "bug!"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your smart tag's box promises 12 months on a CR2032. Field data says 3–4 months. Plan the investigation: which measurements, in which conditions, and which hypotheses would you test first?",
+     "answer": "Measure with a PPK2/Otii on real units: sleep floor, advertising events and connected events. Hypotheses, roughly by likelihood: (1) Phones keep the device connected with a short interval far longer than the spec assumed (e.g. the app holds CONNECTION_PRIORITY_HIGH, or never disconnects). Check the app logic and field telemetry of connection duration. (2) Advertising stays in fast mode (20 ms) instead of dropping to slow mode after 30 s. (3) Sleep current is higher than designed (peripheral left on, GPIO floating, debug UART on). Compare units. (4) Many reconnect cycles from flaky range. (5) Cold weather and battery chemistry: the CR2032 can't deliver peak current well when cold, triggering brown-outs. The fix is often in both app and firmware: disconnect when idle, enforce slow parameters, fix the leak."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"What's the sleep floor?\" · \"Put it on the PPK.\" · \"Bump the connection interval when idle.\" · \"Add some slave latency\" (older term for peripheral latency, still common). · \"We're advertising at 20 ms forever, that's the battery.\" · \"Run the Online Power Profiler with those numbers.\" · \"Release high priority after sync.\" · \"Don't poll, notify.\" · \"The supervision timeout is shorter than interval times latency, the link will drop.\""
+    },
+    {
+     "type": "heading",
+     "text": "Recap"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Average device current ≈ sleep current + charge per event ÷ interval. Short intervals: radio dominates. Long intervals: sleep current dominates.",
+      "Device knobs: advertising interval (fast then slow), connection interval, peripheral latency, supervision timeout, TX power, batching.",
+      "Switch dynamically: fast while connecting and syncing, slow (with latency) when idle, disconnect when possible.",
+      "Phone knobs: filtered and short scans, batching or PendingIntent scans, notifications not polling, release high priority.",
+      "Measure with PPK2/Otii/Joulescope and the Online Power Profiler. Read the waveform for floor, spikes and plateaus."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Average current",
+     "definition": "The mean current draw over time, which with battery capacity determines battery life."
+    },
+    {
+     "term": "Sleep floor",
+     "definition": "The device's current between radio events, ideally a few microamps."
+    },
+    {
+     "term": "Peripheral latency",
+     "definition": "Number of connection events a peripheral may skip when it has no data (formerly \"slave latency\")."
+    },
+    {
+     "term": "Duty cycle",
+     "definition": "Fraction of time a radio is active, e.g. scan window ÷ scan interval."
+    },
+    {
+     "term": "Power Profiler Kit II (PPK2)",
+     "definition": "Nordic's low-cost current measurement tool for embedded devices."
+    },
+    {
+     "term": "Online Power Profiler",
+     "definition": "Nordic web tool that estimates BLE current consumption for given parameters."
+    },
+    {
+     "term": "Dynamic parameter switching",
+     "definition": "Changing connection or advertising parameters at runtime to match the current activity."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Android Studio Power Profiler",
+     "url": "https://developer.android.com/studio/profile/power-profiler",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "Measuring the phone side: how much energy your app's radio use costs on supported devices."
+    },
+    {
+     "title": "A Practical Guide to BLE Throughput",
+     "url": "https://interrupt.memfault.com/blog/ble-throughput-primer",
+     "kind": "article",
+     "source": "Memfault Interrupt",
+     "minutes": 20,
+     "note": "Explains the interval/packet trade-offs that also drive power."
+    },
+    {
+     "title": "Apple Accessory Design Guidelines",
+     "url": "https://developer.apple.com/accessories/Accessory-Design-Guidelines.pdf",
+     "kind": "docs",
+     "source": "Apple",
+     "minutes": 30,
+     "note": "The Bluetooth chapter lists recommended advertising intervals and connection parameter rules for iOS."
+    },
+    {
+     "title": "Bluetooth Low Energy Fundamentals, Lesson 3",
+     "url": "https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-3-bluetooth-le-connections/",
+     "kind": "course",
+     "source": "Nordic Semiconductor",
+     "minutes": 45,
+     "note": "Connection interval, latency and supervision timeout from the firmware side, with exercises."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b12-l3-q1",
+     "type": "single",
+     "question": "At a 1 s connection interval, the device's battery life is far below the estimate. Which is the most likely culprit?",
+     "options": [
+      "The radio's peak current",
+      "Higher-than-designed sleep current",
+      "The ATT MTU",
+      "The phone's scan mode"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "At long intervals the device sleeps almost all the time, so the sleep floor dominates average current. Peak radio current matters more at short intervals. MTU and the phone's scan mode don't explain a connected device's drain."
+    },
+    {
+     "id": "b12-l3-q2",
+     "type": "multi",
+     "question": "Which phone-side changes reduce energy use without hurting the user experience? (Select all that apply.)",
+     "options": [
+      "Use scan filters and stop scanning once the device is found",
+      "Replace 200 ms polling reads with notifications",
+      "Release CONNECTION_PRIORITY_HIGH after the sync",
+      "Run a LOW_LATENCY scan continuously in a foreground service"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Filtered, short scans, notifications and releasing high priority all save energy on both sides. A continuous LOW_LATENCY scan is the opposite: 100 % radio duty."
+    },
+    {
+     "id": "b12-l3-q3",
+     "type": "single",
+     "question": "Why do Apple's guidelines (and good practice) suggest advertising fast for about 30 seconds and then slowing down?",
+     "options": [
+      "Fast advertising is required by the Bluetooth spec for 30 s",
+      "Fast discovery when the user is likely trying to connect, low power the rest of the time",
+      "iOS can only see slow advertisers after 30 s",
+      "It avoids Wi-Fi interference"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Right after power-on or a button press the user is waiting, so short intervals make discovery quick. Afterwards, slow advertising saves battery. It's not a spec requirement, iOS can see both, and it's not about Wi-Fi."
+    },
+    {
+     "id": "b12-l3-q4",
+     "type": "single",
+     "question": "Interval 50 ms, peripheral latency 9. What's the longest time the device may go without listening while idle?",
+     "options": [
+      "50 ms",
+      "450 ms",
+      "500 ms",
+      "9 s"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "With latency 9 the device may skip 9 events and must listen on the 10th: 10 × 50 ms = 500 ms. The supervision timeout must comfortably exceed that (the rule is more than 2 × 500 ms)."
+    },
+    {
+     "id": "b12-l3-q5",
+     "type": "truefalse",
+     "question": "A power profiler waveform with a flat plateau of several hundred microamps between radio events usually points to something left on, such as a sensor, LED or debug UART.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "True. Between events the device should drop to its sleep floor. A plateau means a peripheral, clock or busy loop is keeping it awake."
+    }
+   ]
+  },
+  {
+   "id": "b12-l4",
+   "title": "The New Frontier",
+   "subtitle": "LE Audio and Auracast, Channel Sounding, crowd-sourced finding networks, Matter, and where the spec is heading.",
+   "minutes": 30,
+   "objectives": [
+    "Explain LE Audio's building blocks (isochronous channels, LC3, CIS vs BIS) and what Auracast adds",
+    "Describe Channel Sounding (Core 6.0) and how Android 16's Ranging API exposes it",
+    "Explain how Find My-style networks and unwanted-tracker alerts work",
+    "Place BLE inside Matter and track recent Core releases (6.1, 6.2)"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "For most of its life BLE was \"the small-data radio\": heart rates, buttons, sensors. Since Bluetooth 5.2 it has been quietly growing into an **audio** platform, a **positioning** system and the backbone of **planet-scale finding networks**.\n\nYou don't need to master all of this today. But in the next design review someone will say \"can we use Channel Sounding for that?\", and you should know what they mean."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "From walkie-talkie to radio station to tape measure",
+     "text": "Classic BLE is a walkie-talkie: two devices exchanging short messages. **LE Audio with Auracast** turns it into a radio station anyone in the room can tune into. **Channel Sounding** turns it into a tape measure between two devices. And **Find My networks** turn every phone on the street into an anonymous lost-and-found volunteer."
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "BLE's new jobs",
+     "caption": "Each builds on the same 2.4 GHz LE radio you already know",
+     "items": [
+      {
+       "label": "LE Audio",
+       "sub": "Core 5.2+, LC3, isochronous"
+      },
+      {
+       "label": "Auracast",
+       "sub": "broadcast audio to many"
+      },
+      {
+       "label": "Channel Sounding",
+       "sub": "Core 6.0, distance in cm–dm"
+      },
+      {
+       "label": "Finding networks",
+       "sub": "Apple Find My, Google FMD"
+      },
+      {
+       "label": "Matter",
+       "sub": "BLE for commissioning"
+      }
+     ],
+     "center": "Bluetooth LE"
+    },
+    {
+     "type": "heading",
+     "text": "LE Audio and Auracast"
+    },
+    {
+     "type": "text",
+     "text": "**Core 5.2** (2020) added **isochronous channels**: time-synchronised streams where late data is useless and dropped, exactly what audio needs. On top sit the new **LC3** codec (better quality per bit than Classic's SBC) and a family of profiles (BAP, CAP, HAP for hearing aids, TMAP).\n\nThere are two flavours. **CIS** (connected isochronous streams) carry audio over a connection, e.g. one stream to each earbud. **BIS** (broadcast isochronous streams) send audio to any number of listeners with no connection. **Auracast** is the SIG's brand for that broadcast audio: a TV in a gym, gate announcements, or sharing your music with a friend's headphones."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Classic audio (A2DP / HFP)",
+      "points": [
+       "Bluetooth BR/EDR, one sink per stream",
+       "SBC/AAC/aptX codecs",
+       "Phone relays to the second earbud (or vendor tricks)",
+       "No standard broadcast"
+      ]
+     },
+     "right": {
+      "title": "LE Audio",
+      "points": [
+       "Bluetooth LE isochronous channels",
+       "LC3 codec, lower bitrate for similar quality",
+       "Independent streams to each earbud (CIS)",
+       "Broadcast to unlimited listeners (BIS / Auracast)"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "On Android",
+     "text": "Android 13 added LE Audio support to the platform. **Audio sharing with Auracast** reached Pixel phones with Android 16 QPR1 in late 2025 (Pixel 8 and newer with LE Audio support), alongside joining public broadcasts. For app developers, LE Audio is mostly handled by the OS audio stack: you rarely open isochronous channels yourself. Your role is usually to configure or control the device (volume, presets, broadcast selection) over GATT."
+    },
+    {
+     "type": "heading",
+     "text": "Channel Sounding: BLE learns to measure distance"
+    },
+    {
+     "type": "text",
+     "text": "RSSI-based distance (Module 2) is famously rough: a hand, a wall or a pocket shifts it by many dB. **Channel Sounding** (Core 6.0, 2024) measures distance properly, using two methods:\n\n**Phase-Based Ranging (PBR)**: the devices exchange tones on many channels and compute distance from how the phase changes with frequency. **Round-Trip Timing (RTT)**: measuring the time of flight of packets, mainly as a security check against relay attacks (lesson 5). The SIG's design goal is centimetre-level accuracy, and early implementations report errors in the tens of centimetres."
+    },
+    {
+     "type": "barchart",
+     "title": "Typical ranging error by technique (illustrative)",
+     "caption": "Order-of-magnitude comparison. Real accuracy depends on environment, antennas, multipath and implementation.",
+     "bars": [
+      {
+       "label": "BLE RSSI",
+       "value": 300
+      },
+      {
+       "label": "BLE Channel Sounding",
+       "value": 30
+      },
+      {
+       "label": "UWB",
+       "value": 10
+      }
+     ],
+     "unit": "cm"
+    },
+    {
+     "type": "text",
+     "text": "Use cases: digital car keys and smart locks that unlock only when you're really at the door, item finding with direction and distance, geofencing in warehouses. On Android, **Android 16** introduced the **Ranging API** (`android.ranging`, `RangingManager`), which covers UWB, BLE Channel Sounding (`BLE_CS`), BLE RSSI and Wi-Fi RTT behind one interface and one new runtime permission, `android.permission.RANGING`. Both the phone and the accessory need Channel Sounding support in hardware and firmware."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b12-l4-c1",
+      "type": "single",
+      "question": "A smart-lock team wants auto-unlock only when the user is within ~1 m of the door, and resistance to relay attacks. Which BLE feature is designed for this?",
+      "options": [
+       "RSSI thresholds",
+       "Channel Sounding (phase-based ranging plus round-trip timing)",
+       "Extended advertising",
+       "LE Audio broadcast"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Channel Sounding gives accurate distance (PBR) plus time-of-flight checks (RTT) that make relays detectable. RSSI is easily fooled and relayed, and extended advertising and LE Audio don't measure distance."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Finding networks: every phone is a volunteer"
+    },
+    {
+     "type": "steps",
+     "title": "How a crowd-sourced finding network works",
+     "steps": [
+      {
+       "title": "1. Tag advertises",
+       "text": "A tracker broadcasts a rotating, encrypted identifier derived from a key only the owner's account knows."
+      },
+      {
+       "title": "2. Strangers' phones hear it",
+       "text": "Any nearby phone in the network (iPhones for Apple Find My, Android phones for Google's Find My Device network) picks up the advertisement."
+      },
+      {
+       "title": "3. Encrypted report",
+       "text": "The finder phone encrypts its own location with the tag's public key and uploads it. The finder and the platform can't read it."
+      },
+      {
+       "title": "4. Owner decrypts",
+       "text": "Only the owner's devices hold the private key to decrypt the location reports."
+      },
+      {
+       "title": "5. Anti-stalking",
+       "text": "Phones also watch for unknown trackers that travel with them and alert the user."
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Network / spec",
+      "Facts worth knowing"
+     ],
+     "rows": [
+      [
+       "Apple Find My",
+       "Crowd-sourced network of Apple devices. AirTag (2021) and third-party accessories through Apple's Find My network program."
+      ],
+      [
+       "Google Find My Device network",
+       "Launched April 2024 (US and Canada first). Third-party trackers (e.g. Chipolo, Pebblebee) arrived from May 2024. Built on a Fast Pair extension spec."
+      ],
+      [
+       "Detecting Unwanted Location Trackers (DULT)",
+       "Joint Apple–Google spec. Cross-platform alerts shipped in iOS 17.5 and Android 6.0+ in May 2024. Being standardised in an IETF working group."
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Matter, and the spec's new rhythm"
+    },
+    {
+     "type": "text",
+     "text": "You met Matter in Module 11 lesson 5: BLE commissions the device, then Wi-Fi or Thread carries the traffic. That makes BLE the **front door** of the smart home even for devices that never use it again.\n\nThe Bluetooth SIG now publishes Core updates roughly twice a year. **Core 6.1** (May 2025) made RPA address changes happen at randomised times, which improves privacy and helps power. **Core 6.2** (November 2025) added shorter connection intervals for more responsive links and protection for Channel Sounding against amplitude-based attacks. Expect phones to lag the spec by a few years. A feature in the Core spec is not a feature in your users' pockets until the chipsets and OS ship it."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Feature",
+      "Core version",
+      "What it means for an Android app engineer"
+     ],
+     "rows": [
+      [
+       "Isochronous channels, LE Audio",
+       "5.2",
+       "Mostly OS audio stack. You control devices over GATT"
+      ],
+      [
+       "Auracast broadcast",
+       "5.2 (BIS)",
+       "Audio sharing / public broadcasts via system UI"
+      ],
+      [
+       "Channel Sounding",
+       "6.0",
+       "Android 16 Ranging API (BLE_CS), RANGING permission"
+      ],
+      [
+       "Randomised RPA timing",
+       "6.1",
+       "Better privacy, nothing to code"
+      ],
+      [
+       "Shorter connection intervals",
+       "6.2",
+       "Lower latency links once phones and chips support it"
+      ]
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Frontier vocabulary",
+     "cards": [
+      {
+       "front": "Isochronous channel",
+       "back": "A time-bound LE stream where late data is discarded. The foundation of LE Audio."
+      },
+      {
+       "front": "LC3",
+       "back": "Low Complexity Communication Codec, the mandatory LE Audio codec."
+      },
+      {
+       "front": "CIS / BIS",
+       "back": "Connected / Broadcast Isochronous Streams: audio over a connection vs to any number of listeners."
+      },
+      {
+       "front": "Auracast",
+       "back": "Bluetooth SIG brand for LE Audio broadcast."
+      },
+      {
+       "front": "Channel Sounding",
+       "back": "Core 6.0 feature for secure, accurate distance measurement (PBR + RTT)."
+      },
+      {
+       "front": "DULT",
+       "back": "Detecting Unwanted Location Trackers: Apple–Google anti-stalking spec, standardised at the IETF."
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Pick one frontier feature from this lesson and describe a product where it would change the user experience, plus one reason you might wait a year before using it.",
+     "answer": "Example: Channel Sounding for a bike lock that unlocks when the owner is within 1 m and refuses relayed connections. It removes the \"tap the app\" step and fixes the relay weakness of RSSI-based proximity. Reasons to wait: few phones support it yet (needs hardware + Android 16 Ranging API, and iOS support may differ), chips with CS are new and the firmware stack is still maturing, and you'd need a fallback (tap to unlock) for everyone else. Another example: Auracast for a museum audio guide, waiting until enough visitors' phones and headphones support broadcast audio."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"It's LE Audio, so it's LC3 over CIS.\" · \"We'll do an Auracast broadcast in the lobby.\" · \"Can we use CS instead of UWB? It's cheaper.\" · \"PBR for distance, RTT for security.\" · \"Is that a 6.0 or 6.2 feature, and when do phones get it?\" · \"The tag has to support unwanted-tracking alerts or the platforms won't accept it.\" · \"BLE is only for commissioning in Matter.\""
+    },
+    {
+     "type": "heading",
+     "text": "Recap"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "LE Audio (Core 5.2): isochronous channels, LC3, CIS for earbuds and BIS for broadcast. Auracast is broadcast audio. Android 16 QPR1 brought audio sharing to Pixel 8+.",
+      "Channel Sounding (Core 6.0): phase-based ranging for distance plus round-trip timing for security. Exposed on Android 16 via the Ranging API (BLE_CS, RANGING permission).",
+      "Finding networks (Apple Find My, Google Find My Device) use rotating encrypted identifiers and end-to-end encrypted reports. DULT adds cross-platform anti-stalking alerts.",
+      "In Matter, BLE is the commissioning front door.",
+      "The SIG ships Core updates about twice a year (6.1 in May 2025, 6.2 in November 2025); phones adopt them years later."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "LE Audio",
+     "definition": "The Bluetooth LE-based audio architecture introduced with Core 5.2, using isochronous channels and the LC3 codec."
+    },
+    {
+     "term": "Auracast",
+     "definition": "Bluetooth SIG brand for LE Audio broadcast, letting any number of receivers join an audio stream."
+    },
+    {
+     "term": "Isochronous channels",
+     "definition": "Time-synchronised LE data streams (CIS connected, BIS broadcast) where late data is discarded."
+    },
+    {
+     "term": "LC3",
+     "definition": "The Low Complexity Communication Codec used by LE Audio."
+    },
+    {
+     "term": "Channel Sounding",
+     "definition": "A Core 6.0 feature that measures distance between two devices using phase-based ranging and round-trip timing."
+    },
+    {
+     "term": "Ranging API",
+     "definition": "Android 16 API (android.ranging) that unifies UWB, BLE Channel Sounding, BLE RSSI and Wi-Fi RTT ranging."
+    },
+    {
+     "term": "Find My Device network",
+     "definition": "Google's crowd-sourced network for locating Android devices and compatible trackers, launched in 2024."
+    },
+    {
+     "term": "DULT",
+     "definition": "Detecting Unwanted Location Trackers: a joint Apple–Google specification for alerting users to unknown trackers."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth Channel Sounding",
+     "url": "https://www.bluetooth.com/learn-about-bluetooth/feature-enhancements/channel-sounding/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "The SIG's overview of Channel Sounding, methods and use cases."
+    },
+    {
+     "title": "Range between devices (Android Ranging API)",
+     "url": "https://developer.android.com/develop/connectivity/ranging",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "Android 16's unified ranging API, including BLE Channel Sounding."
+    },
+    {
+     "title": "Auracast broadcast audio",
+     "url": "https://www.bluetooth.com/auracast/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "What Auracast is and where it's used."
+    },
+    {
+     "title": "Share your world of sound with LE Audio on Android",
+     "url": "https://blog.google/products/android/le-audio-auracast-support",
+     "kind": "article",
+     "source": "Google",
+     "minutes": 5,
+     "note": "Google's announcement of LE Audio and Auracast support on Android."
+    },
+    {
+     "title": "Apple and Google deliver support for unwanted tracking alerts",
+     "url": "https://www.apple.com/newsroom/2024/05/apple-and-google-deliver-support-for-unwanted-tracking-alerts-in-ios-and-android/",
+     "kind": "article",
+     "source": "Apple Newsroom",
+     "minutes": 5,
+     "note": "The DULT rollout in iOS 17.5 and Android."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b12-l4-q1",
+     "type": "single",
+     "question": "What does Auracast use under the hood?",
+     "options": [
+      "Bluetooth Classic A2DP",
+      "LE Audio broadcast isochronous streams (BIS)",
+      "GATT notifications",
+      "Wi-Fi Direct"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Auracast is LE Audio broadcast: BIS streams that any number of receivers can sync to. A2DP is Classic, GATT notifications aren't designed for audio, and Wi-Fi Direct is unrelated."
+    },
+    {
+     "id": "b12-l4-q2",
+     "type": "single",
+     "question": "In Channel Sounding, what is round-trip timing (RTT) mainly used for?",
+     "options": [
+      "Increasing throughput",
+      "A security check that makes relay attacks detectable",
+      "Encrypting the link",
+      "Selecting the PHY"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "PBR provides fine distance, and RTT measures time of flight, which a relay can't shorten. That counters the relay attacks that defeat RSSI-based proximity."
+    },
+    {
+     "id": "b12-l4-q3",
+     "type": "multi",
+     "question": "Which are true about Android 16's Ranging API? (Select all that apply.)",
+     "options": [
+      "It includes BLE Channel Sounding as a technology (BLE_CS)",
+      "It also covers UWB and Wi-Fi RTT",
+      "It uses a new RANGING permission",
+      "It works on every Android 6.0+ phone"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "The Ranging API unifies UWB, BLE CS, BLE RSSI and Wi-Fi RTT behind RangingManager with the RANGING permission. It's an Android 16 API and needs hardware support, so it doesn't work on every older phone."
+    },
+    {
+     "id": "b12-l4-q4",
+     "type": "single",
+     "question": "How do crowd-sourced finding networks keep the tag's location private from the finder's phone?",
+     "options": [
+      "Finder phones upload the tag's MAC address in plain text",
+      "The finder encrypts its location with the tag's public key, so only the owner can decrypt it",
+      "Tags have GPS and upload directly to the cloud",
+      "The platform shares locations with all nearby users"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Tags advertise rotating identifiers tied to the owner's keys. Finders encrypt location reports so only the owner's devices can read them. Tags typically have no GPS or internet connection."
+    },
+    {
+     "id": "b12-l4-q5",
+     "type": "truefalse",
+     "question": "A feature added in Core 6.2 can be relied on in most users' phones within months of the spec release.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. New Core features need new chipsets, firmware and OS support. Phones adopt them gradually over years, so always plan a fallback."
+    }
+   ]
+  },
+  {
+   "id": "b12-l5",
+   "title": "Case Studies: When BLE Goes Wrong",
+   "subtitle": "Smart locks opened from across the street, chipset bugs in medical devices, and the everyday failures that never make the news.",
+   "minutes": 30,
+   "objectives": [
+    "Summarise well-documented public BLE security incidents and their root causes",
+    "Map each failure to the course module that would have prevented it",
+    "Recognise recurring patterns in everyday (non-security) BLE bugs",
+    "Write a blameless BLE post-mortem with timeline, root cause and fixes"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Every lesson so far had a \"why this matters\" hook. This lesson is the evidence. Below are **real, publicly documented** cases from security research, plus two **illustrative composites** of everyday bugs (clearly labelled) built from patterns you'll meet in practice.\n\nRead each one twice: once as the attacker or the angry user, once as the engineer who has to fix it."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "How to read these cases",
+     "text": "The security cases come from published research, advisories and regulator notices. Linked sources are in the resources. Details are summarised; vendors fixed many of these issues afterwards. The two \"illustrative\" cases describe composites of common failures, not specific companies."
+    },
+    {
+     "type": "heading",
+     "text": "Case 1: 12 of 16 smart locks (DEF CON 24, 2016)"
+    },
+    {
+     "type": "text",
+     "text": "At DEF CON 24 in August 2016, researchers **Anthony Rose and Ben Ramsey** presented \"Picking Bluetooth Low Energy Locks from a Quarter Mile Away\". They tested 16 BLE locks and opened **12** of them. Problems included passwords sent in plaintext over BLE (easily sniffed), commands that could be **replayed**, and locks that misbehaved when fed unexpected data. They stressed that BLE itself wasn't broken. The *implementations* were. They also reported that most vendors didn't respond helpfully."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Root cause: no link-layer encryption, static secrets, no freshness (nonces) in commands.",
+      "Would have been prevented by: LE Secure Connections pairing (Module 5 lesson 2), application-layer challenge–response with nonces (Module 5 lesson 6), and the protocol design habits of Module 11 lesson 2."
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Case 2: the padlock whose key was its MAC address (2018)"
+    },
+    {
+     "type": "text",
+     "text": "In June 2018, **Pen Test Partners** published \"Totally pwning the Tapplock smart lock\". The lock's unlock credentials were derived from an MD5 hash of its **BLE MAC address**, which the lock broadcasts to everyone nearby. With a script, any lock in range could be opened in seconds (CVE-2018-20958). Other researchers reported problems in the cloud API in the same weeks. Tapplock shipped app and firmware updates."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Root cause: secret derived from public data; security through obscurity.",
+      "Would have been prevented by: per-device random secrets injected at manufacturing (Module 11 lessons 5 and 6) and a threat model that assumes the attacker has your app and firmware (Module 5 lesson 6)."
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Case 3: relaying a phone-as-key (NCC Group, 2022)"
+    },
+    {
+     "type": "text",
+     "text": "In May 2022, **NCC Group** (researcher Sultan Qasim Khan) published a **link-layer relay attack** against BLE proximity authentication. Two relay devices, one near the owner's phone and one near the car or lock, forwarded link-layer packets in real time. Because the relay worked below encryption, link-layer encryption didn't stop it. They demonstrated unlocking a Tesla Model 3 and Model Y with the phone 25 m away, and also exploited Kwikset/Weiser Kevo locks. Added latency checks were not enough: the attack still worked with up to 80 ms of artificial round-trip delay."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Link-layer relay attack",
+     "caption": "Both ends think they're talking directly. Encryption is intact, but the proximity assumption is broken.",
+     "height": 65,
+     "nodes": [
+      {
+       "id": "phone",
+       "label": "Owner's phone",
+       "sub": "25 m away, in a café",
+       "x": 8,
+       "y": 30
+      },
+      {
+       "id": "ra",
+       "label": "Relay A",
+       "sub": "near the phone",
+       "x": 36,
+       "y": 70
+      },
+      {
+       "id": "rb",
+       "label": "Relay B",
+       "sub": "near the car or lock",
+       "x": 64,
+       "y": 70
+      },
+      {
+       "id": "lock",
+       "label": "Car / smart lock",
+       "sub": "\"phone is here\"",
+       "x": 92,
+       "y": 30
+      }
+     ],
+     "edges": [
+      {
+       "from": "phone",
+       "to": "ra",
+       "label": "real BLE link"
+      },
+      {
+       "from": "ra",
+       "to": "rb",
+       "label": "forwarded packets"
+      },
+      {
+       "from": "rb",
+       "to": "lock",
+       "label": "relayed BLE link"
+      },
+      {
+       "from": "phone",
+       "to": "lock",
+       "label": "what both sides believe",
+       "dashed": true
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Root cause: treating \"BLE connection exists\" or \"RSSI is high\" as proof of physical proximity.",
+      "Mitigations: distance bounding with UWB or Channel Sounding RTT (lesson 4), requiring explicit user intent (tap, button, biometric) for sensitive actions, and motion/context checks on the phone."
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b12-l5-c1",
+      "type": "single",
+      "question": "Why didn't link-layer encryption protect against NCC Group's 2022 relay attack?",
+      "options": [
+       "The cars didn't use encryption",
+       "The relay forwarded encrypted link-layer packets without needing to decrypt them, so only the proximity assumption broke",
+       "The attack cracked the LTK",
+       "Encryption was disabled by a firmware update"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "A relay doesn't need to read the traffic: it just forwards it faster than the protocol notices. Encryption guarantees confidentiality and integrity, not distance. Distance bounding (UWB, Channel Sounding RTT) addresses that."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Case 4: SweynTooth (2020) — when the bug is in your chip vendor's stack"
+    },
+    {
+     "type": "text",
+     "text": "In February 2020, researchers from the **ASSET group at SUTD** (Singapore University of Technology and Design) disclosed **SweynTooth**: a family of vulnerabilities in the BLE stacks (SDKs) of several major SoC vendors. Malformed link-layer packets from a nearby attacker could crash or deadlock devices, and in some cases bypass security. On **3 March 2020** the US **FDA** issued a safety communication because affected chips were used in medical devices such as pacemakers and blood glucose monitors, and asked manufacturers to assess risk and work with chip vendors on patches. The FDA said it was not aware of confirmed events."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Root cause: bugs in vendor link-layer code that product teams reuse but don't own.",
+      "Lessons: keep track of your stack version (an SBOM), watch vendor security advisories, and above all ship a working, safe OTA path (Module 11 lesson 4). If you can't update it, you can't fix it."
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Case 5 (illustrative composite): \"notifications stop overnight\""
+    },
+    {
+     "type": "text",
+     "text": "A fitness wearable app syncs fine during the day, but overnight sleep data never arrives on some phones. Reviews blame the band. Logs show the app process was killed around 1 a.m. on certain OEM builds, and the BLE connection died with it. The root cause was a background connection held by a plain service, without a foreground service, CDM association or battery-optimisation guidance. The fix: a `connectedDevice` foreground service while syncing, Companion Device Manager presence observation to wake the app when the band is near, buffering on the band so data survives gaps, and in-app guidance based on dontkillmyapp.com (Module 8 lesson 5)."
+    },
+    {
+     "type": "heading",
+     "text": "Case 6 (illustrative composite): \"the app broke after the firmware update\""
+    },
+    {
+     "type": "text",
+     "text": "After firmware 2.0 adds a characteristic, bonded Android users can't change settings. Writes return success, but nothing happens. The HCI log shows writes to handle 0x0021, which used to be the settings characteristic and is now a different one. The device never indicated **Service Changed**, and Android reused its cached GATT table for the bonded device. The fix: indicate Service Changed after DFU in firmware, rediscover services in the app after every update, and add a DFU regression test that checks handles (Module 7 lesson 2, Module 11 lesson 4)."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Case",
+      "Layer that failed",
+      "Course module that covers the fix"
+     ],
+     "rows": [
+      [
+       "DEF CON 24 locks",
+       "Pairing and application security",
+       "Module 5 (lessons 2, 6), Module 11 lesson 2"
+      ],
+      [
+       "Tapplock",
+       "Key management",
+       "Module 11 lessons 5–6"
+      ],
+      [
+       "NCC Group relay",
+       "Proximity assumption",
+       "Module 12 lesson 4 (Channel Sounding), Module 5 lesson 4"
+      ],
+      [
+       "SweynTooth",
+       "Vendor link-layer stack",
+       "Module 11 lesson 4 (OTA), Module 11 lesson 1"
+      ],
+      [
+       "Overnight sync loss",
+       "Android process lifecycle",
+       "Module 6 lesson 5, Module 8 lesson 5"
+      ],
+      [
+       "Post-update breakage",
+       "GATT caching",
+       "Module 7 lesson 2, Module 11 lesson 4"
+      ]
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Match the symptom to the most likely root cause",
+     "pairs": [
+      {
+       "left": "Anyone nearby can open the lock with a script",
+       "right": "Secret derived from broadcast data"
+      },
+      {
+       "left": "Car unlocks while the owner is far away",
+       "right": "Relay attack on BLE proximity"
+      },
+      {
+       "left": "Malformed packets crash devices from many vendors",
+       "right": "Bug in the chip vendor's BLE stack"
+      },
+      {
+       "left": "Data stops at night on some OEM phones",
+       "right": "App process killed in the background"
+      },
+      {
+       "left": "Writes succeed but go to the wrong characteristic",
+       "right": "Stale GATT cache, no Service Changed"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Writing a good BLE post-mortem"
+    },
+    {
+     "type": "order",
+     "title": "Structure of a blameless post-mortem",
+     "prompt": "Put the sections in the order a reader needs them.",
+     "items": [
+      "Summary: what happened and the user impact",
+      "Timeline with evidence (logs, frame numbers, firmware and app versions)",
+      "Root cause, and why existing checks didn't catch it",
+      "Fix: app, firmware and process changes",
+      "Follow-ups: tests, telemetry and alerts that would catch it next time"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Think of a BLE (or other hardware) bug you've seen or heard of. Write a three-sentence post-mortem summary: impact, root cause, and the one systemic fix that prevents the whole class of bug.",
+     "answer": "Example: \"Impact: for 9 days, ~4 % of Android users couldn't change device settings after updating to firmware 2.0. Root cause: firmware 2.0 changed the GATT table without indicating Service Changed, and Android reused its cached handles for bonded devices. Systemic fix: a DFU regression test in CI that updates a bonded device and checks every characteristic's handle and behaviour, plus app-side service rediscovery after any firmware version change.\" The systemic fix is the important part: it prevents the class of bug, not just this one instance."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"That's a relay, not a crack: the crypto's fine.\" · \"Are we affected by SweynTooth? Which SDK version are we on?\" · \"The key is derived from the MAC, that's a Tapplock.\" · \"Write a blameless post-mortem.\" · \"What's the blast radius?\" · \"Do we have an OTA path for that SKU?\" · \"It's not a BLE bug, it's an OEM killing our process.\" · \"Distance bounding, or don't call it proximity unlock.\""
+    },
+    {
+     "type": "heading",
+     "text": "Recap"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Most famous BLE failures are implementation failures, not breaks in the BLE specification.",
+      "Locks: plaintext or static secrets (DEF CON 24), secrets derived from the MAC (Tapplock), proximity assumed from a connection (NCC Group relay).",
+      "SweynTooth showed you inherit your chip vendor's stack bugs, so an OTA path is a security feature.",
+      "Everyday bugs repeat: background process death, stale GATT caches, parameter and permission regressions.",
+      "Post-mortems: summary, evidence-based timeline, root cause, fixes, and systemic follow-ups."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Relay attack",
+     "definition": "Forwarding radio traffic between two distant devices in real time so they believe they're close."
+    },
+    {
+     "term": "Distance bounding",
+     "definition": "Measuring signal time of flight to set an upper limit on distance, defeating relays."
+    },
+    {
+     "term": "Replay attack",
+     "definition": "Re-sending a previously captured valid message (e.g. \"unlock\") to repeat its effect."
+    },
+    {
+     "term": "Nonce",
+     "definition": "A number used once, included in commands so captured messages can't be replayed."
+    },
+    {
+     "term": "SweynTooth",
+     "definition": "A 2020 family of vulnerabilities in several BLE SoC vendors' stacks, disclosed by SUTD researchers."
+    },
+    {
+     "term": "CVE",
+     "definition": "Common Vulnerabilities and Exposures: a public identifier for a disclosed security vulnerability."
+    },
+    {
+     "term": "SBOM",
+     "definition": "Software Bill of Materials: a list of the components and versions in your firmware, used to track vulnerabilities."
+    },
+    {
+     "term": "Blameless post-mortem",
+     "definition": "An incident write-up focused on systems and fixes, not on individual fault."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Totally pwning the Tapplock smart lock",
+     "url": "https://www.pentestpartners.com/security-blog/totally-pwning-the-tapplock-smart-lock/",
+     "kind": "article",
+     "source": "Pen Test Partners",
+     "minutes": 15,
+     "note": "The original write-up: how the key was derived from the MAC address."
+    },
+    {
+     "title": "Technical advisory: Tesla BLE phone-as-a-key passive entry vulnerable to relay attacks",
+     "url": "https://www.nccgroup.com/us/research-blog/technical-advisory-tesla-ble-phone-as-a-key-passive-entry-vulnerable-to-relay-attacks/",
+     "kind": "article",
+     "source": "NCC Group",
+     "minutes": 15,
+     "note": "Primary source for the 2022 link-layer relay research."
+    },
+    {
+     "title": "SweynTooth disclosure",
+     "url": "https://asset-group.github.io/disclosures/sweyntooth/",
+     "kind": "paper",
+     "source": "SUTD ASSET Research Group",
+     "minutes": 20,
+     "note": "The researchers' own page: affected vendors, vulnerabilities and proof-of-concept details."
+    },
+    {
+     "title": "The terrible security of Bluetooth locks",
+     "url": "https://hackaday.com/2016/08/08/the-terrible-security-of-bluetooth-locks/",
+     "kind": "article",
+     "source": "Hackaday",
+     "minutes": 5,
+     "note": "Short summary of the DEF CON 24 smart-lock research."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b12-l5-q1",
+     "type": "single",
+     "question": "What made the Tapplock attack so easy?",
+     "options": [
+      "The lock used Bluetooth Classic",
+      "The unlock credentials were derived from the BLE MAC address, which the lock broadcasts",
+      "The attacker needed physical access to the lock's PCB",
+      "The phone app stored the password in plain text"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Anything derived from broadcast data is public. The researchers computed the credentials from the advertised MAC address. No Classic Bluetooth, PCB access or app storage weakness was needed for that attack."
+    },
+    {
+     "id": "b12-l5-q2",
+     "type": "single",
+     "question": "Which mitigation directly addresses a link-layer relay attack on proximity unlock?",
+     "options": [
+      "Longer passwords",
+      "Distance bounding (UWB or Channel Sounding RTT) and explicit user intent for unlocking",
+      "A bigger ATT MTU",
+      "Switching from notifications to indications"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Relays break the proximity assumption, so you need a measurement a relay can't fake (time of flight) or a user action. Passwords, MTU and indications don't change the relay's effect."
+    },
+    {
+     "id": "b12-l5-q3",
+     "type": "multi",
+     "question": "What lessons does SweynTooth teach product teams? (Select all that apply.)",
+     "options": [
+      "Track which vendor stack/SDK version each product ships",
+      "Have a safe OTA update path for the field",
+      "Vendor stacks are always bug-free because they're qualified",
+      "Watch chip vendors' security advisories"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "You inherit vendor bugs, so track versions, watch advisories and be able to update. Qualification checks conformance, not the absence of security bugs."
+    },
+    {
+     "id": "b12-l5-q4",
+     "type": "single",
+     "question": "Users report that after a firmware update, settings changes \"succeed\" but have no effect, only for bonded Android users. What's the most likely root cause?",
+     "options": [
+      "A new Android permission",
+      "Android's cached GATT table for bonded devices, with no Service Changed indication from the firmware",
+      "The MTU dropped to 23",
+      "Supervision timeout"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Bonded devices keep a cached attribute table. If the table changes and the device doesn't indicate Service Changed, writes go to stale handles. Permissions, MTU and timeouts produce different symptoms."
+    },
+    {
+     "id": "b12-l5-q5",
+     "type": "truefalse",
+     "question": "The DEF CON 24 researchers concluded that most vulnerable locks failed because the Bluetooth LE protocol itself is fundamentally insecure.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. Rose and Ramsey pointed to poor implementations (plaintext passwords, replayable commands, weak handling of unexpected input), not the BLE protocol itself."
+    }
+   ]
+  },
+  {
+   "id": "b12-l6",
+   "title": "Graduation: Design Review of a Smart Lock",
+   "subtitle": "Put all twelve modules on one table: review a complete BLE product, speak every dialect, and leave with a hero checklist.",
+   "minutes": 30,
+   "objectives": [
+    "Walk through a complete BLE product design, from radio to factory, and justify each decision",
+    "Spot design risks across the stack and name the module that addresses each",
+    "Use the full BLE jargon map confidently with firmware, app and product people",
+    "Apply the hero checklist to your own next BLE project"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Welcome to your graduation project. You've been invited to the design review for a new **battery-powered smart lock** (a fictional product, but every decision in it is real). Around the table: a firmware lead, an RF engineer, a product manager, a security consultant, the iOS developer, and you, the Android lead.\n\nYour job is to review the design end to end and catch the problems *before* they ship. Seventy-one lessons have prepared you for this."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The architect's walk-through",
+     "text": "Before a building opens, an experienced architect walks through it with a checklist: foundations, wiring, plumbing, fire exits, the lock on the back door. They don't build any of it, but they know what to look for in each room. That's you now, for BLE."
+    },
+    {
+     "type": "heading",
+     "text": "The brief"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Requirement",
+      "Target",
+      "Why it's hard"
+     ],
+     "rows": [
+      [
+       "Battery life",
+       "12 months on 4 × AA",
+       "Advertising and connections must be frugal (Module 12 lesson 3)"
+      ],
+      [
+       "Unlock latency",
+       "< 1 s from tap, in the app or widget",
+       "Discovery + connection + auth must be fast (Modules 2, 3, 7)"
+      ],
+      [
+       "Auto-unlock",
+       "Only when the owner is at the door",
+       "Relay attacks (Module 12 lesson 5), ranging (lesson 4)"
+      ],
+      [
+       "Guest keys",
+       "Time-limited, revocable, work offline",
+       "Application-layer crypto (Module 5 lesson 6)"
+      ],
+      [
+       "Platforms",
+       "Android 10+ and iOS 16+",
+       "Permissions, background, bonding differences (Modules 6, 8, 9)"
+      ],
+      [
+       "Lifetime",
+       "Fixable for 7+ years",
+       "DFU, protocol versioning (Module 11 lessons 2, 4)"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Walking the stack, layer by layer"
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "The smart lock, top to bottom",
+     "caption": "Every layer gets a review question. Module numbers in brackets.",
+     "items": [
+      {
+       "label": "Product & ownership",
+       "sub": "onboarding, guests, reset (11)"
+      },
+      {
+       "label": "App architecture",
+       "sub": "repo, state machine, queue (7, 10)"
+      },
+      {
+       "label": "Protocol",
+       "sub": "command channel, nonces, versions (11)"
+      },
+      {
+       "label": "Security",
+       "sub": "LESC bond + app-layer auth (5)"
+      },
+      {
+       "label": "GATT",
+       "sub": "lock service, CCCDs, caching (4)"
+      },
+      {
+       "label": "Link & radio",
+       "sub": "adv, params, PHY, antenna (2, 3, 11)"
+      }
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "The unlock flow we're reviewing",
+     "steps": [
+      {
+       "title": "1. Advertise",
+       "text": "The lock advertises slowly (e.g. ~1 s) with a service UUID and a rotating, non-identifying token in service data. It switches to fast advertising after the keypad or handle is touched."
+      },
+      {
+       "title": "2. Scan",
+       "text": "The Android app scans with a ScanFilter on the service UUID, in a short LOW_LATENCY burst while the app is in the foreground, or via CDM presence in the background."
+      },
+      {
+       "title": "3. Connect",
+       "text": "connectGatt with autoConnect=false and TRANSPORT_LE. It requests MTU 247 and HIGH priority, and goes through a single operation queue."
+      },
+      {
+       "title": "4. Secure",
+       "text": "The link is encrypted with the LE Secure Connections bond. On top, an application-layer challenge–response: the lock sends a nonce, and the app signs it with the user's key (issued by the cloud, valid offline until expiry)."
+      },
+      {
+       "title": "5. Prove presence",
+       "text": "For auto-unlock only: Channel Sounding distance check where both sides support it. Otherwise require explicit intent (tap, widget, NFC)."
+      },
+      {
+       "title": "6. Act and log",
+       "text": "UNLOCK(request id) → status OK. The lock stores an audit entry and the app uploads it later."
+      },
+      {
+       "title": "7. Release",
+       "text": "Drop to balanced priority and disconnect after a short idle timeout to save the lock's battery."
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "The app's view of one lock: an explicit state machine (Module 10)",
+     "code": "sealed interface LockState {\n    data object Idle : LockState\n    data object Scanning : LockState\n    data class Connecting(val attempt: Int) : LockState\n    data object Authenticating : LockState\n    data class Ready(val battery: Int, val fw: String) : LockState\n    data class Busy(val op: LockOp, val requestId: UInt) : LockState\n    data class Failed(val reason: LockError, val retryable: Boolean) : LockState\n}\n\nsealed interface LockError {\n    data class Gatt(val status: Int) : LockError        // 133, 8, 19, 22…\n    data class Protocol(val code: Int) : LockError      // device status codes\n    data object NotNearby : LockError\n    data object KeyExpired : LockError\n    data object BluetoothOff : LockError\n    data object PermissionMissing : LockError\n}",
+     "caption": "Typed states and errors turn \"it doesn't work\" into a precise UI message, a log line and a telemetry event."
+    },
+    {
+     "type": "heading",
+     "text": "The review: risks you should raise"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Finding",
+      "Risk",
+      "Recommendation"
+     ],
+     "rows": [
+      [
+       "Unlock credential is the lock's serial number",
+       "Anyone who reads the label or the advertisement can unlock (cf. Tapplock)",
+       "Per-device random secret from the factory, plus per-user keys signed by the cloud"
+      ],
+      [
+       "Auto-unlock uses RSSI > −60 dBm",
+       "Relay attacks and pocket/body variance",
+       "Channel Sounding/UWB distance bounding, or intent-based unlock only"
+      ],
+      [
+       "No Service Changed characteristic",
+       "Bonded Android phones use stale handles after DFU",
+       "Implement and indicate Service Changed; app rediscovers after updates"
+      ],
+      [
+       "DFU overwrites the only image slot",
+       "Power loss or a bad image bricks a door lock",
+       "Dual-slot MCUboot with test/confirm and a battery threshold"
+      ],
+      [
+       "Connection kept open all day",
+       "Lock battery dies in months",
+       "Disconnect after idle; long interval + latency when connected"
+      ],
+      [
+       "App holds BLUETOOTH_SCAN without neverForLocation",
+       "Location-permission prompts and Play review friction",
+       "Declare neverForLocation if you don't derive location, or use CDM"
+      ]
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b12-l6-c1",
+      "type": "single",
+      "question": "The firmware lead proposes: \"The lock unlocks when the bonded phone connects; the bond proves it's the owner.\" What's your strongest objection?",
+      "options": [
+       "Bonding is too slow",
+       "A bond proves the phone's identity, not its presence or the user's intent: a relay or a pocketed phone could trigger unlocks",
+       "Android can't bond with locks",
+       "Bonds expire every 24 hours"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Encryption and bonding authenticate the device, but a relay forwards the encrypted link and a phone in a pocket on the other side of the door also connects. Unlocks need intent or distance bounding. Bonding speed, Android support and bond expiry aren't the issue."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Fitness tracker vs smart lock: same stack, different priorities"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Fitness tracker",
+      "points": [
+       "Throughput: sync hours of samples (bulk transfer, notifications, DLE)",
+       "Long-lived background connection on Android (FGS, CDM, OEM killers)",
+       "Battery measured in days to weeks",
+       "Privacy of health data, app-layer encryption for cloud sync",
+       "Standard services where possible (Heart Rate, Battery)"
+      ]
+     },
+     "right": {
+      "title": "Smart lock",
+      "points": [
+       "Latency: unlock in under a second",
+       "Mostly short connections; disconnect when idle",
+       "Battery measured in months to years",
+       "Physical security: relay, replay, key management, audit",
+       "Custom protocol with nonces, request ids and capability discovery"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "The full jargon map"
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Everything you can now talk about",
+     "caption": "A map of the course. Each branch is a conversation you can hold with confidence.",
+     "root": {
+      "label": "BLE hero",
+      "children": [
+       {
+        "label": "Air & link",
+        "sub": "Modules 1–3",
+        "children": [
+         {
+          "label": "PHY, channels",
+          "sub": "1M, 2M, Coded"
+         },
+         {
+          "label": "Advertising",
+          "sub": "AD types, ext. adv"
+         },
+         {
+          "label": "Connections",
+          "sub": "interval, latency, DLE"
+         }
+        ]
+       },
+       {
+        "label": "Data & security",
+        "sub": "Modules 4–5",
+        "children": [
+         {
+          "label": "GATT",
+          "sub": "services, CCCD, MTU"
+         },
+         {
+          "label": "Pairing",
+          "sub": "LESC, bonding, IRK"
+         },
+         {
+          "label": "App-layer auth",
+          "sub": "nonces, keys"
+         }
+        ]
+       },
+       {
+        "label": "Phones",
+        "sub": "Modules 6–10",
+        "children": [
+         {
+          "label": "Android",
+          "sub": "perms, queue, 133"
+         },
+         {
+          "label": "iOS",
+          "sub": "CoreBluetooth, ASK"
+         },
+         {
+          "label": "Architecture",
+          "sub": "state machines, logs"
+         }
+        ]
+       },
+       {
+        "label": "Hardware & beyond",
+        "sub": "Modules 11–12",
+        "children": [
+         {
+          "label": "Firmware",
+          "sub": "DFU, protocol, CoC"
+         },
+         {
+          "label": "Production",
+          "sub": "SIG, FCC/CE, factory"
+         },
+         {
+          "label": "Frontier",
+          "sub": "LE Audio, CS, Matter"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "flashcards",
+     "title": "Final jargon round",
+     "cards": [
+      {
+       "front": "\"We got a 133 again\"",
+       "back": "Android's generic GATT_ERROR, often a failed connection (HCI 0x3E), too many clients or a leaked BluetoothGatt. Read the HCI log."
+      },
+      {
+       "front": "\"The CCCD isn't set\"",
+       "back": "Notifications weren't enabled on the device: write 0x0001 (notify) or 0x0002 (indicate) to descriptor 0x2902."
+      },
+      {
+       "front": "\"Bump the connection interval\"",
+       "back": "Make it longer to save power (or shorter for speed). Ask which one they mean."
+      },
+      {
+       "front": "\"It's a bonding issue\"",
+       "back": "Keys are missing or stale on one side: insufficient encryption errors, failed re-encryption, \"forget device\" needed."
+      },
+      {
+       "front": "\"DLE is off\"",
+       "back": "Data Length Extension isn't active, so link-layer packets carry only 27 bytes and throughput suffers."
+      },
+      {
+       "front": "\"Is the image confirmed?\"",
+       "back": "MCUboot: a test image reverts on the next reboot unless it was confirmed."
+      }
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Match the symptom to the module that fixes it",
+     "pairs": [
+      {
+       "left": "Scan finds nothing on Android 12+ without location on",
+       "right": "Module 6: permissions (BLUETOOTH_SCAN, neverForLocation)"
+      },
+      {
+       "left": "Random 133s after many reconnects",
+       "right": "Module 8: leaked gatt objects, close() discipline"
+      },
+      {
+       "left": "Writes after DFU hit the wrong characteristic",
+       "right": "Module 7: GATT cache, Service Changed"
+      },
+      {
+       "left": "Sync of 2 MB takes 10 minutes",
+       "right": "Module 11: MTU, DLE, notifications, windows"
+      },
+      {
+       "left": "Background reconnection fails on iPhone after reboot",
+       "right": "Module 9: state restoration and background modes"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "The hero checklist"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Radio & link**: advertising interval strategy (fast then slow); connection parameters per phase; MTU 247 and DLE agreed with firmware; 2M PHY where useful; antenna measured in the final enclosure, on-body.",
+      "**GATT & protocol**: SIG services where they exist; one versioned command channel with opcode, seq, status; capability discovery; idempotent commands or request ids; Service Changed implemented.",
+      "**Security**: LE Secure Connections; application-layer auth with nonces for sensitive actions; per-device secrets, never derived from MAC or serial; relay-aware proximity; signed firmware.",
+      "**Android**: correct permissions per API level; filtered scans; one GATT operation queue with timeouts; close() every BluetoothGatt; typed error mapping (133, 8, 19, 22, 62, 5/15); FGS type connectedDevice; CDM; OEM device test matrix.",
+      "**iOS**: CoreBluetooth state restoration; background modes only if needed; AccessorySetupKit for onboarding; Apple's accessory guidelines for parameters.",
+      "**Lifecycle**: safe DFU (dual slot, test/confirm, battery threshold, resumable); onboarding with proof of possession; real factory reset; staged rollouts.",
+      "**Production**: SIG qualification and regulatory certification planned early; factory test with DTM, sleep current and unique secrets; debug ports locked.",
+      "**Observability**: structured BLE logs, telemetry on disconnect reasons and DFU success, HCI-log capture playbook, blameless post-mortems."
+     ]
+    },
+    {
+     "type": "order",
+     "title": "The life of a BLE product",
+     "prompt": "Put the phases in order, from idea to years in the field.",
+     "items": [
+      "Requirements and threat model",
+      "Chip, module and stack choice",
+      "GATT and protocol design with firmware",
+      "App architecture and platform integration",
+      "Certification, qualification and factory tests",
+      "Launch with telemetry",
+      "Staged firmware updates and post-mortems for years"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Final exercise: take a BLE product you know (or would like to build). Using the hero checklist, write the three biggest risks in its design and, for each, the concrete mitigation and the module it comes from.",
+     "answer": "A model answer for a BLE glucose meter: (1) Data loss when the Android app is killed during overnight sync. Mitigation: device-side buffering with sequence numbers, resumable sync, FGS connectedDevice and CDM presence (Modules 6, 8, 11). (2) Health data exposed. Mitigation: LE Secure Connections bonding plus application-layer encryption to the cloud, scrubbed logs, careful HCI-log handling (Modules 5, 10, 12). (3) A firmware bug can't be fixed in the field. Mitigation: MCUboot dual-slot DFU with signed images, test/confirm, staged rollout and telemetry (Module 11). A strong answer names concrete mechanisms, not just \"be secure\"."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild: a sentence you can now parse",
+     "text": "\"We're on an nRF54L module with NCS, LESC Just Works plus an app-layer challenge, MTU 247 with DLE, 2M PHY for DFU over SMP with MCUboot swap, 1 s advertising dropping to 2 s after a minute, 30 ms interval with latency 4 when connected, CS for auto-unlock on supported phones, and we need a btsnoop from that Samsung because it's throwing 133s after the Service Changed indication.\"\n\nIf you understood every word of that, congratulations: you speak BLE."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Why this was worth it",
+     "text": "Hardware is hard. Wireless hardware is harder. Wireless hardware talking to phones you don't control, built by a team that speaks three dialects, is where BLE heroes are made. You now speak all three."
+    },
+    {
+     "type": "heading",
+     "text": "Recap: you made it"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "You can explain BLE from the radio to the app: PHYs, advertising, connections, GATT, security, and both mobile platforms.",
+      "You can build and debug a robust Android BLE app: permissions, queues, error codes, OEM quirks, background limits, libraries and architecture.",
+      "You can work with hardware teams: firmware constraints, protocols, bulk data, DFU, provisioning, certification and manufacturing.",
+      "You can debug with evidence: HCI logs, sniffers and power profilers. You can learn from real failures.",
+      "Next steps: build something real with a dev kit (nRF52/nRF54 DK or an ESP32 board), sniff it, update it over the air, and write your first post-mortem. That's how heroes stay heroes."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Design review",
+     "definition": "A structured walk-through of a product design to find risks before implementation or launch."
+    },
+    {
+     "term": "Threat model",
+     "definition": "A list of assets, attackers and attack paths used to decide which security measures a product needs."
+    },
+    {
+     "term": "Application-layer authentication",
+     "definition": "Proving identity or authority inside your own protocol (e.g. signed nonces), on top of BLE link security."
+    },
+    {
+     "term": "Proximity unlock",
+     "definition": "Unlocking automatically when an authorised phone is near. Needs distance bounding to resist relays."
+    },
+    {
+     "term": "Audit log",
+     "definition": "A tamper-evident record on the device of who performed which action and when."
+    },
+    {
+     "term": "Device test matrix",
+     "definition": "The set of phone models and OS versions a BLE app is regularly tested on."
+    },
+    {
+     "term": "Hero checklist",
+     "definition": "This course's end-to-end checklist for designing, building and shipping a BLE product."
+    }
+   ],
+   "resources": [
+    {
+     "title": "The Ultimate Guide to Android Bluetooth Low Energy",
+     "url": "https://punchthrough.com/android-ble-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 40,
+     "note": "A long-form Android BLE reference to revisit as you build your first product."
+    },
+    {
+     "title": "The Bluetooth Low Energy Primer",
+     "url": "https://www.bluetooth.com/bluetooth-resources/the-bluetooth-low-energy-primer/",
+     "kind": "paper",
+     "source": "Bluetooth SIG",
+     "minutes": 60,
+     "note": "The SIG's own end-to-end primer, now that you can read it with an engineer's eyes."
+    },
+    {
+     "title": "Bluetooth Low Energy Fundamentals (Nordic Developer Academy)",
+     "url": "https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-3-bluetooth-le-connections/",
+     "kind": "course",
+     "source": "Nordic Semiconductor",
+     "minutes": 300,
+     "note": "Your next step: build the device side yourself on a dev kit."
+    },
+    {
+     "title": "Android BLE overview",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/ble/ble-overview",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "The official starting point, to re-read with everything you now know."
+    },
+    {
+     "title": "Nordic Kotlin BLE Library",
+     "url": "https://github.com/NordicSemiconductor/Kotlin-BLE-Library",
+     "kind": "docs",
+     "source": "Nordic Semiconductor",
+     "minutes": 20,
+     "note": "A modern coroutine-based library to start your next Android BLE project with."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b12-l6-q1",
+     "type": "single",
+     "question": "In the design review, the lock's auto-unlock relies on RSSI above −60 dBm from the bonded phone. What do you recommend?",
+     "options": [
+      "Raise the threshold to −50 dBm",
+      "Use distance bounding (Channel Sounding or UWB) where supported, otherwise require explicit user intent",
+      "Shorten the advertising interval",
+      "Increase the MTU"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "RSSI varies with bodies and pockets and is trivially relayed (Module 12 lesson 5). Distance bounding or explicit intent fixes the actual risk. Changing the threshold, advertising interval or MTU doesn't."
+    },
+    {
+     "id": "b12-l6-q2",
+     "type": "multi",
+     "question": "Which items belong in the smart lock's firmware update design? (Select all that apply.)",
+     "options": [
+      "Dual-slot bootloader with test/confirm and rollback",
+      "Battery threshold before starting",
+      "Signed images verified by the bootloader",
+      "Updating the bootloader in every release"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Dual slots, battery checks and signatures make updates safe. Frequent bootloader updates add risk without a fallback (Module 11 lesson 4)."
+    },
+    {
+     "id": "b12-l6-q3",
+     "type": "single",
+     "question": "A tester says: \"Unlocking takes 4 s on some Android phones.\" The HCI log shows a 2.5 s gap between LE Advertising Report and LE Connection Complete. Where do you look first?",
+     "options": [
+      "The lock's advertising interval and the app's scan mode and filters",
+      "The ATT MTU",
+      "The audit log size",
+      "The iOS app"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "The delay is before the connection exists: discovery and connection setup. A slow advertising interval combined with a low-duty scan is the usual cause. MTU and audit logs come later in the session, and the iOS app is irrelevant to an Android trace."
+    },
+    {
+     "id": "b12-l6-q4",
+     "type": "single",
+     "question": "Which protocol feature makes a retried UNLOCK safe after a reconnect?",
+     "options": [
+      "A larger supervision timeout",
+      "A request id (with a nonce) that the lock remembers, returning the original result for duplicates",
+      "Write without response",
+      "Indications"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Request ids let the device deduplicate retries, and nonces prevent replays. Timeouts and write types don't tell the lock that a command is a repeat (Module 11 lesson 2)."
+    },
+    {
+     "id": "b12-l6-q5",
+     "type": "truefalse",
+     "question": "For a smart lock, keeping the BLE connection open all day is the best way to make unlocking fast.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. A permanent connection drains the lock's battery and is fragile on phones (background limits, OEM killers). Fast advertising on touch plus a quick filtered scan and connection usually meets a sub-second target, and the lock disconnects when idle."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Debugging, Performance & Graduation",
+  "description": "15 questions covering tools, traces, tuning, the frontier, case studies and the final design review.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "b12-cp-q1",
+    "type": "single",
+    "question": "A device misbehaves with your app. What's the fastest first check to decide whether the problem is in the app or the device?",
+    "options": [
+     "Buy a wideband sniffer",
+     "Repeat the scenario with nRF Connect for Mobile or LightBlue",
+     "Rewrite the GATT queue",
+     "Factory-reset the phone"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "A generic GATT client removes your code from the equation. If it fails there too, look at the device first."
+   },
+   {
+    "id": "b12-cp-q2",
+    "type": "multi",
+    "question": "Which steps are needed to capture a useful Android HCI log? (Select all that apply.)",
+    "options": [
+     "Enable the HCI snoop log in Developer options (full mode)",
+     "Toggle Bluetooth off and on",
+     "Reproduce the issue, then take a bug report",
+     "Install Apple's Bluetooth logging profile"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Enable full logging, restart Bluetooth, reproduce and pull a bug report. Apple's profile is for iOS."
+   },
+   {
+    "id": "b12-cp-q3",
+    "type": "single",
+    "question": "Your nRF Sniffer capture shows only ciphertext after pairing. The devices used LE Secure Connections. What do you need?",
+    "options": [
+     "A faster laptop",
+     "The LTK (or debug keys on a test build) so the sniffer can decrypt",
+     "A second sniffer",
+     "To disable notifications"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "LESC can't be cracked from a captured pairing. Supply the key or use debug keys in test firmware."
+   },
+   {
+    "id": "b12-cp-q4",
+    "type": "single",
+    "question": "In an HCI log, Disconnection Complete has reason 0x13. What happened?",
+    "options": [
+     "Supervision timeout",
+     "The remote device terminated the connection",
+     "Your phone's host terminated the connection",
+     "Connection failed to be established"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "0x13 is Remote User Terminated Connection. 0x08 is timeout, 0x16 local host terminated, 0x3E failed to establish."
+   },
+   {
+    "id": "b12-cp-q5",
+    "type": "single",
+    "question": "Which Wireshark filter shows only ATT error responses?",
+    "options": [
+     "btatt.opcode == 0x1b",
+     "btatt.opcode == 0x01",
+     "bthci_evt.code == 0x05",
+     "btsmp"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "0x01 is Error Response. 0x1B is notification, bthci_evt.code 0x05 is Disconnection Complete, and btsmp is pairing traffic."
+   },
+   {
+    "id": "b12-cp-q6",
+    "type": "truefalse",
+    "question": "An ATT Error Response \"Attribute Not Found\" at the end of service discovery indicates a firmware bug.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "False. It's the normal way a server signals the end of a discovery range."
+   },
+   {
+    "id": "b12-cp-q7",
+    "type": "single",
+    "question": "At a 2 s connection interval, which factor dominates the device's average current?",
+    "options": [
+     "Peak radio TX current",
+     "Sleep current",
+     "ATT MTU",
+     "Phone scan mode"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "At long intervals the device sleeps nearly all the time, so its sleep floor dominates."
+   },
+   {
+    "id": "b12-cp-q8",
+    "type": "single",
+    "question": "Interval 30 ms with peripheral latency 4. What is the maximum time between events the device must listen to?",
+    "options": [
+     "30 ms",
+     "120 ms",
+     "150 ms",
+     "4 s"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "The device may skip 4 events and must listen on the 5th: 5 × 30 ms = 150 ms."
+   },
+   {
+    "id": "b12-cp-q9",
+    "type": "multi",
+    "question": "Which are LE Audio building blocks? (Select all that apply.)",
+    "options": [
+     "Isochronous channels",
+     "LC3 codec",
+     "Broadcast isochronous streams (used by Auracast)",
+     "A2DP"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "LE Audio is built on isochronous channels (CIS/BIS) and LC3. A2DP is Classic audio."
+   },
+   {
+    "id": "b12-cp-q10",
+    "type": "single",
+    "question": "Which Android API exposes BLE Channel Sounding to apps?",
+    "options": [
+     "BluetoothLeScanner",
+     "The Ranging API (RangingManager) in Android 16",
+     "CompanionDeviceManager",
+     "BluetoothGatt.readRemoteRssi"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Android 16's android.ranging API includes BLE_CS alongside UWB, BLE RSSI and Wi-Fi RTT, behind the RANGING permission."
+   },
+   {
+    "id": "b12-cp-q11",
+    "type": "single",
+    "question": "What does the joint Apple–Google DULT specification address?",
+    "options": [
+     "LE Audio interoperability",
+     "Alerts for unknown trackers travelling with a user",
+     "Faster BLE pairing",
+     "Matter commissioning"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Detecting Unwanted Location Trackers enables cross-platform anti-stalking alerts, shipped in iOS 17.5 and Android in May 2024."
+   },
+   {
+    "id": "b12-cp-q12",
+    "type": "single",
+    "question": "Why did link-layer encryption not stop NCC Group's 2022 BLE relay attack?",
+    "options": [
+     "The LTK was brute-forced",
+     "The relay forwarded encrypted packets without decrypting them, defeating only the proximity assumption",
+     "The cars used legacy pairing",
+     "Encryption was turned off"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Relays don't need to read traffic. They make far devices appear close. Only distance bounding or user intent addresses that."
+   },
+   {
+    "id": "b12-cp-q13",
+    "type": "single",
+    "question": "What made SweynTooth a concern for medical-device makers?",
+    "options": [
+     "It required physical access",
+     "It affected BLE stacks of several SoC vendors used in medical devices, prompting a 2020 FDA safety communication",
+     "It only affected iPhones",
+     "It was limited to Bluetooth Classic"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "The bugs were in vendor link-layer stacks reused by many products, including medical devices. The FDA asked makers to assess risk and patch with chip vendors."
+   },
+   {
+    "id": "b12-cp-q14",
+    "type": "single",
+    "question": "In the smart lock design review, which credential design is acceptable?",
+    "options": [
+     "Unlock code derived from the serial number",
+     "Unlock code derived from the BLE MAC",
+     "Per-device random secret from the factory plus per-user keys signed by the cloud, with nonces",
+     "A single master key shared by all locks"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Per-device random secrets, per-user signed keys and nonces resist the failures seen in real cases. Anything derived from public data or shared across units is a disaster waiting to happen."
+   },
+   {
+    "id": "b12-cp-q15",
+    "type": "multi",
+    "question": "Which belong on the BLE hero checklist? (Select all that apply.)",
+    "options": [
+     "One GATT operation queue with timeouts on Android",
+     "Service Changed implemented and services rediscovered after DFU",
+     "Antenna measured in the final enclosure",
+     "Keeping every connection open permanently for speed"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Queues, Service Changed handling and real-enclosure antenna measurements are core practices. Permanent connections waste battery and fail under background limits."
+   }
+  ]
+ }
+}

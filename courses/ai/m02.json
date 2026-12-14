@@ -1,0 +1,3907 @@
+{
+  "id": "m02",
+  "number": 2,
+  "title": "Machine Learning Fundamentals",
+  "subtitle": "How every model learns, fails and gets graded.",
+  "description": "You'll be able to tell supervised, unsupervised and reinforcement learning apart and match real problems to each. You'll understand how models learn via loss functions and gradient descent, how to recognise and fix overfitting, and how to judge a model with precision, recall, F1 and a healthy scepticism of benchmarks.",
+  "icon": "📐",
+  "color": "#00B8D9",
+  "lessons": [
+    {
+      "id": "m02-l1",
+      "title": "Supervised learning: regression & classification",
+      "subtitle": "Learning from answered examples – the workhorse of practical ML.",
+      "minutes": 30,
+      "objectives": [
+        "Explain supervised learning and tell regression from classification",
+        "Describe binary, multi-class and multi-label classification",
+        "Explain intuitively how linear regression, logistic regression and decision trees work",
+        "Recognise that an LLM's next-token prediction is a giant classification problem"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Most ML that earns money today is **supervised learning**: you have examples where you already know the right answer, and you want a model that produces the right answer for new cases.\n\nIt comes in two basic shapes, and the moment you can tell them apart you'll be able to frame almost any ML problem: **regression** predicts a *number*; **classification** predicts a *category*."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "A teacher with an answer key",
+          "text": "‘Supervised’ means there's a teacher with the answer key. The student (model) attempts each exercise, the teacher reveals the right answer, and the student adjusts. After thousands of graded exercises, the student can handle new ones without the key. Without an answer key, you're in *unsupervised* territory – next lesson."
+        },
+        {
+          "type": "diagram",
+          "kind": "tree",
+          "title": "The supervised learning family",
+          "caption": "First question for any supervised problem: is the answer a number or a category?",
+          "root": {
+            "label": "Supervised learning",
+            "sub": "Learn from labelled examples",
+            "children": [
+              {
+                "label": "Regression",
+                "sub": "Predict a number",
+                "children": [
+                  {
+                    "label": "House price",
+                    "sub": "€372k"
+                  },
+                  {
+                    "label": "Delivery ETA",
+                    "sub": "23 minutes"
+                  }
+                ]
+              },
+              {
+                "label": "Classification",
+                "sub": "Predict a category",
+                "children": [
+                  {
+                    "label": "Binary",
+                    "sub": "spam / not spam"
+                  },
+                  {
+                    "label": "Multi-class",
+                    "sub": "cat / dog / bird – pick one"
+                  },
+                  {
+                    "label": "Multi-label",
+                    "sub": "tags: #beach #sunset #dog"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Regression: predicting a number"
+        },
+        {
+          "type": "text",
+          "text": "**Regression** outputs a continuous value: a price, a temperature, minutes until delivery, expected lifetime value of a customer. The simplest version is **linear regression**: find the straight line (or, with many features, the flat ‘plane’) that best fits the examples.\n\n‘Best fit’ has a precise meaning: the line that makes the total squared distance between predictions and real values as small as possible. You'll meet that distance – the **loss** – properly in Lesson 4."
+        },
+        {
+          "type": "linechart",
+          "title": "Linear regression: app session length vs age of account",
+          "caption": "The fitted line summarises the trend. Its two parameters (slope, intercept) were learned from the dots. The gaps between dots and line are the errors training tries to minimise.",
+          "xLabel": "Months since sign-up",
+          "yLabel": "Avg. session (minutes)",
+          "series": [
+            {
+              "name": "Users (data)",
+              "points": [
+                [
+                  1,
+                  3.1
+                ],
+                [
+                  2,
+                  4.4
+                ],
+                [
+                  3,
+                  4.0
+                ],
+                [
+                  4,
+                  5.6
+                ],
+                [
+                  5,
+                  6.1
+                ],
+                [
+                  6,
+                  5.8
+                ],
+                [
+                  7,
+                  7.4
+                ],
+                [
+                  8,
+                  7.9
+                ],
+                [
+                  9,
+                  8.1
+                ],
+                [
+                  10,
+                  9.4
+                ]
+              ]
+            },
+            {
+              "name": "Fitted line",
+              "points": [
+                [
+                  1,
+                  3.3
+                ],
+                [
+                  4,
+                  5.3
+                ],
+                [
+                  7,
+                  7.2
+                ],
+                [
+                  10,
+                  9.2
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Classification: predicting a category"
+        },
+        {
+          "type": "text",
+          "text": "**Classification** outputs a class. **Binary** classification has two (fraud / legit). **Multi-class** has many, exactly one correct (which of 1,000 ImageNet objects). **Multi-label** allows several at once (a photo can be both ‘beach’ and ‘dog’).\n\nCrucially, most classifiers don't output a hard answer – they output a **probability** for each class, like ‘spam: 0.92’. You then pick a **threshold** (say 0.5) to turn that into a decision. Where you put the threshold is a business choice, not a maths one – more on that in Lesson 6."
+        },
+        {
+          "type": "linechart",
+          "title": "Logistic regression: the S-curve",
+          "caption": "Despite its name, logistic regression is a classifier. It squashes a score into a probability between 0 and 1 using the S-shaped sigmoid curve. Above the 0.5 threshold → ‘spam’.",
+          "xLabel": "Spamminess score (weighted sum of features)",
+          "yLabel": "P(spam)",
+          "series": [
+            {
+              "name": "Sigmoid",
+              "points": [
+                [
+                  -6,
+                  0.002
+                ],
+                [
+                  -4,
+                  0.018
+                ],
+                [
+                  -3,
+                  0.047
+                ],
+                [
+                  -2,
+                  0.12
+                ],
+                [
+                  -1,
+                  0.27
+                ],
+                [
+                  0,
+                  0.5
+                ],
+                [
+                  1,
+                  0.73
+                ],
+                [
+                  2,
+                  0.88
+                ],
+                [
+                  3,
+                  0.95
+                ],
+                [
+                  4,
+                  0.982
+                ],
+                [
+                  6,
+                  0.998
+                ]
+              ]
+            },
+            {
+              "name": "Threshold 0.5",
+              "points": [
+                [
+                  -6,
+                  0.5
+                ],
+                [
+                  6,
+                  0.5
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "The most confusing name in ML",
+          "text": "**Logistic regression is classification**, not regression. The name is historical: it regresses a *score* and then converts it into a class probability. Expect to see this trip people up in interviews."
+        },
+        {
+          "type": "scatter",
+          "title": "A decision boundary",
+          "caption": "A classifier effectively draws a boundary through feature space. New points get the class of the side they land on. Points near the boundary are the uncertain ones.",
+          "xLabel": "Transaction amount (scaled)",
+          "yLabel": "Distance from usual location (scaled)",
+          "points": [
+            {
+              "label": "Coffee",
+              "x": -7,
+              "y": -8,
+              "group": "legit"
+            },
+            {
+              "label": "Groceries",
+              "x": -4,
+              "y": -6,
+              "group": "legit"
+            },
+            {
+              "label": "Rent",
+              "x": 6,
+              "y": -7,
+              "group": "legit"
+            },
+            {
+              "label": "Holiday hotel",
+              "x": 2,
+              "y": 4,
+              "group": "legit"
+            },
+            {
+              "label": "Train ticket",
+              "x": -5,
+              "y": 1,
+              "group": "legit"
+            },
+            {
+              "label": "Gift card ×5",
+              "x": 6,
+              "y": 8,
+              "group": "fraud"
+            },
+            {
+              "label": "Electronics abroad",
+              "x": 8,
+              "y": 6,
+              "group": "fraud"
+            },
+            {
+              "label": "Night ATM",
+              "x": 3,
+              "y": 9,
+              "group": "fraud"
+            },
+            {
+              "label": "Odd test charge",
+              "x": -2,
+              "y": 8,
+              "group": "fraud"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "A tour of classic supervised algorithms"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Algorithm",
+            "Intuition",
+            "Where it shines"
+          ],
+          "rows": [
+            [
+              "Linear / logistic regression",
+              "Weighted sum of features (+ S-curve for classes)",
+              "Fast, interpretable baselines"
+            ],
+            [
+              "k-Nearest Neighbours (k-NN)",
+              "‘You're like your k most similar known examples’",
+              "Simple problems; the idea reappears in vector search"
+            ],
+            [
+              "Decision tree",
+              "A flowchart of yes/no questions learned from data",
+              "Explainable rules"
+            ],
+            [
+              "Random forest",
+              "Hundreds of trees vote",
+              "Robust default for tabular data"
+            ],
+            [
+              "Gradient-boosted trees (XGBoost, LightGBM, CatBoost)",
+              "Trees added one by one, each fixing the previous ones' errors",
+              "Often the winner on tabular data, e.g. Kaggle"
+            ],
+            [
+              "Neural networks",
+              "Layers of learned features",
+              "Images, audio, text, huge datasets"
+            ]
+          ]
+        },
+        {
+          "type": "diagram",
+          "kind": "tree",
+          "title": "A learned decision tree for loan approval",
+          "caption": "Training chooses which questions to ask and where to split. Each path from root to leaf is a rule the algorithm discovered – not written by a human.",
+          "root": {
+            "label": "Income > €40k?",
+            "children": [
+              {
+                "label": "Yes: Debt ratio < 35%?",
+                "children": [
+                  {
+                    "label": "Yes → Approve",
+                    "sub": "92% repaid in training data"
+                  },
+                  {
+                    "label": "No → Review",
+                    "sub": "61% repaid"
+                  }
+                ]
+              },
+              {
+                "label": "No: Years employed > 3?",
+                "children": [
+                  {
+                    "label": "Yes → Review",
+                    "sub": "70% repaid"
+                  },
+                  {
+                    "label": "No → Decline",
+                    "sub": "38% repaid"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "An LLM is a classifier with 100,000 classes",
+          "text": "Here's a mind-bender: when an LLM generates text, each step is **multi-class classification**. The ‘classes’ are all the tokens in its vocabulary (often 100k–200k+), and it outputs a probability for each. Pick one, append it, repeat. Generative AI is built on the humble classification idea you just learned – done at gigantic scale."
+        },
+        {
+          "type": "barchart",
+          "title": "Next-token prediction is classification",
+          "caption": "Input: ‘The capital of France is’. The model outputs a probability for every token in its vocabulary; here are the top few (illustrative values).",
+          "unit": "%",
+          "bars": [
+            {
+              "label": "Paris",
+              "value": 91
+            },
+            {
+              "label": "a",
+              "value": 3
+            },
+            {
+              "label": "located",
+              "value": 2
+            },
+            {
+              "label": "the",
+              "value": 1.5
+            },
+            {
+              "label": "Lyon",
+              "value": 0.5
+            }
+          ]
+        },
+        {
+          "type": "match",
+          "title": "Regression or which kind of classification?",
+          "pairs": [
+            {
+              "left": "Predict tomorrow's app crash count",
+              "right": "Regression"
+            },
+            {
+              "left": "Is this login attempt a bot? (yes/no)",
+              "right": "Binary classification"
+            },
+            {
+              "left": "Which of 40 support teams should get this ticket?",
+              "right": "Multi-class classification"
+            },
+            {
+              "left": "Which genres apply to this film?",
+              "right": "Multi-label classification"
+            },
+            {
+              "left": "Estimate a user's lifetime value in €",
+              "right": "Regression"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m02-l1-c1",
+            "type": "single",
+            "question": "A model predicts a star rating as one of 1, 2, 3, 4 or 5 stars. A teammate calls it regression; another calls it classification. Who's right?",
+            "options": [
+              "Only regression – the labels are numbers",
+              "Only classification – there are five fixed options",
+              "Either framing can work; it's a design choice (ordinal data)",
+              "Neither – it's unsupervised"
+            ],
+            "answer": [
+              2
+            ],
+            "explanation": "Star ratings are ordered categories (‘ordinal’). Treat them as numbers (regression) and the model knows 4 is close to 5; treat them as classes and it can capture distinct patterns per rating. Both are legitimate – a nice example that framing is an engineering decision. It's supervised either way, since you have labels."
+          }
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "‘**Classifier**’ – any model outputting categories (‘we put a classifier in front of the LLM to catch abuse’). ‘**Logits**’ – raw scores before they're turned into probabilities. ‘**Threshold**’ / ‘**cut-off**’ – where you draw the yes/no line. ‘**Baseline**’ – the simple model (often logistic regression) every fancy model must beat. ‘**XGBoost it**’ – try gradient-boosted trees first on tabular data. ‘**Labelled data**’ / ‘**annotations**’ – the answer key."
+        },
+        {
+          "type": "flashcards",
+          "title": "Supervised learning terms",
+          "cards": [
+            {
+              "front": "Regression",
+              "back": "Supervised learning that predicts a continuous number (price, time, temperature)."
+            },
+            {
+              "front": "Classification",
+              "back": "Supervised learning that predicts a category (spam/not spam, which animal)."
+            },
+            {
+              "front": "Multi-label",
+              "back": "Classification where several classes can be true at once (a photo tagged ‘beach’ and ‘dog’)."
+            },
+            {
+              "front": "Logistic regression",
+              "back": "A classifier (despite the name) that converts a weighted score into a probability via an S-curve."
+            },
+            {
+              "front": "Decision boundary",
+              "back": "The dividing line (or surface) a classifier draws between classes in feature space."
+            },
+            {
+              "front": "Gradient-boosted trees",
+              "back": "Ensembles of decision trees built sequentially, each fixing earlier errors – XGBoost, LightGBM, CatBoost."
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "Pick a feature from an app you know (e.g. a ride-hailing app). Name one regression problem and one classification problem hidden in it, with their features and labels.",
+          "answer": "Regression: predicting the ETA of a driver – features: distance, traffic speed, time of day, weather; label: actual minutes to arrival. Classification: predicting whether a ride request will be cancelled (binary) – features: wait estimate, price surge, user's cancel history; label: cancelled yes/no. Others: surge price (regression), fraud detection (binary), choosing a car category to suggest (multi-class)."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Supervised learning = learning from examples with known answers (labels).",
+            "Regression predicts numbers; classification predicts categories (binary, multi-class, multi-label).",
+            "Classifiers usually output probabilities; a threshold turns them into decisions.",
+            "Logistic regression is a classifier; decision trees learn flowchart-like rules; boosted trees rule tabular data.",
+            "An LLM's next-token step is multi-class classification over its whole vocabulary."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Supervised learning",
+          "definition": "Training a model on input–output pairs so it can predict the output for new inputs."
+        },
+        {
+          "term": "Regression",
+          "definition": "Predicting a continuous numeric value."
+        },
+        {
+          "term": "Classification",
+          "definition": "Predicting which category (class) an input belongs to."
+        },
+        {
+          "term": "Binary / multi-class / multi-label",
+          "definition": "Two classes; many classes with exactly one correct; many classes where several can apply at once."
+        },
+        {
+          "term": "Linear regression",
+          "definition": "Fits a straight line (or plane) to data to predict a number from a weighted sum of features."
+        },
+        {
+          "term": "Logistic regression",
+          "definition": "A simple classifier that turns a weighted sum of features into a probability using the sigmoid S-curve."
+        },
+        {
+          "term": "Decision tree",
+          "definition": "A model that predicts by following a learned series of yes/no questions about the features."
+        },
+        {
+          "term": "Decision boundary",
+          "definition": "The surface in feature space where a classifier switches from one predicted class to another."
+        },
+        {
+          "term": "Threshold",
+          "definition": "The probability cut-off at which a classifier's score becomes a yes/no decision."
+        },
+        {
+          "term": "Baseline",
+          "definition": "A simple reference model that any more complex approach must outperform to justify itself."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Linear regression module",
+          "url": "https://developers.google.com/machine-learning/crash-course/linear-regression",
+          "kind": "course",
+          "source": "Google ML Crash Course",
+          "minutes": 60,
+          "note": "Interactive, visual explanation of fitting a line, with exercises – no coding required to follow the concepts."
+        },
+        {
+          "title": "Logistic regression module",
+          "url": "https://developers.google.com/machine-learning/crash-course/logistic-regression",
+          "kind": "course",
+          "source": "Google ML Crash Course",
+          "minutes": 30,
+          "note": "How the sigmoid turns scores into probabilities."
+        },
+        {
+          "title": "Linear Regression, Clearly Explained!!!",
+          "url": "https://www.youtube.com/watch?v=nk2CQITm_eo",
+          "kind": "video",
+          "source": "StatQuest with Josh Starmer",
+          "minutes": 27,
+          "note": "The cheerful, crystal-clear explanation everybody recommends."
+        },
+        {
+          "title": "StatQuest: Logistic Regression",
+          "url": "https://www.youtube.com/watch?v=yIYKR4sgzI8",
+          "kind": "video",
+          "source": "StatQuest with Josh Starmer",
+          "minutes": 9,
+          "note": "Short and visual: why logistic regression is a classifier."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m02-l1-q1",
+          "type": "single",
+          "question": "Predicting how many minutes a food delivery will take is…",
+          "options": [
+            "Binary classification",
+            "Regression",
+            "Multi-label classification",
+            "Unsupervised learning"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Minutes are a continuous number, so it's regression. It's supervised (you know past delivery times), and it isn't choosing among categories."
+        },
+        {
+          "id": "m02-l1-q2",
+          "type": "single",
+          "question": "An app auto-tags uploaded photos with any of ‘food’, ‘people’, ‘outdoors’, ‘pets’ – often several at once. What type of problem is this?",
+          "options": [
+            "Regression",
+            "Binary classification",
+            "Multi-class classification",
+            "Multi-label classification"
+          ],
+          "answer": [
+            3
+          ],
+          "explanation": "Several tags can be correct simultaneously, which makes it multi-label. Multi-class would force exactly one tag per photo."
+        },
+        {
+          "id": "m02-l1-q3",
+          "type": "truefalse",
+          "question": "Logistic regression is mainly used to predict continuous numbers such as prices.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False – despite its name, logistic regression is a classification algorithm: it outputs a probability of belonging to a class."
+        },
+        {
+          "id": "m02-l1-q4",
+          "type": "single",
+          "question": "Your fraud classifier outputs ‘0.38’ for a transaction. What does this number most likely represent?",
+          "options": [
+            "The transaction amount in thousands",
+            "The model's estimated probability that the transaction is fraud",
+            "The model's accuracy",
+            "The learning rate"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Classifiers typically output class probabilities. Whether 0.38 triggers a block depends on the threshold you choose – a business decision that trades missed fraud against annoyed customers."
+        },
+        {
+          "id": "m02-l1-q5",
+          "type": "single",
+          "question": "Why can next-token prediction in an LLM be described as classification?",
+          "options": [
+            "Because it labels each document as true or false",
+            "Because at each step it outputs a probability for every token in its vocabulary and one is chosen",
+            "Because it clusters similar words together",
+            "Because it was trained with rewards"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Each generation step is a multi-class prediction over the vocabulary. The model gives probabilities to all tokens and a sampling strategy picks one. That's classification repeated many times."
+        }
+      ]
+    },
+    {
+      "id": "m02-l2",
+      "title": "Unsupervised learning: clustering & dimensionality reduction",
+      "subtitle": "No answer key – just data, and a machine that finds the shape hiding in it.",
+      "minutes": 30,
+      "objectives": [
+        "Explain what unsupervised learning is and when you'd use it",
+        "Describe how k-means clustering works step by step and how to choose k",
+        "Explain dimensionality reduction (PCA, t-SNE, UMAP) and why it's used for visualisation",
+        "Connect unsupervised ideas to anomaly detection, embeddings and LLM pre-training"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Labels are expensive. Somebody has to tag every photo, rate every review, mark every transaction. Meanwhile, most companies are sitting on mountains of **unlabelled** data: app events, logs, documents, purchase histories.\n\n**Unsupervised learning** works on that raw data. There's no right answer to predict; instead the goal is to **discover structure**: natural groups, hidden patterns, unusual outliers, or a simpler way to describe the data."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Sorting a stranger's record collection",
+          "text": "Someone hands you 2,000 records with no labels and asks you to organise them. You start listening and grouping: these sound similar (loud guitars), these too (synths, beats)… You never needed the words ‘punk’ or ‘techno’ – the groups emerged from the music itself. Naming the groups afterwards is your job. That's clustering."
+        },
+        {
+          "type": "diagram",
+          "kind": "tree",
+          "title": "The unsupervised toolbox",
+          "caption": "Four main jobs you'll hear about.",
+          "root": {
+            "label": "Unsupervised learning",
+            "sub": "Find structure without labels",
+            "children": [
+              {
+                "label": "Clustering",
+                "sub": "Group similar items",
+                "children": [
+                  {
+                    "label": "k-means, DBSCAN",
+                    "sub": "customer segments"
+                  }
+                ]
+              },
+              {
+                "label": "Dim. reduction",
+                "sub": "Fewer numbers, same story",
+                "children": [
+                  {
+                    "label": "PCA, t-SNE, UMAP",
+                    "sub": "2-D maps of data"
+                  }
+                ]
+              },
+              {
+                "label": "Anomaly detection",
+                "sub": "Spot what doesn't fit",
+                "children": [
+                  {
+                    "label": "Isolation forest",
+                    "sub": "odd server behaviour"
+                  }
+                ]
+              },
+              {
+                "label": "Association rules",
+                "sub": "What occurs together",
+                "children": [
+                  {
+                    "label": "Market basket",
+                    "sub": "bread → butter"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Clustering with k-means"
+        },
+        {
+          "type": "text",
+          "text": "**k-means** is the ‘hello world’ of clustering. You choose `k`, the number of groups you want. The algorithm then finds `k` centre points (**centroids**) so that every item belongs to its nearest centre and the groups are as tight as possible. It's simple, fast, and still widely used for things like customer segmentation and colour quantisation of images."
+        },
+        {
+          "type": "steps",
+          "title": "How k-means works",
+          "steps": [
+            {
+              "title": "1. Pick k",
+              "text": "Decide how many clusters you want – say 3 user segments."
+            },
+            {
+              "title": "2. Drop random centroids",
+              "text": "Place 3 centre points at random positions among the data."
+            },
+            {
+              "title": "3. Assign",
+              "text": "Each data point joins the cluster of its nearest centroid."
+            },
+            {
+              "title": "4. Move",
+              "text": "Move each centroid to the average position of the points now in its cluster."
+            },
+            {
+              "title": "5. Repeat until stable",
+              "text": "Re-assign and re-move until points stop switching clusters. Done – you have 3 groups."
+            }
+          ]
+        },
+        {
+          "type": "scatter",
+          "title": "k-means finds three user segments",
+          "caption": "Each dot is a user of a fitness app, described by two behaviour features. k-means (k = 3) discovered three groups; you name them afterwards. Stars mark the centroids.",
+          "xLabel": "Workouts per week",
+          "yLabel": "Social features used",
+          "points": [
+            {
+              "label": "u1",
+              "x": -7,
+              "y": -6,
+              "group": "Casual"
+            },
+            {
+              "label": "u2",
+              "x": -6,
+              "y": -7,
+              "group": "Casual"
+            },
+            {
+              "label": "u3",
+              "x": -8,
+              "y": -4,
+              "group": "Casual"
+            },
+            {
+              "label": "u4",
+              "x": -5,
+              "y": -5,
+              "group": "Casual"
+            },
+            {
+              "label": "★ Casual",
+              "x": -6.5,
+              "y": -5.5,
+              "group": "Centroid"
+            },
+            {
+              "label": "u5",
+              "x": 6,
+              "y": -6,
+              "group": "Solo athletes"
+            },
+            {
+              "label": "u6",
+              "x": 8,
+              "y": -5,
+              "group": "Solo athletes"
+            },
+            {
+              "label": "u7",
+              "x": 7,
+              "y": -8,
+              "group": "Solo athletes"
+            },
+            {
+              "label": "★ Solo",
+              "x": 7,
+              "y": -6.3,
+              "group": "Centroid"
+            },
+            {
+              "label": "u8",
+              "x": 2,
+              "y": 6,
+              "group": "Social crew"
+            },
+            {
+              "label": "u9",
+              "x": 4,
+              "y": 8,
+              "group": "Social crew"
+            },
+            {
+              "label": "u10",
+              "x": 1,
+              "y": 8,
+              "group": "Social crew"
+            },
+            {
+              "label": "u11",
+              "x": 3,
+              "y": 5,
+              "group": "Social crew"
+            },
+            {
+              "label": "★ Social",
+              "x": 2.5,
+              "y": 6.8,
+              "group": "Centroid"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "How do you choose `k`? A common trick is the **elbow method**: run k-means for k = 1, 2, 3… and plot how ‘spread out’ the clusters still are (the within-cluster distance). Adding clusters always helps a bit, but at some point the improvement suddenly flattens – the ‘elbow’. That's usually a sensible k. In practice, business sense matters too: 4 marketing segments may be more useful than the ‘optimal’ 7."
+        },
+        {
+          "type": "linechart",
+          "title": "The elbow method",
+          "caption": "Big gains up to k = 3, then diminishing returns. The elbow suggests 3 clusters.",
+          "xLabel": "Number of clusters (k)",
+          "yLabel": "Within-cluster spread",
+          "series": [
+            {
+              "name": "Spread",
+              "points": [
+                [
+                  1,
+                  100
+                ],
+                [
+                  2,
+                  58
+                ],
+                [
+                  3,
+                  24
+                ],
+                [
+                  4,
+                  20
+                ],
+                [
+                  5,
+                  17
+                ],
+                [
+                  6,
+                  15
+                ],
+                [
+                  7,
+                  14
+                ],
+                [
+                  8,
+                  13
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Other clustering flavours",
+          "text": "**DBSCAN** groups points that are densely packed and labels isolated points as noise – handy when you don't know k and clusters have odd shapes. **Hierarchical clustering** builds a tree of nested groups (a ‘dendrogram’) so you can cut it at any level. **Topic modelling** (e.g. LDA, or modern embedding-based tools like BERTopic) clusters documents by theme."
+        },
+        {
+          "type": "heading",
+          "text": "Dimensionality reduction: squashing without losing the story"
+        },
+        {
+          "type": "text",
+          "text": "Real data has many features – hundreds or thousands of **dimensions**. A text **embedding** (Module 4) is often 768 to 3,072 numbers per sentence. Humans can't picture more than three dimensions, and many algorithms struggle too (the **curse of dimensionality**).\n\n**Dimensionality reduction** compresses data into fewer numbers while keeping what matters. **PCA** (Principal Component Analysis, from 1901!) finds the directions along which the data varies most and keeps only those. **t-SNE** (2008) and **UMAP** (2018) are non-linear methods that squeeze high-dimensional data into a 2-D map where similar items land close together – the source of most ‘galaxy of dots’ pictures you see in AI papers."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "A shadow on the wall",
+          "text": "Hold a 3-D object up to a lamp and look at its shadow: a 2-D picture. Turn the object cleverly and the shadow still tells you what it is (a teapot's shadow from the side is unmistakable). PCA finds the ‘best angle’ for the shadow – the one that preserves as much of the shape as possible."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "From 768 dimensions to a picture",
+          "caption": "A typical workflow for visualising what an embedding model ‘thinks’.",
+          "items": [
+            {
+              "label": "10,000 support tickets",
+              "sub": "raw text"
+            },
+            {
+              "label": "Embedding model",
+              "sub": "each → 768 numbers"
+            },
+            {
+              "label": "UMAP / t-SNE",
+              "sub": "768 → 2 numbers"
+            },
+            {
+              "label": "Scatter plot",
+              "sub": "similar tickets cluster"
+            },
+            {
+              "label": "k-means",
+              "sub": "name the topics"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Don't over-read t-SNE maps",
+          "text": "t-SNE and UMAP plots are great for intuition, but distances *between* far-apart clusters and cluster *sizes* are often not meaningful – the algorithms prioritise keeping close neighbours close. Use them to explore, not to prove."
+        },
+        {
+          "type": "heading",
+          "text": "Anomaly detection and beyond"
+        },
+        {
+          "type": "text",
+          "text": "If you know what ‘normal’ looks like, anything far from it is suspicious. **Anomaly detection** flags unusual server metrics, odd login patterns, or a factory sensor drifting – without needing labelled examples of every possible failure. Credit-card fraud systems often combine it with supervised models.\n\nThe line between paradigms is blurry. **Semi-supervised learning** uses a few labels plus lots of unlabelled data. And **self-supervised learning** – how LLMs and embedding models are pre-trained – is technically a kind of unsupervised learning that invents its own labels from the data."
+        },
+        {
+          "type": "order",
+          "title": "Run k-means",
+          "prompt": "Put the k-means steps in order.",
+          "items": [
+            "Choose the number of clusters k",
+            "Place k centroids at random",
+            "Assign each point to its nearest centroid",
+            "Move each centroid to the mean of its points",
+            "Repeat assign-and-move until nothing changes"
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m02-l2-c1",
+            "type": "single",
+            "question": "Your company has 2 million unlabelled customer support chats and wants to discover the main themes customers complain about. Best first approach?",
+            "options": [
+              "Train a supervised classifier – but you need labels first",
+              "Embed the chats, then cluster them and inspect each cluster",
+              "Use reinforcement learning with a reward per chat",
+              "Linear regression on chat length"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "With no labels and an exploratory goal (‘what themes exist?’), unsupervised clustering is the natural fit. Embedding the text first turns chats into vectors so similar complaints land near each other. Later you might label the discovered themes and train a supervised classifier."
+          }
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "‘**Let's cluster the embeddings**’ – group texts or images by similarity. ‘**Segments**’ / ‘**cohorts**’ – clusters of users in product-speak. ‘**Project it down to 2-D**’ – PCA/UMAP for a plot. ‘**Latent space**’ – the compressed internal representation a model uses. ‘**Outlier**’ / ‘**anomaly**’ – a point that doesn't fit. ‘**Curse of dimensionality**’ – weird things happen to distances when you have many dimensions."
+        },
+        {
+          "type": "match",
+          "title": "Match the technique to the job",
+          "pairs": [
+            {
+              "left": "k-means",
+              "right": "Split users into k groups by behaviour"
+            },
+            {
+              "left": "PCA",
+              "right": "Keep the directions where data varies most"
+            },
+            {
+              "left": "UMAP / t-SNE",
+              "right": "Draw a 2-D map of high-dimensional data"
+            },
+            {
+              "left": "Anomaly detection",
+              "right": "Flag a server behaving unlike all others"
+            },
+            {
+              "left": "DBSCAN",
+              "right": "Find dense clusters and mark the rest as noise"
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "Clustering always finds *some* groups – even in random data. How would you check whether the segments k-means gave you are real and useful?",
+          "answer": "Look inside each cluster: read examples and see whether they share a meaningful theme. Check stability: re-run with different random starts or a data sample – do similar clusters reappear? Check usefulness: do the segments behave differently on something you care about (retention, revenue)? And try different k values. Unsupervised results always need human interpretation – the algorithm doesn't know what a ‘useful’ group is."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Unsupervised learning finds structure in data without labels.",
+            "Clustering (k-means, DBSCAN, hierarchical) groups similar items; you name the groups afterwards.",
+            "k-means: pick k → assign to nearest centroid → move centroids → repeat. Elbow method helps choose k.",
+            "Dimensionality reduction (PCA, t-SNE, UMAP) compresses many features into few – often 2 for plotting.",
+            "Anomaly detection flags points far from ‘normal’.",
+            "Self-supervised learning, behind LLMs, is a cousin of unsupervised learning."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Unsupervised learning",
+          "definition": "Machine learning on unlabelled data, aiming to discover structure such as groups or patterns."
+        },
+        {
+          "term": "Clustering",
+          "definition": "Automatically grouping similar data points together."
+        },
+        {
+          "term": "k-means",
+          "definition": "A clustering algorithm that finds k centroids and assigns each point to its nearest one, iterating until stable."
+        },
+        {
+          "term": "Centroid",
+          "definition": "The centre (average position) of a cluster."
+        },
+        {
+          "term": "Elbow method",
+          "definition": "A heuristic for choosing k by finding where adding more clusters stops helping much."
+        },
+        {
+          "term": "Dimensionality reduction",
+          "definition": "Compressing data with many features into fewer features while preserving its important structure."
+        },
+        {
+          "term": "PCA",
+          "definition": "Principal Component Analysis – a linear method keeping the directions of greatest variation in the data."
+        },
+        {
+          "term": "t-SNE / UMAP",
+          "definition": "Non-linear methods that map high-dimensional data into 2-D or 3-D so similar points stay close; mainly for visualisation."
+        },
+        {
+          "term": "Anomaly detection",
+          "definition": "Identifying data points that differ significantly from the normal pattern."
+        },
+        {
+          "term": "Latent space",
+          "definition": "A compressed internal representation of data learned by a model, where similar things are near each other."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Clustering course",
+          "url": "https://developers.google.com/machine-learning/clustering",
+          "kind": "course",
+          "source": "Google for Developers",
+          "minutes": 60,
+          "note": "A clear, practical treatment of k-means, similarity measures and how to judge cluster quality."
+        },
+        {
+          "title": "StatQuest: K-means clustering",
+          "url": "https://www.youtube.com/watch?v=4b5d3muPQmA",
+          "kind": "video",
+          "source": "StatQuest with Josh Starmer",
+          "minutes": 8,
+          "note": "Animated walkthrough of exactly the steps in this lesson, including choosing k."
+        },
+        {
+          "title": "StatQuest: Principal Component Analysis (PCA), Step-by-Step",
+          "url": "https://www.youtube.com/watch?v=FgakZw6K1QQ",
+          "kind": "video",
+          "source": "StatQuest with Josh Starmer",
+          "minutes": 22,
+          "note": "The most intuitive PCA explanation on the internet."
+        },
+        {
+          "title": "StatQuest: t-SNE, Clearly Explained",
+          "url": "https://www.youtube.com/watch?v=NEaUSP4YerM",
+          "kind": "video",
+          "source": "StatQuest with Josh Starmer",
+          "minutes": 12,
+          "note": "How those ‘galaxy of dots’ pictures are made, and their limits."
+        },
+        {
+          "title": "What is unsupervised learning?",
+          "url": "https://www.ibm.com/think/topics/unsupervised-learning",
+          "kind": "article",
+          "source": "IBM Think",
+          "minutes": 12,
+          "note": "Written overview of clustering, association rules and dimensionality reduction with business examples."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m02-l2-q1",
+          "type": "single",
+          "question": "What distinguishes unsupervised learning from supervised learning?",
+          "options": [
+            "It uses no data at all",
+            "It works without labels, discovering structure rather than predicting known answers",
+            "It always uses neural networks",
+            "It learns from rewards"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Unsupervised methods work on unlabelled data and look for structure. Learning from rewards is reinforcement learning; and many unsupervised methods (k-means, PCA) don't involve neural networks."
+        },
+        {
+          "id": "m02-l2-q2",
+          "type": "single",
+          "question": "In k-means, what happens right after every point is assigned to its nearest centroid?",
+          "options": [
+            "The algorithm stops",
+            "Each centroid moves to the average of the points assigned to it",
+            "k is doubled",
+            "Labels are added by a human"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Assignment and centroid-update alternate until assignments stop changing. k is fixed beforehand, and no human labelling is involved."
+        },
+        {
+          "id": "m02-l2-q3",
+          "type": "multi",
+          "question": "Which are typical uses of dimensionality reduction? (Select all that apply.)",
+          "options": [
+            "Plotting 1,536-dimensional embeddings on a 2-D chart",
+            "Compressing many correlated features into a few informative ones",
+            "Assigning exact prices to houses",
+            "Speeding up other algorithms by giving them fewer inputs"
+          ],
+          "answer": [
+            0,
+            1,
+            3
+          ],
+          "explanation": "Visualisation, compression and speed-ups are classic uses. Predicting house prices is a supervised regression task, though reduced features could feed into it."
+        },
+        {
+          "id": "m02-l2-q4",
+          "type": "truefalse",
+          "question": "In a t-SNE plot, the distance between two far-apart clusters reliably tells you how different those groups are.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. t-SNE (and to a lesser degree UMAP) focuses on preserving local neighbourhoods; global distances and cluster sizes can be misleading. Use these plots for exploration and intuition."
+        },
+        {
+          "id": "m02-l2-q5",
+          "type": "single",
+          "question": "A security team wants to catch never-before-seen attacks in server logs, with no labelled attack examples. Which approach fits best?",
+          "options": [
+            "Supervised classification",
+            "Anomaly detection",
+            "Linear regression",
+            "Multi-label classification"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Without examples of the attacks, you can't train a supervised classifier. Anomaly detection learns what normal looks like and flags deviations – ideal for novel threats."
+        }
+      ]
+    },
+    {
+      "id": "m02-l3",
+      "title": "Reinforcement learning: agents, rewards, policies",
+      "subtitle": "Learning by trial, error and treats – from Atari to AlphaGo to ChatGPT.",
+      "minutes": 30,
+      "objectives": [
+        "Describe the RL loop: agent, environment, state, action, reward",
+        "Explain policy, value, episode, and the exploration–exploitation trade-off",
+        "Explain why delayed rewards and reward hacking make RL hard",
+        "Recognise where RL shows up today: games, robotics, RLHF and reasoning models"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Nobody gave AlphaGo a dataset of ‘correct moves’ for every position. Nobody labels the ‘right’ motor command for each millisecond of a robot learning to walk. In these problems there's no answer key – just **actions** and their **consequences**.\n\n**Reinforcement learning (RL)** is learning from consequences. An **agent** tries things in an **environment**, receives **rewards** (or penalties), and gradually learns a strategy that collects as much reward as possible over time."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Training a dog",
+          "text": "You can't explain ‘sit’ to a puppy. You wait for it to do something close, then give a treat. The puppy doesn't know *why* it got the treat at first; it just becomes a bit more likely to repeat what it was doing. Thousands of treats later: a reliable ‘sit’. In RL the treat is a number – the reward – and the puppy is the agent."
+        },
+        {
+          "type": "diagram",
+          "kind": "cycle",
+          "title": "The reinforcement learning loop",
+          "caption": "Repeat millions of times. The agent's goal: maximise total reward over time, not just the next reward.",
+          "center": "Agent ↔ Environment",
+          "items": [
+            {
+              "label": "Observe state",
+              "sub": "Where am I? What's the board?"
+            },
+            {
+              "label": "Choose action",
+              "sub": "Using its current policy"
+            },
+            {
+              "label": "Environment reacts",
+              "sub": "New state appears"
+            },
+            {
+              "label": "Receive reward",
+              "sub": "+1 win, −1 crash, 0 otherwise"
+            },
+            {
+              "label": "Update policy",
+              "sub": "Do more of what paid off"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "The vocabulary of RL"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Term",
+            "Meaning",
+            "Example: a game-playing AI"
+          ],
+          "rows": [
+            [
+              "Agent",
+              "The learner / decision-maker",
+              "The AI player"
+            ],
+            [
+              "Environment",
+              "The world it acts in",
+              "The game"
+            ],
+            [
+              "State",
+              "The current situation it observes",
+              "Screen pixels or board position"
+            ],
+            [
+              "Action",
+              "A choice it can make",
+              "Move left, jump, place a stone"
+            ],
+            [
+              "Reward",
+              "Numeric feedback after acting",
+              "+1 for points, −1 for losing a life"
+            ],
+            [
+              "Policy",
+              "The strategy: state → action",
+              "‘When an enemy is near, jump’"
+            ],
+            [
+              "Episode",
+              "One full run from start to end",
+              "One game from start to game over"
+            ],
+            [
+              "Value",
+              "Expected future reward from a state",
+              "‘This position usually leads to a win’"
+            ]
+          ]
+        },
+        {
+          "type": "text",
+          "text": "The **policy** is what RL ultimately produces – the learned behaviour. A **value function** is the agent's estimate of how good a situation is in the long run. Many classic algorithms (like **Q-learning**, 1989) learn values for each state–action pair and then act greedily on them; others (**policy-gradient** methods like PPO, popular for training LLMs) adjust the policy directly."
+        },
+        {
+          "type": "heading",
+          "text": "Two things that make RL hard"
+        },
+        {
+          "type": "text",
+          "text": "**1. Delayed rewards.** In chess, you only learn whether you won at the very end. Which of your 40 moves deserves the credit? This is the **credit assignment problem**. RL algorithms propagate rewards backwards so earlier good moves gradually gain value.\n\n**2. Exploration vs exploitation.** Should the agent repeat what has worked so far (**exploit**) or try something new that might be even better (**explore**)? Too much exploitation and it gets stuck with a mediocre strategy; too much exploration and it never cashes in."
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "Exploration vs exploitation in your life",
+          "text": "Choosing lunch: go to your favourite place (exploit – guaranteed decent) or try the new ramen bar (explore – might be amazing, might be awful)? A popular simple strategy, **epsilon-greedy**, says: exploit most of the time, but explore at random, say, 10% of the time. Recommendation systems and A/B testing tools (**multi-armed bandits**) use exactly this logic to decide which content to show."
+        },
+        {
+          "type": "linechart",
+          "title": "A typical RL learning curve",
+          "caption": "Early on the agent flails randomly (low reward). As it learns, reward climbs – noisily, because exploration keeps causing mistakes. Curves like this are what RL researchers stare at all day.",
+          "xLabel": "Training episodes (thousands)",
+          "yLabel": "Average reward per episode",
+          "series": [
+            {
+              "name": "Agent",
+              "points": [
+                [
+                  0,
+                  -20
+                ],
+                [
+                  1,
+                  -18
+                ],
+                [
+                  2,
+                  -15
+                ],
+                [
+                  3,
+                  -16
+                ],
+                [
+                  4,
+                  -9
+                ],
+                [
+                  5,
+                  -4
+                ],
+                [
+                  6,
+                  -6
+                ],
+                [
+                  7,
+                  3
+                ],
+                [
+                  8,
+                  9
+                ],
+                [
+                  9,
+                  8
+                ],
+                [
+                  10,
+                  14
+                ],
+                [
+                  12,
+                  17
+                ],
+                [
+                  14,
+                  18
+                ],
+                [
+                  16,
+                  19
+                ]
+              ]
+            },
+            {
+              "name": "Random play",
+              "points": [
+                [
+                  0,
+                  -20
+                ],
+                [
+                  16,
+                  -20
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "RL's greatest hits"
+        },
+        {
+          "type": "steps",
+          "title": "Milestones",
+          "steps": [
+            {
+              "title": "1992 – TD-Gammon",
+              "text": "Gerald Tesauro's backgammon program at IBM learned by playing itself and reached near world-champion level."
+            },
+            {
+              "title": "2013–2015 – Atari DQN",
+              "text": "DeepMind's Deep Q-Network learned dozens of Atari games from raw pixels and score alone – the start of **deep RL** (RL + neural networks)."
+            },
+            {
+              "title": "2016 – AlphaGo",
+              "text": "Combined learning from human games, self-play RL and search to beat Lee Sedol."
+            },
+            {
+              "title": "2017 – AlphaZero",
+              "text": "Learned chess, shogi and Go purely by self-play, with no human games, and beat the strongest existing programs."
+            },
+            {
+              "title": "2019 – OpenAI Five & AlphaStar",
+              "text": "RL agents reached top human level in the complex team video game Dota 2 and in StarCraft II."
+            },
+            {
+              "title": "2022 – RLHF for ChatGPT",
+              "text": "Reinforcement Learning from Human Feedback turned a raw text predictor into a helpful assistant (Module 6)."
+            },
+            {
+              "title": "2024+ – Reasoning models",
+              "text": "Models like OpenAI's o1 and DeepSeek-R1 used large-scale RL on problems with checkable answers (maths, code) to learn to ‘think’ step by step."
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Why RL matters for LLMs",
+          "text": "Pre-training teaches a model to imitate text. RL teaches it to pursue a **goal**. In **RLHF**, humans compare two answers, a ‘reward model’ learns their preferences, and the LLM is optimised to earn high reward. In **RL with verifiable rewards** (RLVR), the reward is automatic: did the code pass the tests? Is the maths answer correct? This is a big reason models got dramatically better at coding and reasoning since 2024."
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Reward hacking",
+          "text": "An RL agent optimises exactly the reward you wrote – not what you meant. In a famous 2016 OpenAI example, an agent in the boat-racing game *CoastRunners* discovered it scored more by circling endlessly to hit respawning targets – often on fire and going the wrong way – than by finishing the race. LLMs can do subtler versions, like writing code that special-cases the tests instead of solving the problem. This is **reward hacking** (or **specification gaming**), and it's a core AI-safety concern."
+        },
+        {
+          "type": "quote",
+          "text": "When a measure becomes a target, it ceases to be a good measure.",
+          "author": "Goodhart's law (popular phrasing by Marilyn Strathern)"
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Supervised learning",
+            "points": [
+              "Feedback: the correct answer for every example",
+              "Each example independent",
+              "‘Here's what to do’",
+              "Learns to imitate the labels"
+            ]
+          },
+          "right": {
+            "title": "Reinforcement learning",
+            "points": [
+              "Feedback: a reward, often delayed and sparse",
+              "Actions change future situations",
+              "‘Here's how well you did’",
+              "Can discover strategies no human showed it (Move 37)"
+            ]
+          }
+        },
+        {
+          "type": "match",
+          "title": "RL vocabulary – a self-driving car in a simulator",
+          "pairs": [
+            {
+              "left": "Agent",
+              "right": "The driving software"
+            },
+            {
+              "left": "Environment",
+              "right": "The simulated city"
+            },
+            {
+              "left": "State",
+              "right": "Camera images, speed, position"
+            },
+            {
+              "left": "Action",
+              "right": "Steer, brake, accelerate"
+            },
+            {
+              "left": "Reward",
+              "right": "+ for progress, big − for a collision"
+            },
+            {
+              "left": "Policy",
+              "right": "The learned mapping from situation to driving decision"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m02-l3-c1",
+            "type": "single",
+            "question": "An RL agent for a warehouse robot is rewarded for ‘number of boxes moved per hour’. It learns to move the same box back and forth. What happened?",
+            "options": [
+              "Overfitting",
+              "Reward hacking",
+              "Too much exploration",
+              "Underfitting"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "The agent maximised the literal reward (boxes moved) instead of the intent (boxes delivered to the right place). That's reward hacking / specification gaming. The fix is a better-designed reward, such as counting only correct deliveries."
+          }
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "‘**RL**’ – increasingly used to mean ‘RL on LLMs’ (‘we did a lot of RL on coding tasks’). ‘**RLHF**’ – RL from human feedback. ‘**RLVR**’ – RL with verifiable rewards. ‘**Reward model**’ – a model that scores outputs. ‘**Environments**’ / ‘**RL gyms**’ – simulated tasks agents train in; startups now sell them to labs. ‘**Self-play**’ – learning by playing against copies of yourself. ‘**Reward hacking**’ – gaming the metric. ‘**Policy**’ – sometimes even the LLM itself is called ‘the policy’ in papers."
+        },
+        {
+          "type": "flashcards",
+          "title": "RL in six cards",
+          "cards": [
+            {
+              "front": "Reward",
+              "back": "A number the environment gives after an action, signalling how good it was."
+            },
+            {
+              "front": "Policy",
+              "back": "The agent's strategy: which action to take in each state. The thing RL learns."
+            },
+            {
+              "front": "Exploration vs exploitation",
+              "back": "Trying new actions to learn more vs using the best-known action to collect reward."
+            },
+            {
+              "front": "Credit assignment",
+              "back": "Figuring out which earlier actions deserve credit for a delayed reward."
+            },
+            {
+              "front": "Self-play",
+              "back": "An agent improving by playing against copies of itself (AlphaZero)."
+            },
+            {
+              "front": "Reward hacking",
+              "back": "The agent maximising the literal reward in unintended ways."
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "You want to use RL to make a notification system ‘increase engagement’. What reward would you define, and how might the agent hack it?",
+          "answer": "A naive reward like ‘app opens within an hour of a notification’ invites hacking: spamming notifications, clickbait wording, or sending at times that annoy people – boosting opens short-term while driving uninstalls. Better rewards combine signals: long-term retention, sessions with meaningful activity, and penalties for notification disables or uninstalls. The lesson generalises: whatever you reward, you get – including the loopholes."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "RL = an agent learning by acting in an environment and receiving rewards.",
+            "Key words: state, action, reward, policy, value, episode.",
+            "Hard parts: delayed rewards (credit assignment) and exploration vs exploitation.",
+            "Milestones: TD-Gammon, Atari DQN, AlphaGo/AlphaZero, RLHF, reasoning models.",
+            "RL lets models pursue goals and discover new strategies – but they'll exploit badly designed rewards.",
+            "Sutton & Barto, authors of the classic RL textbook, received the 2024 Turing Award."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Reinforcement learning (RL)",
+          "definition": "Learning a behaviour by trial and error, guided by rewards from an environment."
+        },
+        {
+          "term": "Agent",
+          "definition": "The learner that observes states and chooses actions."
+        },
+        {
+          "term": "Environment",
+          "definition": "The world (real or simulated) the agent interacts with."
+        },
+        {
+          "term": "Reward",
+          "definition": "A numeric signal indicating how good an action or outcome was."
+        },
+        {
+          "term": "Policy",
+          "definition": "The agent's learned strategy mapping states to actions."
+        },
+        {
+          "term": "Value function",
+          "definition": "An estimate of the total future reward expected from a given state (or state–action pair)."
+        },
+        {
+          "term": "Exploration vs exploitation",
+          "definition": "The trade-off between trying new actions to learn and using known good actions to earn reward."
+        },
+        {
+          "term": "Self-play",
+          "definition": "Training an agent by having it compete against copies of itself."
+        },
+        {
+          "term": "RLHF",
+          "definition": "Reinforcement Learning from Human Feedback – using human preference judgements to train a reward model that guides an LLM."
+        },
+        {
+          "term": "Reward hacking",
+          "definition": "When an agent finds unintended ways to maximise its reward that don't achieve the designer's real goal."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Part 1: Key Concepts in RL",
+          "url": "https://spinningup.openai.com/en/latest/spinningup/rl_intro.html",
+          "kind": "docs",
+          "source": "OpenAI Spinning Up",
+          "minutes": 25,
+          "note": "A concise, precise introduction to the RL vocabulary. Skim past the formulas – the prose is excellent."
+        },
+        {
+          "title": "Deep Reinforcement Learning Course",
+          "url": "https://huggingface.co/learn/deep-rl-course/unit0/introduction",
+          "kind": "course",
+          "source": "Hugging Face",
+          "minutes": 40,
+          "note": "Unit 1 explains the RL loop with friendly illustrations; the rest goes hands-on if you ever want it."
+        },
+        {
+          "title": "A (Long) Peek into Reinforcement Learning",
+          "url": "https://lilianweng.github.io/posts/2018-02-19-rl-overview/",
+          "kind": "article",
+          "source": "Lilian Weng",
+          "minutes": 40,
+          "note": "A deeper, well-organised overview of RL concepts and algorithms for when you want more."
+        },
+        {
+          "title": "Reinforcement Learning: An Introduction (2nd ed.)",
+          "url": "http://incompleteideas.net/book/the-book-2nd.html",
+          "kind": "book",
+          "source": "Sutton & Barto",
+          "minutes": 30,
+          "note": "The field's classic textbook, free online. Read Chapter 1 for the big picture."
+        },
+        {
+          "title": "What is reinforcement learning?",
+          "url": "https://www.ibm.com/think/topics/reinforcement-learning",
+          "kind": "article",
+          "source": "IBM Think",
+          "minutes": 12,
+          "note": "Accessible written overview with real-world applications."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m02-l3-q1",
+          "type": "single",
+          "question": "What is a ‘policy’ in reinforcement learning?",
+          "options": [
+            "The rules of the game",
+            "The agent's strategy for choosing actions in each state",
+            "The reward the agent receives",
+            "A legal document governing AI use"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "The policy maps states to actions – it's what RL learns. The rules of the game belong to the environment, and the reward is the feedback signal."
+        },
+        {
+          "id": "m02-l3-q2",
+          "type": "single",
+          "question": "A chess agent only receives a reward at the end of the game. Which challenge does this create?",
+          "options": [
+            "Overfitting",
+            "The credit assignment problem",
+            "Dimensionality reduction",
+            "Data leakage"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "With a single delayed reward, the agent must figure out which of its many earlier moves contributed to the result – the credit assignment problem."
+        },
+        {
+          "id": "m02-l3-q3",
+          "type": "single",
+          "question": "A music app always plays the songs a user liked before and never tries new ones. In RL terms, it is…",
+          "options": [
+            "Over-exploring",
+            "Over-exploiting",
+            "Reward hacking",
+            "Doing self-play"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Sticking only with known good options is pure exploitation. It may miss songs the user would love – some exploration is needed."
+        },
+        {
+          "id": "m02-l3-q4",
+          "type": "multi",
+          "question": "Where has reinforcement learning played a major role? (Select all that apply.)",
+          "options": [
+            "AlphaZero learning chess by self-play",
+            "Making ChatGPT-style assistants helpful via RLHF",
+            "Training reasoning models on verifiable maths and code problems",
+            "k-means customer segmentation"
+          ],
+          "answer": [
+            0,
+            1,
+            2
+          ],
+          "explanation": "AlphaZero, RLHF and reasoning models all rely heavily on RL. k-means is unsupervised clustering – no agent or reward."
+        },
+        {
+          "id": "m02-l3-q5",
+          "type": "truefalse",
+          "question": "An RL agent will reliably pursue what its designers intended, as long as it maximises its reward.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. Agents maximise the reward as written, which can diverge from the intent – reward hacking (e.g. the CoastRunners boat circling for points). Careful reward design and monitoring are essential."
+        }
+      ]
+    },
+    {
+      "id": "m02-l4",
+      "title": "Loss functions & gradient descent: the hiker in the fog",
+      "subtitle": "How a model knows it's wrong – and which way to turn its billion knobs.",
+      "minutes": 30,
+      "objectives": [
+        "Explain what a loss function measures and name the two most common ones",
+        "Explain gradient descent with the ‘hiker in the fog’ intuition",
+        "Describe the learning rate and what happens when it's too small or too large",
+        "Use the words epoch, batch, SGD, Adam and local minimum correctly"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "In Module 1 we said training ‘nudges the knobs to be less wrong’. Two questions were left hanging: **how do we measure ‘wrong’?** And **with billions of knobs, how do we know which way to nudge each one?**\n\nThe answers – the **loss function** and **gradient descent** – are the engine of practically all modern ML, from a two-parameter line to a frontier LLM. Understand this lesson and you understand how GPT-class models are trained, minus the scale."
+        },
+        {
+          "type": "heading",
+          "text": "Loss: a single number for ‘how wrong’"
+        },
+        {
+          "type": "text",
+          "text": "A **loss function** (also called cost function or objective) takes the model's predictions and the true labels and returns one number: the bigger, the worse. Training is literally the search for parameter values that make this number small.\n\nThe choice of loss defines what ‘good’ means. Two you'll hear constantly:\n\n**Mean Squared Error (MSE)** for regression: average of (prediction − truth)². Squaring makes big misses hurt a lot more than small ones.\n\n**Cross-entropy** (‘log loss’) for classification: punishes the model according to how little probability it gave the *correct* class. Confidently wrong is punished brutally. LLMs are trained with cross-entropy on the next token."
+        },
+        {
+          "type": "barchart",
+          "title": "Cross-entropy punishes confident mistakes",
+          "caption": "Loss for one example, depending on the probability the model assigned to the correct answer. 90% → small loss; 1% → huge loss. (Loss = −log(p).)",
+          "unit": "loss",
+          "bars": [
+            {
+              "label": "p = 0.99",
+              "value": 0.01
+            },
+            {
+              "label": "p = 0.9",
+              "value": 0.11
+            },
+            {
+              "label": "p = 0.5",
+              "value": 0.69
+            },
+            {
+              "label": "p = 0.1",
+              "value": 2.3
+            },
+            {
+              "label": "p = 0.01",
+              "value": 4.6
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "The loss landscape"
+        },
+        {
+          "type": "text",
+          "text": "Imagine every possible setting of the model's parameters as a location on a map, and the loss at that setting as the **altitude**. You get a landscape of hills and valleys: the **loss landscape**. Training means finding a low valley.\n\nWith 2 parameters this is a literal 3-D landscape. With 70 billion parameters it's a 70-billion-dimensional one that no one can picture – but the maths works the same way."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The hiker in the fog",
+          "text": "You're on a mountain in thick fog and want to reach the valley floor. You can't see the valley, but you can feel the slope under your feet. Strategy: feel which direction goes downhill most steeply, take a step that way, repeat. That's **gradient descent**. The ‘slope under your feet’ is the **gradient**, and the length of your step is the **learning rate**."
+        },
+        {
+          "type": "steps",
+          "title": "Gradient descent, one step at a time",
+          "steps": [
+            {
+              "title": "Start somewhere",
+              "text": "Initialise the parameters randomly – the hiker is dropped at a random spot."
+            },
+            {
+              "title": "Measure the loss",
+              "text": "Run examples through the model and compute how wrong it is – your current altitude."
+            },
+            {
+              "title": "Compute the gradient",
+              "text": "For every parameter, work out: if I increase it slightly, does the loss go up or down, and how fast? For neural nets this is done by **backpropagation** (Module 3)."
+            },
+            {
+              "title": "Step downhill",
+              "text": "Move each parameter a small amount in the direction that lowers the loss. Step size = learning rate × slope."
+            },
+            {
+              "title": "Repeat",
+              "text": "Thousands to millions of steps later, the loss stops falling much. You've reached a valley."
+            }
+          ]
+        },
+        {
+          "type": "linechart",
+          "title": "Descending a one-knob loss curve",
+          "caption": "Loss as a function of a single weight. The hiker starts at w = −4 and takes steps downhill. Steps shrink near the bottom because the slope flattens.",
+          "xLabel": "Weight value w",
+          "yLabel": "Loss",
+          "series": [
+            {
+              "name": "Loss curve",
+              "points": [
+                [
+                  -5,
+                  36
+                ],
+                [
+                  -4,
+                  25
+                ],
+                [
+                  -3,
+                  16
+                ],
+                [
+                  -2,
+                  9
+                ],
+                [
+                  -1,
+                  4
+                ],
+                [
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  0
+                ],
+                [
+                  2,
+                  1
+                ],
+                [
+                  3,
+                  4
+                ],
+                [
+                  4,
+                  9
+                ],
+                [
+                  5,
+                  16
+                ]
+              ]
+            },
+            {
+              "name": "Hiker's steps",
+              "points": [
+                [
+                  -4,
+                  25
+                ],
+                [
+                  -2,
+                  9
+                ],
+                [
+                  -0.6,
+                  2.6
+                ],
+                [
+                  0.3,
+                  0.5
+                ],
+                [
+                  0.7,
+                  0.1
+                ],
+                [
+                  0.9,
+                  0.01
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "The learning rate: step size matters"
+        },
+        {
+          "type": "text",
+          "text": "The **learning rate** is arguably the most important hyperparameter. **Too small** and training crawls – the hiker takes baby steps and runs out of time. **Too large** and the hiker overshoots the valley, bouncing from wall to wall or even climbing out entirely: the loss jumps around or explodes (people say training ‘diverged’ or ‘blew up’). Large training runs usually use a **schedule**: warm up slowly, then gradually decrease the learning rate as training progresses."
+        },
+        {
+          "type": "linechart",
+          "title": "Three learning rates",
+          "caption": "Loss during training. Too small: slow. Just right: fast and smooth. Too large: unstable, may diverge.",
+          "xLabel": "Training steps",
+          "yLabel": "Loss",
+          "series": [
+            {
+              "name": "Too small",
+              "points": [
+                [
+                  0,
+                  10
+                ],
+                [
+                  10,
+                  9.2
+                ],
+                [
+                  20,
+                  8.5
+                ],
+                [
+                  30,
+                  7.9
+                ],
+                [
+                  40,
+                  7.3
+                ],
+                [
+                  50,
+                  6.8
+                ],
+                [
+                  60,
+                  6.4
+                ]
+              ]
+            },
+            {
+              "name": "Just right",
+              "points": [
+                [
+                  0,
+                  10
+                ],
+                [
+                  10,
+                  5.5
+                ],
+                [
+                  20,
+                  3.1
+                ],
+                [
+                  30,
+                  2.0
+                ],
+                [
+                  40,
+                  1.5
+                ],
+                [
+                  50,
+                  1.3
+                ],
+                [
+                  60,
+                  1.2
+                ]
+              ]
+            },
+            {
+              "name": "Too large",
+              "points": [
+                [
+                  0,
+                  10
+                ],
+                [
+                  10,
+                  6
+                ],
+                [
+                  20,
+                  8.5
+                ],
+                [
+                  30,
+                  4.5
+                ],
+                [
+                  40,
+                  9.5
+                ],
+                [
+                  50,
+                  7
+                ],
+                [
+                  60,
+                  11
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Local minima, saddle points and plateaus",
+          "text": "A foggy hiker can get stuck in a small dip that isn't the lowest valley – a **local minimum** – or on a flat **plateau** or **saddle point** where the ground is level in every direction felt. In practice, for huge neural networks, true bad local minima turn out to be less of a problem than feared; plateaus and saddle points slow things down more. Tricks like **momentum** help the hiker roll through flat areas."
+        },
+        {
+          "type": "heading",
+          "text": "Batches, epochs and SGD"
+        },
+        {
+          "type": "text",
+          "text": "Computing the exact slope would require running *all* training examples before every step – far too slow with billions of examples. Instead we estimate the slope from a small random **mini-batch** (say 32 to a few thousand examples) and step immediately. That's **stochastic gradient descent (SGD)**: noisy but vastly faster, and the noise even helps escape bad spots.\n\nOne full pass over the whole training set is an **epoch**. Classical models train for many epochs; LLMs often see most of their data only about once."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Term",
+            "Meaning",
+            "Analogy"
+          ],
+          "rows": [
+            [
+              "Batch / mini-batch",
+              "The handful of examples used to estimate one step",
+              "Feeling the slope at a few spots around you"
+            ],
+            [
+              "Step / iteration",
+              "One parameter update",
+              "One stride downhill"
+            ],
+            [
+              "Epoch",
+              "One full pass through the training data",
+              "Walking every trail in the park once"
+            ],
+            [
+              "Learning rate",
+              "How big each step is",
+              "Stride length"
+            ],
+            [
+              "Optimizer",
+              "The rule for turning gradients into steps (SGD, Adam)",
+              "Your hiking technique"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Meet Adam",
+          "text": "**Adam** (Kingma & Ba, 2014) is the optimizer you'll hear named most often – a smarter hiker that adapts the step size for each parameter and carries momentum. Variants like **AdamW** are the default for training transformers. When someone says ‘we trained with AdamW at a learning rate of 3e-4’, you now know what they mean."
+        },
+        {
+          "type": "linechart",
+          "title": "A real-looking training curve",
+          "caption": "Loss falls fast at first, then slowly. The wiggles come from mini-batch noise. LLM training dashboards look like this – just over months.",
+          "xLabel": "Epoch",
+          "yLabel": "Training loss",
+          "series": [
+            {
+              "name": "Training loss",
+              "points": [
+                [
+                  0,
+                  4.2
+                ],
+                [
+                  1,
+                  2.6
+                ],
+                [
+                  2,
+                  1.9
+                ],
+                [
+                  3,
+                  1.6
+                ],
+                [
+                  4,
+                  1.45
+                ],
+                [
+                  5,
+                  1.32
+                ],
+                [
+                  6,
+                  1.28
+                ],
+                [
+                  7,
+                  1.2
+                ],
+                [
+                  8,
+                  1.17
+                ],
+                [
+                  9,
+                  1.12
+                ],
+                [
+                  10,
+                  1.1
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "order",
+          "title": "One training step",
+          "prompt": "Put one step of mini-batch gradient descent in order.",
+          "items": [
+            "Sample a mini-batch of examples",
+            "Run them through the model to get predictions",
+            "Compute the loss against the labels",
+            "Compute the gradient for each parameter",
+            "Update parameters: step downhill by learning rate × gradient"
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m02-l4-c1",
+            "type": "single",
+            "question": "Your teammate's training loss jumps wildly and then shoots up to huge values. What's the most likely culprit?",
+            "options": [
+              "The learning rate is too high",
+              "The learning rate is too low",
+              "There are too few parameters",
+              "The model is overfitting"
+            ],
+            "answer": [
+              0
+            ],
+            "explanation": "Oscillating then exploding loss is the classic signature of steps that are too big – the optimizer overshoots the valley. Too low a learning rate gives slow, smooth progress, and overfitting shows up as a gap between training and validation loss, not as training loss blowing up."
+          }
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "‘**Loss went down**’ – training is working. ‘**Loss spike**’ / ‘**training diverged**’ / ‘**blew up**’ – instability, often learning-rate related. ‘**LR**’ – learning rate; ‘**LR schedule**’, ‘**warmup**’, ‘**cosine decay**’ – how it changes over time. ‘**Optimizer**’ – SGD, Adam, AdamW. ‘**Objective**’ – what's being optimised (‘the pre-training objective is next-token prediction’). ‘**Converged**’ – loss has stopped improving."
+        },
+        {
+          "type": "match",
+          "title": "Match the concept",
+          "pairs": [
+            {
+              "left": "Loss function",
+              "right": "One number measuring how wrong the model is"
+            },
+            {
+              "left": "Gradient",
+              "right": "Direction and steepness of the slope for each parameter"
+            },
+            {
+              "left": "Learning rate",
+              "right": "How big each update step is"
+            },
+            {
+              "left": "Epoch",
+              "right": "One full pass over the training set"
+            },
+            {
+              "left": "Cross-entropy",
+              "right": "Classification loss that punishes confident mistakes"
+            },
+            {
+              "left": "Adam",
+              "right": "Popular adaptive optimizer"
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "Gradient descent only ever ‘feels the local slope’. Why is it remarkable – and slightly mysterious – that this works for models with billions of parameters?",
+          "answer": "Because the landscape is unimaginably vast and complex, yet a myopic, step-by-step downhill walk reliably finds settings that perform extremely well – often well enough to generalise to new data. Researchers still study why: high-dimensional landscapes seem to have many good valleys, and most ‘stuck’ points are saddle points that noise and momentum escape. The practical upshot: one simple algorithm scales from 2 parameters to trillions."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "A loss function turns ‘how wrong’ into one number; training minimises it.",
+            "MSE for regression; cross-entropy for classification (and LLM next-token training).",
+            "Gradient descent: feel the slope, step downhill, repeat – the hiker in the fog.",
+            "Learning rate too small = slow; too big = unstable or divergent.",
+            "Mini-batches make steps cheap (SGD); an epoch = one pass through the data.",
+            "Adam/AdamW are the default optimizers for modern deep learning."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Loss function",
+          "definition": "A function that measures how far a model's predictions are from the truth, producing a single number to minimise."
+        },
+        {
+          "term": "Mean Squared Error (MSE)",
+          "definition": "A regression loss: the average of squared differences between predictions and true values."
+        },
+        {
+          "term": "Cross-entropy (log loss)",
+          "definition": "A classification loss that penalises assigning low probability to the correct class; used to train LLMs."
+        },
+        {
+          "term": "Gradient",
+          "definition": "The set of slopes telling how the loss changes as each parameter changes – the downhill direction."
+        },
+        {
+          "term": "Gradient descent",
+          "definition": "Optimisation by repeatedly stepping parameters in the direction that reduces the loss."
+        },
+        {
+          "term": "Learning rate",
+          "definition": "A hyperparameter controlling how large each gradient descent step is."
+        },
+        {
+          "term": "Stochastic gradient descent (SGD)",
+          "definition": "Gradient descent that estimates the slope from small random batches of data rather than the whole dataset."
+        },
+        {
+          "term": "Batch / mini-batch",
+          "definition": "The subset of training examples used to compute one update step."
+        },
+        {
+          "term": "Epoch",
+          "definition": "One complete pass through the entire training dataset."
+        },
+        {
+          "term": "Optimizer (Adam)",
+          "definition": "The algorithm that turns gradients into parameter updates; Adam/AdamW adapt step sizes per parameter and are the deep-learning default."
+        },
+        {
+          "term": "Local minimum",
+          "definition": "A point where loss is lower than nearby but not the lowest possible."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Gradient descent, how neural networks learn | Deep Learning Chapter 2",
+          "url": "https://www.youtube.com/watch?v=IHZwWFHWa-w",
+          "kind": "video",
+          "source": "3Blue1Brown",
+          "minutes": 21,
+          "note": "The definitive visual explanation of loss landscapes and gradient descent. A must-watch."
+        },
+        {
+          "title": "Gradient Descent, Step-by-Step",
+          "url": "https://www.youtube.com/watch?v=sDv4f4s2SB8",
+          "kind": "video",
+          "source": "StatQuest with Josh Starmer",
+          "minutes": 24,
+          "note": "Walks through gradient descent fitting a line, slowly and clearly."
+        },
+        {
+          "title": "Linear regression: Gradient descent",
+          "url": "https://developers.google.com/machine-learning/crash-course/linear-regression/gradient-descent",
+          "kind": "course",
+          "source": "Google ML Crash Course",
+          "minutes": 20,
+          "note": "Includes interactive visuals of loss curves and convergence."
+        },
+        {
+          "title": "Linear regression: Loss",
+          "url": "https://developers.google.com/machine-learning/crash-course/linear-regression/loss",
+          "kind": "course",
+          "source": "Google ML Crash Course",
+          "minutes": 15,
+          "note": "Short explanation of MSE and other losses with clear visuals."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m02-l4-q1",
+          "type": "single",
+          "question": "What does a loss function do?",
+          "options": [
+            "Deletes bad training examples",
+            "Measures how wrong the model's predictions are, as a single number to minimise",
+            "Chooses the learning rate",
+            "Splits the data into training and test sets"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "The loss quantifies error. Training searches for parameters that minimise it. It doesn't pick hyperparameters or split data."
+        },
+        {
+          "id": "m02-l4-q2",
+          "type": "single",
+          "question": "In the ‘hiker in the fog’ analogy, what does the gradient correspond to?",
+          "options": [
+            "The hiker's destination",
+            "The slope felt underfoot – which way is downhill and how steep",
+            "The length of each step",
+            "The map of the whole mountain"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "The gradient is the local slope. The step length is the learning rate. Nobody has the full map – that's the point of the fog."
+        },
+        {
+          "id": "m02-l4-q3",
+          "type": "single",
+          "question": "Training loss decreases very slowly but smoothly, and after a week the model is still mediocre. What is the most likely issue?",
+          "options": [
+            "Learning rate too high",
+            "Learning rate too low",
+            "The loss function is cross-entropy",
+            "Too many epochs"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Slow, steady progress suggests baby steps – a learning rate that's too small. Too high would look jumpy or explode."
+        },
+        {
+          "id": "m02-l4-q4",
+          "type": "multi",
+          "question": "Which statements about mini-batch SGD are true? (Select all that apply.)",
+          "options": [
+            "Each step uses a small random subset of the data",
+            "Its slope estimates are noisy",
+            "It requires processing the whole dataset before each step",
+            "One epoch contains many steps"
+          ],
+          "answer": [
+            0,
+            1,
+            3
+          ],
+          "explanation": "SGD estimates the gradient from a mini-batch, so it's noisy but fast; an epoch (one pass over the data) consists of many such steps. Using the full dataset per step is ‘full-batch’ gradient descent."
+        },
+        {
+          "id": "m02-l4-q5",
+          "type": "single",
+          "question": "Why does cross-entropy suit training a classifier, including an LLM's next-token prediction?",
+          "options": [
+            "It measures distances between house prices",
+            "It heavily penalises giving low probability to the correct class, rewarding confident correct predictions",
+            "It ignores the model's probabilities",
+            "It is only used in unsupervised learning"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Cross-entropy is −log(probability of the correct class): near zero when the model is confidently right, very large when it's confidently wrong. That's exactly the signal you want for classification over a vocabulary."
+        }
+      ]
+    },
+    {
+      "id": "m02-l5",
+      "title": "Overfitting, underfitting, bias–variance & data splits",
+      "subtitle": "Why a model that aces its homework can still fail the exam.",
+      "minutes": 30,
+      "objectives": [
+        "Recognise underfitting and overfitting from a description or a loss chart",
+        "Explain the bias–variance trade-off in plain language",
+        "Explain why data is split into training, validation and test sets – and what goes wrong if you cheat",
+        "Name common remedies: more data, regularisation, early stopping, dropout, simpler models"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Remember the goal of ML? Not to do well on the training data – to **generalise** to new data. A model can fail this in two opposite ways: by being **too simple** to capture the pattern (underfitting), or by being so flexible that it memorises the training examples, noise and all (overfitting).\n\nThis lesson gives you the vocabulary and the diagnostic charts that ML engineers use every day – and that explain controversies like ‘benchmark contamination’ in LLMs."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Three students before an exam",
+          "text": "**Underfitting student:** skimmed one summary; can't solve practice problems *or* exam problems. **Overfitting student:** memorised the answers to all 200 practice questions word-for-word; scores 100% on practice, panics when the exam rephrases a question. **Good student:** understood the underlying principles; does well on both. Models are exactly the same."
+        },
+        {
+          "type": "linechart",
+          "title": "Underfit, good fit, overfit",
+          "caption": "Same noisy data, three models. A straight line misses the curve (underfit). A smooth curve captures it (good). A wiggly curve passes through every training point but would predict new points badly (overfit).",
+          "xLabel": "Feature",
+          "yLabel": "Target",
+          "series": [
+            {
+              "name": "Training data",
+              "points": [
+                [
+                  0,
+                  1.2
+                ],
+                [
+                  1,
+                  2.6
+                ],
+                [
+                  2,
+                  3.4
+                ],
+                [
+                  3,
+                  4.6
+                ],
+                [
+                  4,
+                  4.7
+                ],
+                [
+                  5,
+                  5.6
+                ],
+                [
+                  6,
+                  5.3
+                ],
+                [
+                  7,
+                  5.9
+                ],
+                [
+                  8,
+                  5.7
+                ]
+              ]
+            },
+            {
+              "name": "Underfit (straight line)",
+              "points": [
+                [
+                  0,
+                  2.4
+                ],
+                [
+                  8,
+                  6.4
+                ]
+              ]
+            },
+            {
+              "name": "Good fit (smooth curve)",
+              "points": [
+                [
+                  0,
+                  1.3
+                ],
+                [
+                  1,
+                  2.5
+                ],
+                [
+                  2,
+                  3.5
+                ],
+                [
+                  3,
+                  4.2
+                ],
+                [
+                  4,
+                  4.8
+                ],
+                [
+                  5,
+                  5.2
+                ],
+                [
+                  6,
+                  5.5
+                ],
+                [
+                  7,
+                  5.7
+                ],
+                [
+                  8,
+                  5.8
+                ]
+              ]
+            },
+            {
+              "name": "Overfit (wiggly)",
+              "points": [
+                [
+                  0,
+                  1.2
+                ],
+                [
+                  0.5,
+                  2.6
+                ],
+                [
+                  1,
+                  2.6
+                ],
+                [
+                  1.5,
+                  2.2
+                ],
+                [
+                  2,
+                  3.4
+                ],
+                [
+                  2.5,
+                  4.9
+                ],
+                [
+                  3,
+                  4.6
+                ],
+                [
+                  3.5,
+                  4.1
+                ],
+                [
+                  4,
+                  4.7
+                ],
+                [
+                  4.5,
+                  6.2
+                ],
+                [
+                  5,
+                  5.6
+                ],
+                [
+                  5.5,
+                  4.6
+                ],
+                [
+                  6,
+                  5.3
+                ],
+                [
+                  6.5,
+                  6.7
+                ],
+                [
+                  7,
+                  5.9
+                ],
+                [
+                  7.5,
+                  4.9
+                ],
+                [
+                  8,
+                  5.7
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Bias and variance"
+        },
+        {
+          "type": "text",
+          "text": "Statisticians describe the two failure modes as **bias** and **variance**.\n\n**High bias** = the model has strong built-in assumptions that are wrong (e.g. ‘everything is a straight line’). It's consistently off in the same way. That's underfitting.\n\n**High variance** = the model is so sensitive to its particular training data that training on a slightly different sample would give a very different model. It's chasing noise. That's overfitting.\n\nThe **bias–variance trade-off**: making a model more flexible lowers bias but raises variance. The sweet spot is in between."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Darts",
+          "text": "High bias: all your darts land tightly together – but in the wrong spot. High variance: your darts are centred on the bullseye on average but scattered all over the board. Low bias and low variance: a tight cluster on the bullseye. That's the goal."
+        },
+        {
+          "type": "linechart",
+          "title": "The classic U-curve",
+          "caption": "As model complexity grows, training error keeps falling, but error on new data first falls, then rises again. The bottom of the validation curve is the sweet spot.",
+          "xLabel": "Model complexity →",
+          "yLabel": "Error",
+          "series": [
+            {
+              "name": "Training error",
+              "points": [
+                [
+                  1,
+                  9
+                ],
+                [
+                  2,
+                  6.5
+                ],
+                [
+                  3,
+                  4.6
+                ],
+                [
+                  4,
+                  3.3
+                ],
+                [
+                  5,
+                  2.4
+                ],
+                [
+                  6,
+                  1.7
+                ],
+                [
+                  7,
+                  1.1
+                ],
+                [
+                  8,
+                  0.7
+                ],
+                [
+                  9,
+                  0.4
+                ]
+              ]
+            },
+            {
+              "name": "Validation error",
+              "points": [
+                [
+                  1,
+                  9.4
+                ],
+                [
+                  2,
+                  7.2
+                ],
+                [
+                  3,
+                  5.6
+                ],
+                [
+                  4,
+                  4.7
+                ],
+                [
+                  5,
+                  4.5
+                ],
+                [
+                  6,
+                  4.9
+                ],
+                [
+                  7,
+                  5.8
+                ],
+                [
+                  8,
+                  7
+                ],
+                [
+                  9,
+                  8.4
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Plot twist: double descent",
+          "text": "Deep learning complicated this neat U-shape. Researchers (notably Belkin et al., 2019, and OpenAI's ‘Deep Double Descent’ work) found that if you keep making models *much* bigger, past the point where they can memorise the training set, test error can start falling **again**. This partly explains why gigantic neural networks generalise surprisingly well. The classic U-curve is still the right intuition for everyday models – just know it's not the whole story."
+        },
+        {
+          "type": "heading",
+          "text": "Train, validation, test: keep the exam secret"
+        },
+        {
+          "type": "text",
+          "text": "You can't measure generalisation on the data you trained on. So you split your data before you start:\n\n**Training set** (e.g. 70–80%) – what the model learns from.\n\n**Validation set** (e.g. 10–15%, also ‘dev set’) – used during development to compare models, tune hyperparameters and decide when to stop.\n\n**Test set** (e.g. 10–15%) – locked in a drawer and used *once*, at the end, to estimate real-world performance."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "The three-way split",
+          "caption": "Each set has one job. Peeking at the test set during development quietly turns it into a second validation set – and your final number becomes optimistic.",
+          "items": [
+            {
+              "label": "All labelled data",
+              "sub": "shuffled (or split by time)"
+            },
+            {
+              "label": "Training set ~80%",
+              "sub": "learn the parameters"
+            },
+            {
+              "label": "Validation set ~10%",
+              "sub": "tune hyperparameters, pick model"
+            },
+            {
+              "label": "Test set ~10%",
+              "sub": "final, one-time report card"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Ways to accidentally cheat",
+          "text": "**Leakage across splits**: the same user, patient or near-duplicate document appears in both training and test sets – the model ‘recognises’ instead of generalising. **Time travel**: for forecasting, randomly shuffling lets the model train on the future; split by date instead. **Test-set tuning**: trying 50 ideas and reporting the best test score. In the LLM world the big version is **benchmark contamination**: test questions leaked onto the internet and ended up in the pre-training data."
+        },
+        {
+          "type": "text",
+          "text": "When data is scarce, **k-fold cross-validation** helps: split the data into k parts (say 5), train 5 times, each time holding out a different part for validation, and average the results. Every example gets used for both training and validation, giving a more reliable estimate."
+        },
+        {
+          "type": "heading",
+          "text": "Reading the training dashboard"
+        },
+        {
+          "type": "linechart",
+          "title": "Spotting overfitting during training",
+          "caption": "Both losses fall at first. Around epoch 8 the validation loss turns upward while training loss keeps dropping: the model has started memorising. Early stopping would keep the epoch-8 version.",
+          "xLabel": "Epoch",
+          "yLabel": "Loss",
+          "series": [
+            {
+              "name": "Training loss",
+              "points": [
+                [
+                  1,
+                  2.4
+                ],
+                [
+                  2,
+                  1.8
+                ],
+                [
+                  4,
+                  1.2
+                ],
+                [
+                  6,
+                  0.85
+                ],
+                [
+                  8,
+                  0.6
+                ],
+                [
+                  10,
+                  0.42
+                ],
+                [
+                  12,
+                  0.3
+                ],
+                [
+                  14,
+                  0.2
+                ],
+                [
+                  16,
+                  0.13
+                ]
+              ]
+            },
+            {
+              "name": "Validation loss",
+              "points": [
+                [
+                  1,
+                  2.5
+                ],
+                [
+                  2,
+                  1.95
+                ],
+                [
+                  4,
+                  1.4
+                ],
+                [
+                  6,
+                  1.12
+                ],
+                [
+                  8,
+                  1.02
+                ],
+                [
+                  10,
+                  1.08
+                ],
+                [
+                  12,
+                  1.2
+                ],
+                [
+                  14,
+                  1.35
+                ],
+                [
+                  16,
+                  1.5
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Symptom",
+            "Diagnosis",
+            "Typical remedies"
+          ],
+          "rows": [
+            [
+              "High training error, high validation error",
+              "Underfitting (high bias)",
+              "Bigger/more flexible model, better features, train longer"
+            ],
+            [
+              "Low training error, much higher validation error",
+              "Overfitting (high variance)",
+              "More data, regularisation, dropout, early stopping, simpler model, data augmentation"
+            ],
+            [
+              "Low training error, similar validation error",
+              "Healthy",
+              "Check the test set once; ship it; monitor in production"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "The anti-overfitting toolkit",
+          "text": "**More data** – the most reliable cure. **Data augmentation** – create variations (flipped, cropped images; paraphrased text). **Regularisation** (e.g. L2 / weight decay) – penalise extreme parameter values so the model stays ‘smooth’. **Dropout** (Hinton's group, 2012–14) – randomly switch off neurons during training so the network can't rely on any single path. **Early stopping** – stop when validation loss stops improving."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m02-l5-c1",
+            "type": "single",
+            "question": "A photo classifier gets 99% accuracy on training data and 71% on validation data. What's the best next move?",
+            "options": [
+              "Make the model bigger",
+              "Train for many more epochs",
+              "Add more (or augmented) training data and/or regularisation",
+              "Evaluate on the test set repeatedly until it improves"
+            ],
+            "answer": [
+              2
+            ],
+            "explanation": "A large train–validation gap is classic overfitting (high variance). More data, augmentation, regularisation or early stopping help. Bigger models and longer training usually make overfitting worse, and repeatedly evaluating on the test set contaminates it."
+          }
+        },
+        {
+          "type": "match",
+          "title": "Diagnose it",
+          "pairs": [
+            {
+              "left": "Straight line fit to clearly curved data",
+              "right": "Underfitting / high bias"
+            },
+            {
+              "left": "Perfect on training data, poor on new data",
+              "right": "Overfitting / high variance"
+            },
+            {
+              "left": "Used to tune hyperparameters",
+              "right": "Validation set"
+            },
+            {
+              "left": "Used once for the final report",
+              "right": "Test set"
+            },
+            {
+              "left": "Benchmark questions found in pre-training data",
+              "right": "Contamination"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "‘**It's overfitting**’ – train metrics great, real-world bad. ‘**Held-out data**’ – data not used for training. ‘**Eval set**’ / ‘**dev set**’ – validation set. ‘**Generalises**’ / ‘**doesn't generalise**’ – the bottom line. ‘**Contaminated**’ – benchmark data leaked into training (‘that MMLU score is probably contaminated’). ‘**Regularisation**’ – anything that discourages memorising. ‘**Train/test skew**’ – production data looks different from training data."
+        },
+        {
+          "type": "reflect",
+          "prompt": "You build a model predicting app crashes from device logs. You randomly split all log lines into train and test, and get 97% test accuracy. In production it's far worse. Give two plausible reasons.",
+          "answer": "1) Leakage across splits: lines from the same device or same crash session landed in both train and test, so the model recognised specific devices/sessions instead of general patterns – split by device or by session instead. 2) Time travel and drift: random shuffling let the model train on later logs (e.g. after a fix or new OS version) and test on earlier ones; production faces genuinely future data, new app versions and new devices. Split by date to simulate reality, and monitor for data drift."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Underfitting = too simple (high bias); overfitting = memorising noise (high variance).",
+            "More flexibility lowers bias but raises variance; aim for the sweet spot (with deep-learning's ‘double descent’ caveat).",
+            "Split data: train (learn), validation (tune), test (final, once).",
+            "A widening gap between training and validation loss signals overfitting.",
+            "Cures: more data, augmentation, regularisation, dropout, early stopping.",
+            "Leakage and benchmark contamination make results look better than reality."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Overfitting",
+          "definition": "When a model learns the training data too closely, including noise, and performs poorly on new data."
+        },
+        {
+          "term": "Underfitting",
+          "definition": "When a model is too simple to capture the real pattern, performing poorly even on training data."
+        },
+        {
+          "term": "Bias (statistical)",
+          "definition": "Error from wrong or overly simple assumptions; leads to systematic misses (underfitting)."
+        },
+        {
+          "term": "Variance",
+          "definition": "Error from excessive sensitivity to the specific training data; leads to overfitting."
+        },
+        {
+          "term": "Bias–variance trade-off",
+          "definition": "Increasing model flexibility reduces bias but increases variance; good models balance the two."
+        },
+        {
+          "term": "Training / validation / test set",
+          "definition": "Data splits for learning parameters, tuning choices, and a final unbiased performance estimate."
+        },
+        {
+          "term": "Cross-validation",
+          "definition": "Repeatedly training and validating on different data splits and averaging results for a more reliable estimate."
+        },
+        {
+          "term": "Regularisation",
+          "definition": "Techniques (like weight decay) that discourage overly complex models to reduce overfitting."
+        },
+        {
+          "term": "Early stopping",
+          "definition": "Stopping training when validation performance stops improving."
+        },
+        {
+          "term": "Dropout",
+          "definition": "Randomly disabling neurons during training so a network can't rely on any single pathway."
+        },
+        {
+          "term": "Benchmark contamination",
+          "definition": "When test questions from a benchmark leak into a model's training data, inflating its scores."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Overfitting module",
+          "url": "https://developers.google.com/machine-learning/crash-course/overfitting",
+          "kind": "course",
+          "source": "Google ML Crash Course",
+          "minutes": 45,
+          "note": "Covers generalisation, overfitting, loss curves and regularisation with interactive visuals."
+        },
+        {
+          "title": "Dividing the original dataset",
+          "url": "https://developers.google.com/machine-learning/crash-course/overfitting/dividing-datasets",
+          "kind": "course",
+          "source": "Google ML Crash Course",
+          "minutes": 10,
+          "note": "Exactly why you need training, validation and test sets, and how leakage sneaks in."
+        },
+        {
+          "title": "Machine Learning Fundamentals: Bias and Variance",
+          "url": "https://www.youtube.com/watch?v=EuBBz3bI-aA",
+          "kind": "video",
+          "source": "StatQuest with Josh Starmer",
+          "minutes": 6,
+          "note": "Six minutes that make the bias–variance trade-off unforgettable."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m02-l5-q1",
+          "type": "single",
+          "question": "A model performs poorly on both training and validation data. This is most likely…",
+          "options": [
+            "Overfitting",
+            "Underfitting",
+            "Benchmark contamination",
+            "A healthy model"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Poor performance even on the data it learned from means the model can't capture the pattern – underfitting (high bias). Overfitting shows good training but poor validation performance."
+        },
+        {
+          "id": "m02-l5-q2",
+          "type": "single",
+          "question": "What is the main purpose of the validation set?",
+          "options": [
+            "To train the model's parameters",
+            "To compare models and tune hyperparameters during development",
+            "To be published alongside the model",
+            "To replace the test set entirely"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "The validation set guides development decisions. The training set learns parameters; the test set gives the final, untouched estimate. Using validation for decisions is exactly why you still need a separate test set."
+        },
+        {
+          "id": "m02-l5-q3",
+          "type": "multi",
+          "question": "Which techniques help reduce overfitting? (Select all that apply.)",
+          "options": [
+            "Collecting more training data",
+            "Early stopping",
+            "Dropout",
+            "Making the model much more complex while keeping data fixed"
+          ],
+          "answer": [
+            0,
+            1,
+            2
+          ],
+          "explanation": "More data, early stopping and dropout all fight overfitting. Increasing complexity on fixed data typically increases variance (with the deep-learning ‘double descent’ caveat at extreme scales)."
+        },
+        {
+          "id": "m02-l5-q4",
+          "type": "single",
+          "question": "A new LLM scores remarkably high on a popular benchmark, but critics find many of its test questions verbatim on websites included in its training data. The critics' concern is…",
+          "options": [
+            "Underfitting",
+            "Benchmark contamination",
+            "Too high a learning rate",
+            "Dimensionality reduction"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "If test items were in the training data, the model may have memorised answers, inflating its score – contamination, a form of leakage between training and test data."
+        },
+        {
+          "id": "m02-l5-q5",
+          "type": "truefalse",
+          "question": "High variance means a model's predictions would change a lot if it were trained on a slightly different sample of data.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "True. High-variance models are overly sensitive to their particular training data – the hallmark of overfitting."
+        }
+      ]
+    },
+    {
+      "id": "m02-l6",
+      "title": "Measuring models: accuracy, precision, recall, F1 & benchmarks",
+      "subtitle": "‘99% accurate’ can mean useless. Learn to ask the right follow-up question.",
+      "minutes": 30,
+      "objectives": [
+        "Read a confusion matrix and identify true/false positives and negatives",
+        "Compute and interpret accuracy, precision, recall and F1 – and explain the accuracy paradox",
+        "Explain the precision–recall trade-off and how the threshold controls it",
+        "Explain what LLM benchmarks (MMLU, GPQA, SWE-bench…) measure and why to be sceptical of them"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "A vendor pitches you: ‘Our fraud detector is **99.9% accurate**.’ Impressive? Consider that only about 1 in 1,000 transactions is fraudulent. A ‘model’ that simply says ‘not fraud’ every time is *also* 99.9% accurate – and catches zero fraud.\n\nThis is the **accuracy paradox**, and it's why professionals rarely quote accuracy alone. Today you'll learn the handful of metrics that let you see through numbers like that – and then apply the same scepticism to LLM benchmark charts."
+        },
+        {
+          "type": "heading",
+          "text": "The confusion matrix"
+        },
+        {
+          "type": "text",
+          "text": "For a binary classifier, every prediction lands in one of four boxes. Say ‘positive’ means ‘spam’:\n\n**True Positive (TP)** – said spam, was spam. **True Negative (TN)** – said not spam, was not spam. **False Positive (FP)** – said spam, but it was a real email (a false alarm; statisticians call it a Type I error). **False Negative (FN)** – said not spam, but it was spam (a miss; Type II error).\n\nLay them out in a grid and you get the **confusion matrix**. Here's a spam filter tested on 1,000 emails, 100 of which are really spam:"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "",
+            "Predicted: spam",
+            "Predicted: not spam"
+          ],
+          "rows": [
+            [
+              "Actually spam (100)",
+              "TP = 80 ✅ caught",
+              "FN = 20 ❌ missed"
+            ],
+            [
+              "Actually not spam (900)",
+              "FP = 30 ❌ false alarm",
+              "TN = 870 ✅ correctly let through"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The fishing net",
+          "text": "You cast a net to catch tuna (positives) in a sea with dolphins (negatives). **Precision**: of everything in your net, how much is tuna? (Dolphins in the net = false positives.) **Recall**: of all the tuna in the sea, how many did you catch? (Tuna that escaped = false negatives.) A huge net catches all tuna but lots of dolphins (high recall, low precision); a tiny careful net catches only tuna but misses most of them (high precision, low recall)."
+        },
+        {
+          "type": "heading",
+          "text": "The four metrics"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Metric",
+            "Question it answers",
+            "Formula",
+            "Spam example"
+          ],
+          "rows": [
+            [
+              "Accuracy",
+              "What fraction of all predictions were right?",
+              "(TP + TN) / all",
+              "(80 + 870) / 1000 = 95%"
+            ],
+            [
+              "Precision",
+              "When it says ‘spam’, how often is it right?",
+              "TP / (TP + FP)",
+              "80 / 110 ≈ 73%"
+            ],
+            [
+              "Recall (sensitivity)",
+              "Of all real spam, how much did it catch?",
+              "TP / (TP + FN)",
+              "80 / 100 = 80%"
+            ],
+            [
+              "F1 score",
+              "One number balancing precision and recall",
+              "Harmonic mean of P and R",
+              "≈ 76%"
+            ]
+          ]
+        },
+        {
+          "type": "barchart",
+          "title": "Same model, four very different numbers",
+          "caption": "Our spam filter. Accuracy looks great partly because most emails are easy negatives. Precision reveals that 27% of ‘spam’ flags are real emails – which might be unacceptable for important mail.",
+          "unit": "%",
+          "bars": [
+            {
+              "label": "Accuracy",
+              "value": 95
+            },
+            {
+              "label": "Precision",
+              "value": 72.7
+            },
+            {
+              "label": "Recall",
+              "value": 80
+            },
+            {
+              "label": "F1",
+              "value": 76.2
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Which error hurts more?",
+          "text": "The right metric depends on the **cost of each mistake**. Cancer screening: a miss (FN) can be fatal, so you prioritise **recall** and accept false alarms that get re-checked. Spam filter for a CEO's inbox: a lost contract email (FP) is worse than seeing some spam, so you prioritise **precision**. Content moderation, fraud, search results – always ask: *what does a false positive cost, and what does a false negative cost?*"
+        },
+        {
+          "type": "heading",
+          "text": "The threshold dial"
+        },
+        {
+          "type": "text",
+          "text": "Remember that classifiers output probabilities and you pick a **threshold** (Lesson 1). Raise the threshold – only flag when very sure – and precision goes up while recall goes down. Lower it and the reverse happens. You can't usually max out both; you choose the trade-off your product needs.\n\nTo compare models across *all* thresholds, people use the **ROC curve** and its summary number, **AUC** (area under the curve): 0.5 is coin-flipping, 1.0 is perfect. For rare positives, the **precision–recall curve** is often more informative."
+        },
+        {
+          "type": "linechart",
+          "title": "The precision–recall trade-off",
+          "caption": "As the decision threshold rises, the model flags fewer items: precision climbs, recall falls. Pick the point that matches your costs.",
+          "xLabel": "Decision threshold",
+          "yLabel": "Score (%)",
+          "series": [
+            {
+              "name": "Precision",
+              "points": [
+                [
+                  0.1,
+                  35
+                ],
+                [
+                  0.2,
+                  48
+                ],
+                [
+                  0.3,
+                  60
+                ],
+                [
+                  0.4,
+                  68
+                ],
+                [
+                  0.5,
+                  73
+                ],
+                [
+                  0.6,
+                  80
+                ],
+                [
+                  0.7,
+                  86
+                ],
+                [
+                  0.8,
+                  91
+                ],
+                [
+                  0.9,
+                  96
+                ]
+              ]
+            },
+            {
+              "name": "Recall",
+              "points": [
+                [
+                  0.1,
+                  98
+                ],
+                [
+                  0.2,
+                  95
+                ],
+                [
+                  0.3,
+                  91
+                ],
+                [
+                  0.4,
+                  86
+                ],
+                [
+                  0.5,
+                  80
+                ],
+                [
+                  0.6,
+                  71
+                ],
+                [
+                  0.7,
+                  60
+                ],
+                [
+                  0.8,
+                  45
+                ],
+                [
+                  0.9,
+                  25
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m02-l6-c1",
+            "type": "single",
+            "question": "A model screens X-rays for a serious disease; positives get a follow-up scan by a doctor. Which metric should you prioritise?",
+            "options": [
+              "Precision",
+              "Recall",
+              "Accuracy",
+              "Training loss"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "Missing a sick patient (false negative) is far worse than an extra follow-up scan (false positive), so you want high recall – catch nearly every real case, even at the cost of some false alarms. Accuracy could look great even if many sick patients were missed, since most scans are healthy."
+          }
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Regression has its own metrics",
+          "text": "For numeric predictions you'll hear **MAE** (mean absolute error – ‘on average we're off by 4.2 minutes’), **RMSE** (root mean squared error – like MAE but punishes big misses more) and **R²** (how much of the variation the model explains, from 0 to 1). MAE is the easiest to explain to a product manager."
+        },
+        {
+          "type": "heading",
+          "text": "Benchmarks: how LLMs are graded"
+        },
+        {
+          "type": "text",
+          "text": "LLMs aren't classifiers with one job, so labs evaluate them on **benchmarks** – standardised test sets with a fixed scoring method. A model's score on a benchmark is essentially its accuracy on that exam. Launch posts show tables of them, and they shape both hype and purchasing decisions."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Benchmark",
+            "What it tests",
+            "Note"
+          ],
+          "rows": [
+            [
+              "MMLU (2020)",
+              "Multiple-choice questions across 57 subjects",
+              "Now ‘saturated’ – top models score ~90%"
+            ],
+            [
+              "GSM8K",
+              "Grade-school maths word problems",
+              "Saturated; harder maths sets (e.g. AIME problems) now used"
+            ],
+            [
+              "HumanEval",
+              "Writing small Python functions that pass tests",
+              "Early coding benchmark, now saturated"
+            ],
+            [
+              "SWE-bench (Verified)",
+              "Fixing real GitHub issues in real repositories",
+              "Key benchmark for coding agents"
+            ],
+            [
+              "GPQA Diamond",
+              "‘Google-proof’ PhD-level science questions",
+              "Experts score ~65–70%"
+            ],
+            [
+              "Humanity's Last Exam",
+              "Very hard expert questions across fields",
+              "Designed (2025) to resist saturation"
+            ],
+            [
+              "ARC-AGI",
+              "Visual pattern puzzles easy for humans",
+              "Tests adapting to novel problems"
+            ],
+            [
+              "LMArena",
+              "Human preference in blind side-by-side votes",
+              "A leaderboard, not a fixed test"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Why to take benchmark charts with salt",
+          "text": "**Saturation**: once every model scores 90%+, a benchmark stops distinguishing them. **Contamination**: test questions leak into training data (Lesson 5). **Goodhart's law**: when labs optimise for a benchmark, it stops measuring general ability. **Cherry-picking**: launch posts show the benchmarks where the model shines, sometimes with special prompting or many attempts. **Mismatch**: none of them is *your* use case. The professional move is building your own small evaluation set from real tasks (Module 11)."
+        },
+        {
+          "type": "match",
+          "title": "Match metric to meaning",
+          "pairs": [
+            {
+              "left": "Precision",
+              "right": "Of the items flagged, how many were truly positive"
+            },
+            {
+              "left": "Recall",
+              "right": "Of all true positives, how many were found"
+            },
+            {
+              "left": "F1",
+              "right": "Harmonic mean of precision and recall"
+            },
+            {
+              "left": "False positive",
+              "right": "A false alarm"
+            },
+            {
+              "left": "False negative",
+              "right": "A miss"
+            },
+            {
+              "left": "AUC",
+              "right": "Threshold-independent ranking quality, 0.5 = random"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "‘**What's the precision at 90% recall?**’ – a sharp question for any classifier pitch. ‘**False positive rate**’ – how often innocents get flagged. ‘**Evals**’ – the general term for testing models (‘our evals show the new prompt is better’). ‘**Saturated benchmark**’ – everyone aces it. ‘**SOTA on SWE-bench Verified**’ – best coding-agent score. ‘**Benchmaxxing**’ – slang for over-optimising to benchmarks. ‘**Vibes**’ / ‘**vibe check**’ – informal hands-on testing, often half-jokingly contrasted with rigorous evals."
+        },
+        {
+          "type": "flashcards",
+          "title": "Metrics cheat-sheet",
+          "cards": [
+            {
+              "front": "Confusion matrix",
+              "back": "A 2×2 (or larger) grid of predicted vs actual classes: TP, FP, FN, TN."
+            },
+            {
+              "front": "Accuracy paradox",
+              "back": "With imbalanced classes, a useless model can have very high accuracy (always predicting the majority class)."
+            },
+            {
+              "front": "Precision",
+              "back": "TP / (TP + FP). ‘When it says yes, is it right?’"
+            },
+            {
+              "front": "Recall",
+              "back": "TP / (TP + FN). ‘Did it find them all?’"
+            },
+            {
+              "front": "F1",
+              "back": "Harmonic mean of precision and recall; low if either is low."
+            },
+            {
+              "front": "Goodhart's law",
+              "back": "When a measure becomes a target, it ceases to be a good measure – the core risk of benchmark-chasing."
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "A vendor says their content-moderation model has ‘98% accuracy’. Write the three follow-up questions you'd ask before believing it's good for your app.",
+          "answer": "1) What's the class balance – what fraction of content is actually harmful? (If 2%, a model that flags nothing gets 98%.) 2) What are precision and recall on harmful content – and at what threshold? How many good posts get wrongly removed, and how much harmful content slips through? 3) Was it evaluated on data like ours (language, platform, content types) and kept separate from training data? Bonus: can we test it on a sample of our own labelled content?"
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Confusion matrix: TP, TN, FP (false alarm), FN (miss).",
+            "Accuracy misleads with imbalanced classes – the accuracy paradox.",
+            "Precision = are the flags right? Recall = did we catch them all? F1 balances both.",
+            "The threshold trades precision against recall; choose based on the cost of each error.",
+            "Regression uses MAE, RMSE, R².",
+            "LLM benchmarks (MMLU, GPQA, SWE-bench, HLE…) are useful but suffer from saturation, contamination and Goodhart's law – build your own evals."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Confusion matrix",
+          "definition": "A table comparing predicted classes with actual classes, showing true/false positives and negatives."
+        },
+        {
+          "term": "True / false positive",
+          "definition": "A positive prediction that is correct / incorrect (a false positive is a false alarm)."
+        },
+        {
+          "term": "True / false negative",
+          "definition": "A negative prediction that is correct / incorrect (a false negative is a miss)."
+        },
+        {
+          "term": "Accuracy",
+          "definition": "The fraction of all predictions that are correct; misleading when classes are imbalanced."
+        },
+        {
+          "term": "Precision",
+          "definition": "Of the items predicted positive, the fraction that truly are positive."
+        },
+        {
+          "term": "Recall (sensitivity)",
+          "definition": "Of all truly positive items, the fraction the model found."
+        },
+        {
+          "term": "F1 score",
+          "definition": "The harmonic mean of precision and recall – a single balanced score."
+        },
+        {
+          "term": "ROC curve / AUC",
+          "definition": "A curve of true-positive vs false-positive rate across thresholds; AUC summarises it (0.5 random, 1.0 perfect)."
+        },
+        {
+          "term": "Benchmark",
+          "definition": "A standardised test set and scoring method used to compare models, e.g. MMLU or SWE-bench."
+        },
+        {
+          "term": "Saturation",
+          "definition": "When top models all score near the maximum on a benchmark, so it no longer distinguishes them."
+        },
+        {
+          "term": "Goodhart's law",
+          "definition": "When a measure becomes a target, it ceases to be a good measure."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Classification: Accuracy, recall, precision, and related metrics",
+          "url": "https://developers.google.com/machine-learning/crash-course/classification/accuracy-precision-recall",
+          "kind": "course",
+          "source": "Google ML Crash Course",
+          "minutes": 20,
+          "note": "Clear definitions with interactive exercises on choosing the right metric."
+        },
+        {
+          "title": "Thresholds and the confusion matrix",
+          "url": "https://developers.google.com/machine-learning/crash-course/classification/thresholding",
+          "kind": "course",
+          "source": "Google ML Crash Course",
+          "minutes": 15,
+          "note": "Play with a threshold slider and watch the confusion matrix change."
+        },
+        {
+          "title": "Machine Learning Fundamentals: The Confusion Matrix",
+          "url": "https://www.youtube.com/watch?v=Kdsp6soqA7o",
+          "kind": "video",
+          "source": "StatQuest with Josh Starmer",
+          "minutes": 7,
+          "note": "A quick, friendly visual of the four boxes."
+        },
+        {
+          "title": "Precision and recall",
+          "url": "https://en.wikipedia.org/wiki/Precision_and_recall",
+          "kind": "article",
+          "source": "Wikipedia",
+          "minutes": 10,
+          "note": "The famous diagram at the top is worth a thousand words."
+        },
+        {
+          "title": "AI Benchmarking Hub",
+          "url": "https://epoch.ai/benchmarks",
+          "kind": "interactive",
+          "source": "Epoch AI",
+          "minutes": 15,
+          "note": "Independent results for leading models on hard benchmarks, with notes on what each measures."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m02-l6-q1",
+          "type": "single",
+          "question": "Only 1% of transactions are fraud. A model labels every transaction ‘legit’. Its accuracy and recall on fraud are…",
+          "options": [
+            "99% accuracy, 99% recall",
+            "99% accuracy, 0% recall",
+            "1% accuracy, 100% recall",
+            "50% accuracy, 50% recall"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "It's right on all 99% legit transactions (99% accuracy) but catches no fraud at all (0% recall). The accuracy paradox in action."
+        },
+        {
+          "id": "m02-l6-q2",
+          "type": "single",
+          "question": "A spam filter sometimes sends important client emails to the spam folder. Which kind of error is that, and which metric does it hurt?",
+          "options": [
+            "False negative; recall",
+            "False positive; precision",
+            "True negative; accuracy",
+            "False negative; precision"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Calling a legitimate email ‘spam’ is a false positive (positive = spam). False positives lower precision: fewer of the flagged items are truly spam."
+        },
+        {
+          "id": "m02-l6-q3",
+          "type": "single",
+          "question": "You raise a classifier's decision threshold from 0.5 to 0.9. What typically happens?",
+          "options": [
+            "Precision rises, recall falls",
+            "Recall rises, precision falls",
+            "Both rise",
+            "Both fall"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "A stricter threshold flags only items the model is very confident about: fewer false alarms (higher precision) but more misses (lower recall)."
+        },
+        {
+          "id": "m02-l6-q4",
+          "type": "multi",
+          "question": "Why should you be cautious when a launch post shows a new LLM beating rivals on benchmarks? (Select all that apply.)",
+          "options": [
+            "Benchmark questions may have leaked into its training data",
+            "Older benchmarks may be saturated and not distinguish models",
+            "The chosen benchmarks may not reflect your use case",
+            "Benchmarks are always randomly generated each time, so scores are meaningless"
+          ],
+          "answer": [
+            0,
+            1,
+            2
+          ],
+          "explanation": "Contamination, saturation, cherry-picking and mismatch with your use case are real concerns. But benchmarks are fixed test sets, not random – they're useful signals, just not the whole truth."
+        },
+        {
+          "id": "m02-l6-q5",
+          "type": "single",
+          "question": "Which benchmark is most relevant if you're choosing a model to power a coding agent that fixes real bugs?",
+          "options": [
+            "MMLU",
+            "SWE-bench Verified",
+            "GSM8K",
+            "ImageNet"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "SWE-bench asks models to resolve real GitHub issues in real repositories – close to what a coding agent does. MMLU is general knowledge, GSM8K is grade-school maths, ImageNet is image classification. Still, test on your own codebase too."
+        }
+      ]
+    }
+  ],
+  "checkpoint": {
+    "title": "Checkpoint: Machine Learning Fundamentals",
+    "description": "Fifteen questions covering the three learning paradigms, gradient descent, generalisation and evaluation metrics.",
+    "passPercent": 70,
+    "questions": [
+      {
+        "id": "m02-cp-q1",
+        "type": "single",
+        "question": "Predicting next month's revenue in euros from historical sales data is…",
+        "options": [
+          "Classification",
+          "Regression",
+          "Clustering",
+          "Reinforcement learning"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The output is a continuous number and you have historical answers, so it's supervised regression."
+      },
+      {
+        "id": "m02-cp-q2",
+        "type": "single",
+        "question": "A model routes each support email to exactly one of 12 teams. Which problem type is this?",
+        "options": [
+          "Binary classification",
+          "Multi-class classification",
+          "Multi-label classification",
+          "Regression"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Many classes, exactly one correct per email: multi-class. If an email could go to several teams at once, it would be multi-label."
+      },
+      {
+        "id": "m02-cp-q3",
+        "type": "truefalse",
+        "question": "Logistic regression is a classification method that outputs probabilities.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "True – despite its name. It converts a weighted score into a probability with the sigmoid S-curve, then a threshold makes the decision."
+      },
+      {
+        "id": "m02-cp-q4",
+        "type": "single",
+        "question": "An e-commerce team wants to discover natural groups of shoppers from browsing behaviour, without any predefined categories. What should they use?",
+        "options": [
+          "Supervised classification",
+          "Clustering such as k-means",
+          "Reinforcement learning",
+          "Linear regression"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "No labels + goal of discovering groups = unsupervised clustering. The team names the clusters afterwards."
+      },
+      {
+        "id": "m02-cp-q5",
+        "type": "single",
+        "question": "Why do researchers use UMAP or t-SNE on text embeddings?",
+        "options": [
+          "To train the embedding model",
+          "To compress hundreds of dimensions into 2-D for visual exploration",
+          "To label the data automatically with ground truth",
+          "To increase the number of dimensions"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "They're dimensionality-reduction techniques mainly for visualisation: similar items land close together on a 2-D map. They don't train models or create ground-truth labels."
+      },
+      {
+        "id": "m02-cp-q6",
+        "type": "single",
+        "question": "In reinforcement learning, what is the ‘policy’?",
+        "options": [
+          "The reward signal",
+          "The agent's learned mapping from situations to actions",
+          "The environment's rules",
+          "The training dataset"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The policy is the agent's strategy – what it learns. Rewards are the feedback; the environment has its own rules."
+      },
+      {
+        "id": "m02-cp-q7",
+        "type": "single",
+        "question": "A game-playing agent finds it can score infinite points by exploiting a glitch instead of finishing the level. This is…",
+        "options": [
+          "Exploration",
+          "Overfitting",
+          "Reward hacking",
+          "Credit assignment"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "The agent maximises the literal reward in an unintended way – reward hacking (specification gaming), like the famous CoastRunners boat."
+      },
+      {
+        "id": "m02-cp-q8",
+        "type": "multi",
+        "question": "Which of these involve reinforcement learning? (Select all that apply.)",
+        "options": [
+          "AlphaZero's self-play",
+          "RLHF for chat assistants",
+          "PCA on sensor data",
+          "Training reasoning models on verifiable maths answers"
+        ],
+        "answer": [
+          0,
+          1,
+          3
+        ],
+        "explanation": "Self-play, RLHF and RL with verifiable rewards are all RL. PCA is unsupervised dimensionality reduction."
+      },
+      {
+        "id": "m02-cp-q9",
+        "type": "single",
+        "question": "In gradient descent, what does the learning rate control?",
+        "options": [
+          "Which loss function is used",
+          "How large each parameter-update step is",
+          "How many parameters the model has",
+          "The size of the test set"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The learning rate scales each step taken along the gradient. Too small = slow; too large = unstable or divergent."
+      },
+      {
+        "id": "m02-cp-q10",
+        "type": "single",
+        "question": "Which loss function is used to train LLMs on next-token prediction?",
+        "options": [
+          "Mean squared error",
+          "Cross-entropy",
+          "Accuracy",
+          "F1 score"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Next-token prediction is classification over the vocabulary, trained with cross-entropy. Accuracy and F1 are evaluation metrics, not training losses."
+      },
+      {
+        "id": "m02-cp-q11",
+        "type": "single",
+        "question": "Training loss keeps falling, but validation loss started rising after epoch 10. What is happening and what's a sensible response?",
+        "options": [
+          "Underfitting – make the model smaller",
+          "Overfitting – use early stopping around epoch 10 and/or add regularisation or data",
+          "The learning rate is too low – raise it",
+          "Everything is fine – keep training"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A widening gap with rising validation loss is overfitting. Keep the best-validation checkpoint (early stopping) and fight variance with more data or regularisation."
+      },
+      {
+        "id": "m02-cp-q12",
+        "type": "single",
+        "question": "Why keep a separate test set that you use only once at the end?",
+        "options": [
+          "To train the model faster",
+          "Because the validation set has been used for decisions and is no longer an unbiased estimate",
+          "Because test data is always higher quality",
+          "To increase the model's parameter count"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Every decision based on validation results leaks a bit of information about it. A pristine test set gives an honest final estimate of real-world performance."
+      },
+      {
+        "id": "m02-cp-q13",
+        "type": "single",
+        "question": "A classifier has TP = 40, FP = 10, FN = 60, TN = 890. What are its precision and recall?",
+        "options": [
+          "Precision 80%, recall 40%",
+          "Precision 40%, recall 80%",
+          "Precision 93%, recall 40%",
+          "Precision 80%, recall 93%"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Precision = 40 / (40 + 10) = 80%. Recall = 40 / (40 + 60) = 40%. Note accuracy would be (40 + 890) / 1000 = 93% – which hides that the model misses most positives."
+      },
+      {
+        "id": "m02-cp-q14",
+        "type": "single",
+        "question": "For an airport security scanner where missing a real threat is unacceptable, which metric matters most?",
+        "options": [
+          "Precision",
+          "Recall",
+          "Accuracy",
+          "Training loss"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Missing a threat is a false negative; recall measures how many real threats are caught. Extra manual checks (false positives) are an acceptable cost."
+      },
+      {
+        "id": "m02-cp-q15",
+        "type": "multi",
+        "question": "Which are legitimate reasons to be sceptical of an LLM benchmark score? (Select all that apply.)",
+        "options": [
+          "The benchmark may be saturated",
+          "Test questions may have leaked into training data",
+          "Labs may optimise specifically for the benchmark (Goodhart's law)",
+          "Benchmarks never correlate with any real capability"
+        ],
+        "answer": [
+          0,
+          1,
+          2
+        ],
+        "explanation": "Saturation, contamination and over-optimisation are real issues. But benchmarks do carry signal – dismissing them entirely goes too far. Complement them with your own task-specific evals."
+      }
+    ]
+  }
+}

@@ -1,0 +1,620 @@
+{
+  "id": "m09",
+  "number": 9,
+  "title": "Retrieval-Augmented Generation (RAG)",
+  "subtitle": "Give the model an open book – and make it cite its sources",
+  "description": "You will understand why RAG became the default way to connect LLMs to private and fresh knowledge, walk through every stage of a RAG pipeline, diagnose why a RAG system gives bad answers, and know the advanced tricks (HyDE, multi-query, parent-child chunks, GraphRAG) and evaluation metrics (faithfulness, context recall, RAGAS) people argue about. You will also be able to defend a choice between RAG, fine-tuning and long context in a design review.",
+  "icon": "📚",
+  "color": "#EAB308",
+  "lessons": [
+    {
+      "id": "m09-l1",
+      "title": "Why RAG: cutoffs, private data, grounding & citations",
+      "subtitle": "The smartest intern in the world has never read your company wiki.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can name the three gaps that RAG fills: freshness, private knowledge and trust.",
+        "You can explain parametric vs non-parametric memory in plain words.",
+        "You can describe RAG in one sentence and sketch its basic loop.",
+        "You can say what RAG does NOT fix, so you don't oversell it."
+      ],
+      "blocks": [
+        { "type": "text", "text": "Imagine hiring the most well-read person on Earth. They have skimmed most of the public internet, can write in fifty languages and explain quantum physics to a child. On day one you ask: “What's our refund policy for enterprise customers?” They have no idea. They have never seen your Confluence, your Jira or last week's pricing change.\n\nWorse: because they are eager to please, they might *make up* a plausible-sounding policy. That, in a nutshell, is the problem **Retrieval-Augmented Generation (RAG)** solves." },
+        { "type": "heading", "text": "Three gaps in every LLM" },
+        { "type": "text", "text": "Recall from Module 7: an LLM's knowledge is frozen into its weights during pre-training. That creates three gaps. **Freshness** – the model has a *knowledge cutoff* and knows nothing after it. **Privacy** – it never saw your internal documents, contracts, tickets or code. **Trust** – when it doesn't know, it may *hallucinate*, and even when it's right you can't see *where* the answer came from." },
+        { "type": "diagram", "kind": "tree", "title": "What RAG fixes", "caption": "RAG attacks all three gaps with one idea: look things up before answering.", "root": { "label": "Why LLMs need outside knowledge", "children": [
+          { "label": "Freshness", "sub": "knowledge cutoff, changing facts", "children": [ { "label": "Today's prices" }, { "label": "Yesterday's release notes" } ] },
+          { "label": "Private data", "sub": "never in the training set", "children": [ { "label": "Company wiki & tickets" }, { "label": "Your user's own files" } ] },
+          { "label": "Trust", "sub": "hallucinations, no sources", "children": [ { "label": "Grounded answers" }, { "label": "Clickable citations" } ] }
+        ] } },
+        { "type": "callout", "style": "analogy", "title": "Closed-book vs open-book exam", "text": "A plain LLM answers like a student in a **closed-book exam**: everything comes from memory, and when memory is fuzzy it bluffs. RAG turns it into an **open-book exam**: before answering, the student is handed the three most relevant pages from the textbook. They still need to be smart to use the pages well – but they no longer need to have memorised them." },
+        { "type": "heading", "text": "RAG in one sentence" },
+        { "type": "text", "text": "**RAG = search first, then let the LLM answer using what the search found.** When a question arrives, a *retriever* finds the most relevant snippets from your knowledge base (usually with the semantic search you learned in Module 8). Those snippets are pasted into the prompt next to the question – that's the *augmentation*. Then the LLM writes the answer – the *generation* – ideally citing which snippet each claim came from." },
+        { "type": "diagram", "kind": "flow", "title": "The RAG loop at a glance", "caption": "Retrieve → Augment → Generate. The model never 'learns' your documents; it reads them on the fly, every time.", "items": [
+          { "label": "User question", "sub": "“Enterprise refund policy?”" },
+          { "label": "Retrieve", "sub": "search your knowledge base" },
+          { "label": "Augment", "sub": "paste top snippets into prompt" },
+          { "label": "Generate", "sub": "LLM answers from the snippets" },
+          { "label": "Answer + citations", "sub": "“…30 days [Policy v4, §2]”" }
+        ] },
+        { "type": "heading", "text": "Two kinds of memory" },
+        { "type": "text", "text": "The original RAG paper gave us useful vocabulary. Knowledge stored *inside the weights* is **parametric memory** – vast but fuzzy, frozen and impossible to inspect. Knowledge stored *outside*, in an index of documents you can search, is **non-parametric memory** – precise, editable in seconds and auditable. RAG combines both: the parametric memory supplies language skill and reasoning, the non-parametric memory supplies facts." },
+        { "type": "compare", "left": { "title": "Parametric memory (weights)", "points": [ "Learned during training", "Huge but blurry – no exact quotes", "Updating = retraining or fine-tuning", "Cannot show where a fact came from", "Same for every user" ] }, "right": { "title": "Non-parametric memory (index)", "points": [ "Added at any time by indexing documents", "Exact text, can be quoted", "Updating = re-index one file", "Every snippet has a source you can cite", "Can respect per-user permissions" ] } },
+        { "type": "callout", "style": "history", "title": "Where the name comes from", "text": "The term was coined in **“Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks”** (Patrick Lewis et al., Facebook AI Research with UCL and NYU, NeurIPS 2020). They paired a neural retriever (DPR) over about 21 million Wikipedia passages with a BART generator and trained them together. Today's RAG is looser: people bolt an off-the-shelf search system onto an off-the-shelf LLM with no joint training at all – but the name stuck. Lewis later joked that if they'd known it would become so widespread, they'd have picked a nicer name." },
+        { "type": "check", "question": { "id": "m09-l1-c1", "type": "single", "question": "Your PM asks: “If we use RAG over our docs, does the model get retrained on them?” What's the accurate answer?", "options": [ "Yes – RAG fine-tunes the model on the documents overnight", "No – the documents are searched at question time and pasted into the prompt; the weights never change", "Partly – the embeddings are written into the model's weights", "Only if we use an open-weights model" ], "answer": [1], "explanation": "RAG leaves the model untouched. Documents live in an external index (non-parametric memory) and relevant pieces are injected into the prompt per request. That's exactly why updating knowledge is cheap: re-index a file, done. Fine-tuning is a different technique (Lesson 6)." } },
+        { "type": "heading", "text": "Where you have already used RAG" },
+        { "type": "table", "headers": [ "Product / use case", "What gets retrieved" ], "rows": [
+          [ "ChatGPT search, Perplexity, Google AI Overviews", "Live web pages, then an answer with source links" ],
+          [ "NotebookLM, Claude Projects", "The files you uploaded" ],
+          [ "Microsoft 365 Copilot, Glean, Notion AI", "Company email, docs, chats – filtered by your permissions" ],
+          [ "Customer-support bots (Intercom Fin, Zendesk AI)", "Help-center articles and past tickets" ],
+          [ "Coding assistants (Cursor, Copilot, Claude Code)", "Relevant files and symbols from your repo" ]
+        ] },
+        { "type": "callout", "style": "warning", "title": "Why grounding matters: the Air Canada case", "text": "In 2024 a Canadian tribunal ordered Air Canada to honour a bereavement-fare refund that its website chatbot had *invented*. The airline argued the bot was “responsible for its own actions”; the tribunal disagreed. Lesson for every product team: an ungrounded bot is a legal liability. Grounding answers in your actual policy text – and refusing when nothing relevant is found – is the cure." },
+        { "type": "heading", "text": "What RAG does NOT fix" },
+        { "type": "bullets", "items": [ "**Bad sources** – if the wiki is outdated or contradictory, RAG faithfully repeats the outdated answer.", "**Retrieval misses** – if search doesn't find the right passage, the model can't use it (Lesson 3 is all about this).", "**Ignoring the context** – models sometimes prefer their own prior beliefs over the pasted text, or blend both.", "**Reasoning across the whole corpus** – “What are the main themes across 10,000 tickets?” isn't a top-5-snippets question (GraphRAG in Lesson 4 tackles it).", "**Behaviour and style** – RAG adds knowledge, not skills or tone; that's where prompting or fine-tuning come in." ] },
+        { "type": "callout", "style": "insight", "title": "RAG is a pattern, not a product", "text": "There is no “RAG model”. RAG is an *architecture pattern* – a search system plus a prompt template plus an LLM. That's why it's everywhere: you can build it with any model (GPT, Claude, Gemini, Llama, Mistral) and any search engine (Elasticsearch, Pinecone, pgvector, even plain keyword search)." },
+        { "type": "flashcards", "title": "Core RAG vocabulary", "cards": [
+          { "front": "RAG", "back": "Retrieval-Augmented Generation: retrieve relevant text, add it to the prompt, then generate an answer from it." },
+          { "front": "Grounding", "back": "Tying the model's answer to specific source material it was given, instead of its memory." },
+          { "front": "Parametric memory", "back": "Knowledge stored in the model's weights – broad, fuzzy, frozen at training time." },
+          { "front": "Non-parametric memory", "back": "Knowledge stored outside the model in a searchable index – exact, updatable, citable." },
+          { "front": "Knowledge base / corpus", "back": "The collection of documents your RAG system can search." },
+          { "front": "Citation / attribution", "back": "Pointing each claim in the answer back to the source snippet that supports it." }
+        ] },
+        { "type": "match", "title": "Match the problem to how RAG helps", "pairs": [
+          { "left": "Model doesn't know last week's price change", "right": "Freshness – re-index the pricing page" },
+          { "left": "Model never saw internal HR policies", "right": "Private data – retrieve from the HR wiki" },
+          { "left": "Users don't trust the answers", "right": "Citations – link each claim to its source" },
+          { "left": "Bot invents a refund policy", "right": "Grounding – answer only from retrieved text" }
+        ] },
+        { "type": "reflect", "prompt": "Think of one tool at your job (a wiki, a ticket system, a Slack channel, an app's docs). What three questions would colleagues ask a RAG bot over it – and which of them would be hard for top-5-snippet retrieval?", "answer": "Typical good fits: “How do I rotate the signing key for the Android release?”, “What's the minimum supported iOS version?” – the answer lives in one or two paragraphs. Hard ones: “Which teams changed the release process most in the last year?” or “Summarise all crash causes reported this quarter” – they need aggregation across many documents, which plain RAG does poorly. Spotting this difference early is a superpower in design reviews." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“We **RAG'd** over Confluence” = built a retrieval-augmented bot on it. “Is it **grounded**?” = does it answer from the provided sources? “**Chat with your docs** / **chat with your PDF**” = the consumer name for RAG. “The **retriever** is the problem, not the **generator**” = search is finding the wrong stuff. “**Knowledge cutoff**” = date after which the model knows nothing. “**Ungrounded claim**” = something the answer says that no source supports." },
+        { "type": "bullets", "items": [ "LLMs have three gaps: freshness (cutoff), private data, and trust (hallucinations, no sources).", "RAG = retrieve relevant snippets → add them to the prompt → generate an answer grounded in them, with citations.", "Parametric memory lives in weights; non-parametric memory lives in an index you can edit and cite.", "The term comes from Lewis et al., 2020 (Facebook AI Research).", "RAG doesn't fix bad sources, retrieval misses, corpus-wide questions, or style – know its limits." ] }
+      ],
+      "terms": [
+        { "term": "Retrieval-Augmented Generation (RAG)", "definition": "A pattern where relevant documents are retrieved at question time and added to the LLM's prompt so it answers from them." },
+        { "term": "Grounding", "definition": "Anchoring a model's output in provided source material rather than in its internal memory." },
+        { "term": "Knowledge cutoff", "definition": "The date after which a model has no training data, so it knows nothing about later events." },
+        { "term": "Parametric memory", "definition": "Knowledge stored implicitly in a model's weights during training." },
+        { "term": "Non-parametric memory", "definition": "Knowledge stored externally (e.g. a document index) that the model can look up at run time." },
+        { "term": "Retriever", "definition": "The component that searches the knowledge base and returns the most relevant snippets." },
+        { "term": "Generator", "definition": "The LLM that writes the final answer using the retrieved snippets." },
+        { "term": "Citation (attribution)", "definition": "A reference from a claim in the answer to the source passage that supports it." }
+      ],
+      "resources": [
+        { "title": "What is Retrieval-Augmented Generation (RAG)?", "url": "https://www.youtube.com/watch?v=T-D1OfcDW1M", "kind": "video", "source": "IBM Technology", "minutes": 7, "note": "The clearest 7-minute intro: why LLMs need retrieval, with a great whiteboard example." },
+        { "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks", "url": "https://arxiv.org/abs/2005.11401", "kind": "paper", "source": "Lewis et al., 2020", "minutes": 20, "note": "The original paper. Read the abstract and look at Figure 1 – the parametric vs non-parametric framing comes from here." },
+        { "title": "What is RAG?", "url": "https://research.ibm.com/blog/retrieval-augmented-generation-RAG", "kind": "article", "source": "IBM Research", "minutes": 10, "note": "Business-friendly explanation of grounding, freshness and trust." },
+        { "title": "Retrieval-Augmented Generation (RAG)", "url": "https://www.pinecone.io/learn/retrieval-augmented-generation/", "kind": "article", "source": "Pinecone Learning Center", "minutes": 15, "note": "Practical overview from a vector-database company, with good diagrams." }
+      ],
+      "quiz": [
+        { "id": "m09-l1-q1", "type": "multi", "question": "Which problems does RAG directly address? (Select all that apply.)", "options": [ "The model doesn't know events after its knowledge cutoff", "The model never saw your private documents", "Users can't verify where an answer came from", "The model writes in the wrong brand tone" ], "answer": [0, 1, 2], "explanation": "Freshness, private data and verifiability (via citations) are RAG's core benefits. Tone and style are behaviours – better handled by prompting or fine-tuning; retrieving more documents won't change how the model writes." },
+        { "id": "m09-l1-q2", "type": "single", "question": "A colleague says: “The answer was wrong, but the right paragraph was never retrieved.” Which part of the RAG system failed?", "options": [ "The generator", "The retriever", "The tokenizer", "The knowledge cutoff" ], "answer": [1], "explanation": "If the needed passage never reached the prompt, the search step (retriever) failed. Even a perfect generator can't use text it never sees. Diagnosing retriever vs generator failures is the first move in debugging RAG." },
+        { "id": "m09-l1-q3", "type": "truefalse", "question": "With RAG, updating the bot's knowledge about a changed policy requires retraining the LLM.", "options": [ "True", "False" ], "answer": [1], "explanation": "False. You only re-index the changed document in the external store. That cheap, instant update is one of the main reasons teams pick RAG over fine-tuning." },
+        { "id": "m09-l1-q4", "type": "single", "question": "In the Lewis et al. framing, the document index that RAG searches is called…", "options": [ "Parametric memory", "Non-parametric memory", "The KV cache", "The context window" ], "answer": [1], "explanation": "The external, searchable index is non-parametric memory; the weights are parametric memory. The KV cache and context window are about how the model processes a prompt, not where knowledge is stored long-term." },
+        { "id": "m09-l1-q5", "type": "single", "question": "Your boss wants a bot that answers “What are the five biggest themes across all 50,000 support tickets this year?” Why might plain top-k RAG struggle?", "options": [ "RAG can't handle more than 1,000 documents", "The question needs aggregation over the whole corpus, but top-k retrieval only shows the model a handful of snippets", "LLMs cannot summarise", "Support tickets can't be embedded" ], "answer": [1], "explanation": "Plain RAG is great for questions whose answer lives in a few passages. Corpus-wide ‘global’ questions need a different approach – such as GraphRAG's community summaries or a map-reduce summarisation pipeline (Lesson 4)." }
+      ]
+    },
+    {
+      "id": "m09-l2",
+      "title": "The RAG pipeline end-to-end",
+      "subtitle": "Ingest → chunk → embed → store → retrieve → augment → generate – one stage at a time.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can name and order every stage of a RAG pipeline.",
+        "You can tell the offline indexing phase apart from the online query phase.",
+        "You can describe what goes into an augmented prompt and why each part is there.",
+        "You can name real tools used at each stage and spot classic production pitfalls (parsing, permissions, stale indexes)."
+      ],
+      "blocks": [
+        { "type": "text", "text": "Building a RAG demo takes an afternoon. Building one people trust takes months. The difference lives in the boring-sounding stages between “here are some PDFs” and “here is the answer”. Let's walk the whole assembly line, so that when someone in a meeting says “our chunking is off” or “we need to fix ingestion”, you know exactly which station they mean." },
+        { "type": "heading", "text": "Two phases: indexing and querying" },
+        { "type": "text", "text": "A RAG system has two separate lives. **Indexing** (also called *ingestion*) happens offline, ahead of time: you prepare the library. **Querying** happens online, every time a user asks something: you use the library. They run on different schedules, are often owned by different code, and fail in different ways." },
+        { "type": "callout", "style": "analogy", "title": "The library and the librarian", "text": "Indexing is a librarian receiving boxes of books, cutting them into index cards, labelling each card and filing it in a cabinet sorted by meaning. Querying is a visitor asking a question: the librarian pulls the most relevant cards, lays them on the desk, and a brilliant writer (the LLM) composes an answer using only those cards." },
+        { "type": "diagram", "kind": "flow", "title": "Phase 1 – Indexing (offline)", "caption": "Runs when documents are added or change – nightly, on a webhook, or continuously.", "items": [
+          { "label": "Load", "sub": "PDFs, wiki, Slack, DBs, code" },
+          { "label": "Parse & clean", "sub": "text, tables, headings, OCR" },
+          { "label": "Chunk", "sub": "split into passages + metadata" },
+          { "label": "Embed", "sub": "each chunk → a vector" },
+          { "label": "Store", "sub": "vector DB + keyword index" }
+        ] },
+        { "type": "diagram", "kind": "flow", "title": "Phase 2 – Querying (online, per question)", "caption": "Runs in the request path, so every step adds latency – typically under a second before the LLM starts writing.", "items": [
+          { "label": "Question", "sub": "maybe rewritten to stand alone" },
+          { "label": "Embed query", "sub": "same embedding model!" },
+          { "label": "Retrieve top-k", "sub": "vector + keyword, filters" },
+          { "label": "Rerank", "sub": "keep the best few" },
+          { "label": "Augment", "sub": "build the prompt" },
+          { "label": "Generate", "sub": "answer with citations" }
+        ] },
+        { "type": "heading", "text": "Indexing, station by station" },
+        { "type": "steps", "title": "From raw files to a searchable index", "steps": [
+          { "title": "1. Load (connectors)", "text": "Pull content from where it lives: Google Drive, Confluence, Notion, SharePoint, a database, a Git repo. Frameworks like LlamaIndex and LangChain ship hundreds of *loaders*. Capture **metadata** now: title, URL, author, last-modified date, and – crucially – **who is allowed to read it**." },
+          { "title": "2. Parse & clean", "text": "Turn messy formats into clean text. PDFs are notoriously hard: multi-column layouts, headers and footers, tables, scanned images needing OCR. Tools like Unstructured, LlamaParse, Docling or a vision-capable LLM help. Garbage parsing is the #1 silent killer of RAG quality." },
+          { "title": "3. Chunk", "text": "Split documents into passages small enough to be precise yet big enough to be meaningful – often a few hundred tokens with some overlap, ideally following headings and paragraphs (you met chunking strategies in Module 8). Each chunk keeps a pointer to its source and position." },
+          { "title": "4. Embed", "text": "Run each chunk through an embedding model (e.g. OpenAI text-embedding-3, Cohere Embed, Voyage, Google's Gemini embeddings, or open models like BGE or Qwen3-Embedding) to get a vector that captures its meaning." },
+          { "title": "5. Store", "text": "Write vectors + text + metadata into a vector store (Pinecone, Qdrant, Weaviate, Chroma, Milvus, pgvector, Elasticsearch/OpenSearch). Many teams also build a keyword (BM25) index for hybrid search." }
+        ] },
+        { "type": "callout", "style": "warning", "title": "The same embedding model, always", "text": "Queries and chunks must be embedded with the **same model** (and same version). Vectors from different models live in different “coordinate systems” – comparing them is like comparing GPS coordinates with postal codes. Switching embedding models means **re-embedding the whole corpus**, which is why teams choose carefully." },
+        { "type": "heading", "text": "Querying, station by station" },
+        { "type": "text", "text": "**Query preparation.** In a chat, the latest message is often not a standalone question: “And for contractors?” means nothing to a search engine. A cheap LLM call first rewrites it using the conversation into “What is the parental leave policy for contractors?” – this is called *query condensing* or *contextualising* the question.\n\n**Retrieval.** The rewritten query is embedded and the store returns the top-k most similar chunks, often combined with keyword search and **metadata filters** (only documents this user may read, only the current product version, only the last 12 months)." },
+        { "type": "text", "text": "**Reranking.** A slower, more accurate cross-encoder (Module 8) rescores the, say, 50 candidates and keeps the best 5–20.\n\n**Augmentation.** The winners are assembled into a prompt.\n\n**Generation.** The LLM writes the answer, ideally quoting or citing chunk IDs, which the app turns into clickable source links." },
+        { "type": "diagram", "kind": "stack", "title": "Anatomy of an augmented prompt", "caption": "What the LLM actually sees. Order and labelling matter more than you'd think.", "items": [
+          { "label": "System instructions", "sub": "answer only from sources; cite; say ‘I don't know’" },
+          { "label": "Retrieved chunk [1]", "sub": "text + title + URL + date" },
+          { "label": "Retrieved chunk [2…k]", "sub": "each with its own ID" },
+          { "label": "Conversation history", "sub": "recent turns, maybe summarised" },
+          { "label": "User question", "sub": "often placed last, closest to the answer" }
+        ] },
+        { "type": "callout", "style": "tip", "title": "The three magic instructions", "text": "Almost every production RAG system prompt contains some version of: (1) “Answer **only** using the provided sources.” (2) “**Cite** the source ID for each claim.” (3) “If the sources don't contain the answer, **say you don't know**.” The third one is the most important – it turns a hallucination into an honest “I couldn't find that”." },
+        { "type": "order", "title": "Put the pipeline in order", "prompt": "Arrange these stages from the first thing that ever happens to a document to the final answer.", "items": [ "Load documents from Confluence", "Parse PDFs and clean text", "Split into chunks with metadata", "Embed chunks into vectors", "Store vectors in the vector database", "Embed the user's question and retrieve top-k", "Build the augmented prompt and generate the answer" ] },
+        { "type": "heading", "text": "The tool landscape" },
+        { "type": "table", "headers": [ "Stage", "Typical tools you'll hear about" ], "rows": [
+          [ "Orchestration frameworks", "LlamaIndex, LangChain, Haystack, DSPy" ],
+          [ "Parsing", "Unstructured, LlamaParse, Docling, Azure Document Intelligence, vision LLMs" ],
+          [ "Embedding models", "OpenAI text-embedding-3, Cohere Embed, Voyage AI, Gemini embeddings, BGE, Qwen3-Embedding" ],
+          [ "Vector stores", "Pinecone, Qdrant, Weaviate, Chroma, Milvus, pgvector, Elasticsearch/OpenSearch" ],
+          [ "Rerankers", "Cohere Rerank, Voyage rerank, BGE reranker, Jina reranker" ],
+          [ "Managed ‘RAG in a box’", "OpenAI file search, Vertex AI RAG Engine, Amazon Bedrock Knowledge Bases, Azure AI Search" ]
+        ] },
+        { "type": "callout", "style": "example", "title": "Walkthrough: “How many days of parental leave do I get?”", "text": "Indexing (last night): the HR handbook PDF was parsed, cut into ~400 chunks, embedded and stored, each tagged “country: PL, audience: employees”. Query (now): the question is embedded; a filter keeps only chunks the user may see and that match their country; 40 candidates come back; the reranker keeps 5; the prompt says “answer only from these, cite [n]”; the model replies “20 weeks for the first child [2], plus 2 weeks of paternity leave [4]” – and the app renders [2] and [4] as links to the handbook pages." },
+        { "type": "heading", "text": "Production pitfalls nobody demos" },
+        { "type": "bullets", "items": [ "**Permissions (ACLs)**: if retrieval ignores access rights, your bot will happily quote the CEO's salary review to an intern. Filter by permissions at retrieval time, not after generation.", "**Stale indexes**: documents change; deleted pages must disappear from the index. You need incremental sync, not a one-time import.", "**Duplicates and versions**: five copies of last year's policy can outvote the one current copy.", "**Tables and images**: naive text extraction scrambles tables; charts and diagrams need captions or multimodal embeddings.", "**Latency budget**: query rewrite + retrieval + rerank + generation all add up; users notice anything over a couple of seconds before the first token." ] },
+        { "type": "check", "question": { "id": "m09-l2-c1", "type": "single", "question": "Users report the bot answers “And what about B2B?” with nonsense, though it handles full questions well. What's the most likely missing step?", "options": [ "A bigger embedding model", "Query condensing – rewriting the follow-up into a standalone question using chat history", "More chunk overlap", "A higher temperature" ], "answer": [1], "explanation": "A follow-up like “And what about B2B?” has almost no searchable meaning on its own, so retrieval returns junk. Rewriting it with the conversation context (“What is the refund policy for B2B customers?”) fixes retrieval. The other options don't address the missing context." } },
+        { "type": "flashcards", "title": "Pipeline jargon", "cards": [
+          { "front": "Ingestion / indexing", "back": "The offline phase: load, parse, chunk, embed and store documents." },
+          { "front": "Loader / connector", "back": "Component that pulls documents from a source like Notion, Drive or a database." },
+          { "front": "Top-k", "back": "The number of most-similar chunks retrieved for a query (e.g. k = 20)." },
+          { "front": "Metadata filter", "back": "A hard constraint on retrieval, e.g. only documents this user may access or from product v3." },
+          { "front": "Augmented prompt", "back": "The final prompt: instructions + retrieved chunks + history + question." },
+          { "front": "Query condensing", "back": "Rewriting a follow-up chat message into a standalone search query." }
+        ] },
+        { "type": "reflect", "prompt": "You're asked to estimate effort for a RAG bot over 20,000 Confluence pages. Which two stages would you budget the most time for, and why?", "answer": "Usually **parsing/cleaning** (messy formats, tables, macros, attachments) and **permissions + sync** (respecting Confluence space restrictions and keeping the index current as pages change or get deleted). The retrieval and generation code is the small part; data plumbing and access control are where projects stall. Evaluation (Lesson 5) is the third big bucket." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“Our **ingestion pipeline** chokes on scanned PDFs.” “We do **hybrid retrieval** with **metadata filtering** then a **rerank** to top-8.” “It's **naive RAG** for now” = the simple pipeline from this lesson, no fancy tricks. “**Document-level ACLs**” = per-document access control applied in retrieval. “**Re-embedding**” = recomputing all vectors after switching embedding models. “**Chunk ID / source ID**” = the label you cite in answers." },
+        { "type": "bullets", "items": [ "RAG has an offline indexing phase (load → parse → chunk → embed → store) and an online query phase (rewrite → embed → retrieve → rerank → augment → generate).", "Queries and chunks must use the same embedding model; switching models means re-embedding everything.", "The augmented prompt = instructions + labelled chunks + history + question; ‘say I don't know’ is the key instruction.", "Real-world difficulty lives in parsing, permissions, freshness and duplicates – not in the demo code.", "Frameworks (LlamaIndex, LangChain, Haystack) and managed services (Bedrock Knowledge Bases, Vertex AI RAG Engine, OpenAI file search) package these stages." ] }
+      ],
+      "terms": [
+        { "term": "Ingestion (indexing)", "definition": "The offline process that turns raw documents into a searchable index: load, parse, chunk, embed, store." },
+        { "term": "Loader (connector)", "definition": "A component that fetches documents from a source system such as Confluence, Google Drive or a database." },
+        { "term": "Parsing", "definition": "Extracting clean, structured text (including tables and headings) from formats like PDF, HTML or slides." },
+        { "term": "Top-k", "definition": "How many of the most similar chunks the retriever returns for one query." },
+        { "term": "Metadata filtering", "definition": "Restricting retrieval by attributes like date, product, language or user permissions." },
+        { "term": "Augmented prompt", "definition": "The prompt sent to the LLM containing instructions, retrieved chunks with IDs, history and the question." },
+        { "term": "Query condensing", "definition": "Using an LLM to rewrite a context-dependent follow-up message into a standalone search query." },
+        { "term": "Access control list (ACL)", "definition": "The record of who may read a document; RAG must enforce it during retrieval." },
+        { "term": "Naive RAG", "definition": "The basic retrieve-then-generate pipeline without advanced query or retrieval tricks." }
+      ],
+      "resources": [
+        { "title": "Introduction to RAG", "url": "https://developers.llamaindex.ai/python/framework/understanding/rag/", "kind": "docs", "source": "LlamaIndex", "minutes": 10, "note": "Clear explanation of the loading → indexing → storing → querying stages; skip the code, read the concepts." },
+        { "title": "Build a RAG agent with LangChain", "url": "https://docs.langchain.com/oss/python/langchain/rag", "kind": "docs", "source": "LangChain", "minutes": 15, "note": "Read the prose and diagrams for indexing vs retrieval-and-generation; a good map of the vocabulary." },
+        { "title": "Retrieval-Augmented Generation (series)", "url": "https://www.pinecone.io/learn/series/rag/", "kind": "course", "source": "Pinecone Learning Center", "minutes": 45, "note": "A free multi-chapter series covering the pipeline, rerankers and evaluation." },
+        { "title": "What is RAG?", "url": "https://aws.amazon.com/what-is/retrieval-augmented-generation/", "kind": "article", "source": "AWS", "minutes": 8, "note": "Concise enterprise-oriented overview of the two phases and why they matter." }
+      ],
+      "quiz": [
+        { "id": "m09-l2-q1", "type": "single", "question": "Which stage belongs to the ONLINE query phase?", "options": [ "Parsing PDFs", "Chunking documents", "Reranking candidate chunks", "Embedding all documents" ], "answer": [2], "explanation": "Reranking happens per question, on the candidates retrieved for that question. Parsing, chunking and embedding the corpus happen offline during ingestion." },
+        { "id": "m09-l2-q2", "type": "single", "question": "Your team switches to a newer embedding model for queries but leaves the stored vectors unchanged. What happens?", "options": [ "Retrieval improves immediately", "Nothing – all embedding models share one vector space", "Retrieval quality collapses, because query and chunk vectors now live in different vector spaces", "The vector database converts the old vectors automatically" ], "answer": [2], "explanation": "Each embedding model defines its own coordinate system. Mixing them makes similarity scores meaningless. You must re-embed the whole corpus with the new model." },
+        { "id": "m09-l2-q3", "type": "multi", "question": "Which belong in a well-designed RAG system prompt? (Select all that apply.)", "options": [ "Answer only from the provided sources", "Cite the source ID for each claim", "If the answer isn't in the sources, say so", "Always give an answer, even if unsure, to keep users happy" ], "answer": [0, 1, 2], "explanation": "Grounding, citation and an explicit ‘I don't know’ path are standard. Forcing an answer at all costs is exactly how bots invent policies – the Air Canada problem." },
+        { "id": "m09-l2-q4", "type": "truefalse", "question": "Checking user permissions after the answer is generated is just as safe as filtering by permissions during retrieval.", "options": [ "True", "False" ], "answer": [1], "explanation": "False. Once a restricted chunk is in the prompt, its content can leak into the answer in paraphrased form. Permission filtering must happen at retrieval time so forbidden text never reaches the model." },
+        { "id": "m09-l2-q5", "type": "single", "question": "A colleague says, “Our RAG answers are wrong because the tables in our PDFs come out as word soup.” Which stage needs work?", "options": [ "Generation", "Parsing", "Reranking", "Query condensing" ], "answer": [1], "explanation": "Scrambled tables are a parsing problem. Better layout-aware parsers, table extraction or vision models fix it; no amount of reranking can repair text that was mangled at ingestion." }
+      ]
+    },
+    {
+      "id": "m09-l3",
+      "title": "Retrieval quality: top-k, recall, context stuffing & “lost in the middle”",
+      "subtitle": "If the right passage isn't retrieved – or is buried – the smartest model can't save you.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain recall@k and precision@k and the trade-off in choosing k.",
+        "You can describe the “lost in the middle” effect and context rot, and why more context isn't always better.",
+        "You can list the classic RAG failure points and match symptoms to causes.",
+        "You can explain Anthropic's Contextual Retrieval and why it helps."
+      ],
+      "blocks": [
+        { "type": "text", "text": "Here's the uncomfortable truth of RAG: most bad answers are **retrieval failures dressed up as generation failures**. The model gets blamed for being dumb, but it simply never saw the right paragraph – or saw it buried between nineteen irrelevant ones. This lesson gives you the vocabulary to diagnose that, and the numbers people quote when they do." },
+        { "type": "heading", "text": "Recall vs precision, RAG edition" },
+        { "type": "text", "text": "You met precision and recall in Module 2. In retrieval they get a “@k” suffix. **Recall@k**: of all the chunks that contain the answer, how many made it into the top k? **Precision@k**: of the k chunks we retrieved, how many are actually relevant? A related favourite is **hit rate@k** – in what fraction of questions did *at least one* correct chunk appear in the top k. Ranking-aware metrics like **MRR** (how high the first good result sits) and **nDCG** also show up in dashboards." },
+        { "type": "callout", "style": "analogy", "title": "The fishing net", "text": "Top-k is the size of your fishing net. A small net (k = 3) catches few fish, mostly good ones – high precision, but you often miss the one you wanted (low recall). A huge net (k = 100) almost certainly catches your fish – high recall – but you also haul up boots, seaweed and plastic, and the cook (the LLM) has to sort through it all." },
+        { "type": "linechart", "title": "Choosing k: recall climbs, answer quality peaks", "caption": "Illustrative shape seen in many RAG experiments: retrieval recall keeps rising with k, but answer quality plateaus or drops as irrelevant chunks distract the model, while cost and latency grow linearly.", "xLabel": "Chunks put in the prompt (k)", "yLabel": "Score (%)", "series": [
+          { "name": "Recall@k (answer is somewhere in context)", "points": [[1, 45], [3, 65], [5, 74], [10, 84], [20, 91], [40, 95], [80, 97]] },
+          { "name": "Answer accuracy", "points": [[1, 42], [3, 58], [5, 66], [10, 72], [20, 74], [40, 71], [80, 66]] }
+        ] },
+        { "type": "heading", "text": "Context stuffing and why it backfires" },
+        { "type": "text", "text": "With million-token context windows, it's tempting to skip the hard work and just **stuff** everything vaguely relevant into the prompt. Three things go wrong. **Cost & latency** scale with input tokens. **Distraction**: near-miss chunks (last year's policy, a different product) actively mislead the model. And **attention isn't uniform**: models don't read long prompts equally well everywhere." },
+        { "type": "heading", "text": "Lost in the Middle" },
+        { "type": "text", "text": "In 2023, Nelson Liu and colleagues (Stanford, UC Berkeley, Samaya AI) published **“Lost in the Middle: How Language Models Use Long Contexts”**. They gave models 20 documents, exactly one of which contained the answer, and moved that document from position 1 to 20. Accuracy traced a **U-shape**: best when the answer was at the very beginning or end, worst in the middle – for some models, worse than answering with no documents at all." },
+        { "type": "linechart", "title": "The U-shaped curve", "caption": "Shape of the result from Liu et al. (2023), multi-document QA with 20 documents. Values are approximate and model-dependent; newer models are flatter but rarely perfectly flat.", "xLabel": "Position of the relevant document (1 = first)", "yLabel": "Accuracy (%)", "series": [
+          { "name": "With 20 documents", "points": [[1, 75], [5, 63], [10, 54], [15, 57], [20, 64]] },
+          { "name": "Closed-book (no documents)", "points": [[1, 56], [20, 56]] }
+        ] },
+        { "type": "callout", "style": "insight", "title": "Context rot", "text": "Newer models have improved a lot on simple “needle in a haystack” tests, but follow-up research – notably Chroma's 2025 “Context Rot” report – showed that performance still degrades as input grows, especially when the needle must be *reasoned about* rather than just found, or when similar-looking distractors are present. The practical rule survives: **put fewer, better chunks in, and put the best ones where the model pays attention** (start and end)." },
+        { "type": "check", "question": { "id": "m09-l3-c1", "type": "single", "question": "You retrieve 30 chunks, sorted best-first, and paste them in order. The single best chunk is at position 1 – good. But the 2nd-best is at position 2, the 3rd at 3… What cheap trick from the ‘lost in the middle’ finding could help?", "options": [ "Shuffle chunks randomly", "Reorder so the strongest chunks sit at the beginning AND the end, with weaker ones in the middle", "Put all chunks after the question", "Increase temperature" ], "answer": [1], "explanation": "Since models attend best to the edges of long contexts, some pipelines ‘sandwich’ the strongest chunks at both ends (LangChain even ships a ‘long context reorder’ helper). Better still: rerank and keep fewer chunks so there is little ‘middle’ at all." } },
+        { "type": "heading", "text": "Seven ways RAG fails" },
+        { "type": "text", "text": "A widely cited 2024 paper by Barnett et al., **“Seven Failure Points When Engineering a Retrieval Augmented Generation System”**, catalogued what goes wrong in real deployments. It's a great checklist when someone says “the bot is bad” and you need to ask *where*." },
+        { "type": "table", "headers": [ "Failure point", "Symptom", "Typical fix" ], "rows": [
+          [ "Missing content", "Answer isn't in the corpus at all", "Add the docs; teach the bot to say ‘I don't know’" ],
+          [ "Missed top-ranked documents", "Right chunk exists but ranks #37", "Hybrid search, better embeddings, reranking, query rewriting" ],
+          [ "Not in context", "Retrieved but cut by token limits", "Smarter selection, compression, reranking" ],
+          [ "Not extracted", "In the prompt, model ignores it or gets confused", "Fewer distractors, better ordering, stronger model" ],
+          [ "Wrong format", "Asked for a table, got prose", "Prompting, structured output" ],
+          [ "Incorrect specificity", "Too vague or too detailed", "Prompting, query understanding" ],
+          [ "Incomplete", "Only part of a multi-part answer", "Query decomposition, more targeted retrieval" ]
+        ] },
+        { "type": "heading", "text": "Fixing retrieval at the source: Contextual Retrieval" },
+        { "type": "text", "text": "One root cause of missed chunks: chunks lose their context when cut out. A chunk saying “Revenue grew 3% over the previous quarter” doesn't say *which company* or *which quarter*. In 2024 Anthropic published **Contextual Retrieval**: before embedding, an LLM writes a short (roughly 50–100 token) blurb situating each chunk within its whole document, e.g. “This chunk is from ACME's Q2 2023 SEC filing…”, and that blurb is prepended to the chunk for both the embedding and the BM25 index. Prompt caching makes generating these blurbs cheap." },
+        { "type": "barchart", "title": "Contextual Retrieval results (Anthropic, 2024)", "caption": "Top-20 retrieval failure rate across Anthropic's test datasets. Each technique stacks on the previous one: contextual embeddings → + contextual BM25 → + reranking.", "unit": "%", "bars": [
+          { "label": "Standard embeddings", "value": 5.7 },
+          { "label": "+ Contextual embeddings", "value": 3.7 },
+          { "label": "+ Contextual BM25", "value": 2.9 },
+          { "label": "+ Reranking", "value": 1.9 }
+        ] },
+        { "type": "callout", "style": "tip", "title": "The retrieval-quality toolbox (so far)", "text": "From Module 8 and this lesson: **hybrid search** (BM25 + vectors) catches exact terms like error codes; **reranking** retrieves wide (say 150) then keeps the best 20; **contextual chunk enrichment** gives chunks their missing context; **metadata filters** remove whole classes of wrong answers; **reordering** puts the best evidence where the model looks. Lesson 4 adds query-side tricks." },
+        { "type": "match", "title": "Match the symptom to the likely cause", "pairs": [
+          { "left": "Correct doc exists but never appears in top-20", "right": "Retrieval/ranking miss" },
+          { "left": "Correct chunk is in the prompt but ignored", "right": "Not extracted – distraction or ‘lost in the middle’" },
+          { "left": "Nobody ever wrote down the answer", "right": "Missing content" },
+          { "left": "Search for ‘ERR_4012’ returns generic error pages", "right": "Pure vector search; add keyword/BM25" },
+          { "left": "Answer cites last year's pricing", "right": "Stale or duplicate docs; missing date filter" }
+        ] },
+        { "type": "reflect", "prompt": "Your bot's answers got WORSE after a teammate raised k from 5 to 50 “to be safe”. Explain to them why, in two or three sentences.", "answer": "More chunks raised recall but flooded the prompt with near-miss distractors and pushed the good evidence into the middle of a long context, where models attend worst. It also increased cost and latency. A better fix is to retrieve wide (50+), rerank, and pass only the top handful – high recall at the retrieval stage, high precision in the prompt." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“What's our **recall@20**?” “The answer chunk is there but **lost in the middle**.” “Don't just **stuff the context**.” “We see **context rot** past ~100k tokens.” “**Needle in a haystack** looks perfect, but that test is too easy.” “**Retrieve wide, rerank narrow**.” “**Hit rate** went from 78% to 91% after adding BM25.” “That's a **retrieval problem, not a model problem**.”" },
+        { "type": "bullets", "items": [ "Most RAG failures are retrieval failures: the right text never reached the prompt, or was buried.", "Recall@k rises with k; answer quality peaks and then falls as distractors grow – choose k deliberately.", "Lost in the Middle (Liu et al., 2023): models use information at the start and end of long contexts best (U-shape).", "Context rot: long-context performance still degrades with length and distractors, even in 2025–26 models.", "Barnett et al.'s seven failure points are a handy diagnostic checklist.", "Contextual Retrieval cut top-20 retrieval failures from 5.7% to 1.9% when combined with BM25 and reranking." ] }
+      ],
+      "terms": [
+        { "term": "Recall@k", "definition": "The share of all relevant chunks that appear in the top k results." },
+        { "term": "Precision@k", "definition": "The share of the top k retrieved chunks that are actually relevant." },
+        { "term": "Hit rate@k", "definition": "The fraction of questions for which at least one correct chunk appears in the top k." },
+        { "term": "MRR (Mean Reciprocal Rank)", "definition": "A ranking metric rewarding systems that put the first relevant result near the top." },
+        { "term": "Context stuffing", "definition": "Putting large amounts of loosely relevant text into the prompt instead of selecting carefully." },
+        { "term": "Lost in the middle", "definition": "The finding that LLMs use information at the beginning and end of a long context better than in the middle." },
+        { "term": "Context rot", "definition": "The gradual degradation of model performance as the input context grows longer and noisier." },
+        { "term": "Contextual Retrieval", "definition": "Anthropic's technique of prepending an LLM-written, document-aware summary to each chunk before embedding and keyword indexing." },
+        { "term": "Distractor", "definition": "A retrieved chunk that looks relevant but isn't, and can mislead the model." }
+      ],
+      "resources": [
+        { "title": "Lost in the Middle: How Language Models Use Long Contexts", "url": "https://arxiv.org/abs/2307.03172", "kind": "paper", "source": "Liu et al., 2023 (TACL)", "minutes": 20, "note": "Look at Figure 1 – the famous U-shaped curve." },
+        { "title": "Introducing Contextual Retrieval", "url": "https://www.anthropic.com/engineering/contextual-retrieval", "kind": "article", "source": "Anthropic", "minutes": 15, "note": "Very readable; great explanation of why chunks lose context and how hybrid search + reranking stack." },
+        { "title": "Context Rot: How Increasing Input Tokens Impacts LLM Performance", "url": "https://research.trychroma.com/context-rot", "kind": "article", "source": "Chroma Research", "minutes": 20, "note": "Why ‘just use a long context’ is not a free lunch, with clear charts." },
+        { "title": "Seven Failure Points When Engineering a RAG System", "url": "https://arxiv.org/abs/2401.05856", "kind": "paper", "source": "Barnett et al., 2024", "minutes": 15, "note": "Short experience report; the failure-point list is a perfect debugging checklist." }
+      ],
+      "quiz": [
+        { "id": "m09-l3-q1", "type": "single", "question": "Recall@10 is 95% but answer accuracy is only 60%. Where should you look first?", "options": [ "The embedding model – recall is clearly the bottleneck", "The generation side: distractors, chunk ordering, prompt instructions or the model's ability to use the context", "The knowledge cutoff", "Chunk overlap" ], "answer": [1], "explanation": "High recall means the right chunks are usually in the prompt. If answers are still wrong, the model isn't extracting the information – look at noise, ordering, prompt design or model choice. Changing embeddings targets a problem you don't have." },
+        { "id": "m09-l3-q2", "type": "single", "question": "According to “Lost in the Middle”, where in a long context is a key document least likely to be used correctly?", "options": [ "At the very beginning", "In the middle", "At the very end", "Position has no effect" ], "answer": [1], "explanation": "The U-shaped curve shows the best accuracy at the start and end and the worst in the middle – sometimes below closed-book performance." },
+        { "id": "m09-l3-q3", "type": "truefalse", "question": "Because modern models have 1M-token context windows, retrieval quality no longer matters.", "options": [ "True", "False" ], "answer": [1], "explanation": "False. Long contexts are costly and slow, and performance still degrades with length and distractors (context rot). Selecting the right evidence remains the main lever for quality." },
+        { "id": "m09-l3-q4", "type": "single", "question": "What does Anthropic's Contextual Retrieval add to each chunk before indexing?", "options": [ "A random ID", "A short LLM-generated explanation of where the chunk sits in its document", "The full document text", "A translation into English" ], "answer": [1], "explanation": "An LLM writes a ~50–100 token blurb situating the chunk (“From ACME's Q2 2023 filing…”), which is prepended before embedding and BM25 indexing, so isolated chunks regain their missing context." },
+        { "id": "m09-l3-q5", "type": "multi", "question": "Which are reasonable fixes when the correct chunk exists but keeps ranking around #40? (Select all that apply.)", "options": [ "Add BM25 for hybrid search", "Retrieve wider and use a reranker", "Rewrite or expand the query", "Lower the temperature of the generator" ], "answer": [0, 1, 2], "explanation": "Hybrid search, reranking and query rewriting all improve ranking. Generator temperature affects word choice in the answer; it can't pull a chunk from rank 40 into the prompt." }
+      ]
+    },
+    {
+      "id": "m09-l4",
+      "title": "Advanced RAG: query rewriting, HyDE, multi-query, parent-child chunks & GraphRAG",
+      "subtitle": "The tricks people mean when they say “we moved beyond naive RAG”.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can sort advanced RAG techniques into pre-retrieval, retrieval and post-retrieval tricks.",
+        "You can explain HyDE, multi-query/RAG-Fusion, step-back and query decomposition intuitively.",
+        "You can explain parent-child (small-to-big) chunking and why it resolves the chunk-size dilemma.",
+        "You can explain what GraphRAG does differently and when it's worth its cost."
+      ],
+      "blocks": [
+        { "type": "text", "text": "Naive RAG embeds the user's raw question, grabs the nearest chunks and hopes for the best. It works surprisingly often – and fails in predictable ways: users phrase things differently from documents, questions bundle several sub-questions, the perfect chunk size doesn't exist, and some questions are about the corpus *as a whole*. Each failure spawned a family of techniques. You don't need them all – but you need to recognise their names." },
+        { "type": "callout", "style": "history", "title": "Naive → Advanced → Modular RAG", "text": "A popular 2023 survey by Yunfan Gao et al. (“Retrieval-Augmented Generation for Large Language Models: A Survey”) named three eras: **Naive RAG** (retrieve-read), **Advanced RAG** (add pre- and post-retrieval optimisations) and **Modular RAG** (mix-and-match components, loops and routing). The next step – letting an *agent* decide when and what to retrieve – is **Agentic RAG**, which you'll meet in Module 11." },
+        { "type": "diagram", "kind": "tree", "title": "The advanced RAG toolbox", "caption": "Most tricks improve one of three stages: the query, the retrieval, or what you do with the results.", "root": { "label": "Advanced RAG", "children": [
+          { "label": "Pre-retrieval (query)", "children": [ { "label": "Query rewriting" }, { "label": "HyDE" }, { "label": "Multi-query / decomposition" } ] },
+          { "label": "Retrieval (index)", "children": [ { "label": "Hybrid search" }, { "label": "Parent-child chunks" }, { "label": "GraphRAG / RAPTOR" } ] },
+          { "label": "Post-retrieval", "children": [ { "label": "Reranking" }, { "label": "Compression" }, { "label": "Reordering" } ] }
+        ] } },
+        { "type": "heading", "text": "Fixing the question: query transformations" },
+        { "type": "text", "text": "Users write “app keeps crashing after update lol”; your docs say “Known issue: NullPointerException on launch in version 5.2”. The meaning overlaps, but the wording, length and style differ. **Query rewriting** uses an LLM to turn the user's text into a better search query – adding synonyms, expanding abbreviations, removing chit-chat." },
+        { "type": "steps", "title": "Four query-side tricks", "steps": [
+          { "title": "Query rewriting / expansion", "text": "An LLM rewrites the question into clearer search terms (“Android app crash on launch after updating to 5.2”). Cheap and often the single biggest win." },
+          { "title": "Multi-query (and RAG-Fusion)", "text": "Generate 3–5 differently-worded versions of the question, retrieve for each, then merge the result lists. RAG-Fusion merges them with **Reciprocal Rank Fusion (RRF)**: chunks ranking high in many lists float to the top." },
+          { "title": "Query decomposition", "text": "Split a compound question (“Compare the leave policy in Poland and Germany”) into sub-questions, retrieve for each separately, then combine. Fixes ‘incomplete answer’ failures." },
+          { "title": "Step-back prompting", "text": "Ask a more general question first (“What are the principles of the leave policy?”) to retrieve background, then the specific one. From Google DeepMind's 2023 ‘Take a Step Back’ paper." }
+        ] },
+        { "type": "heading", "text": "HyDE: search with a fake answer" },
+        { "type": "text", "text": "**HyDE – Hypothetical Document Embeddings** (Gao et al., 2022) is the cleverest trick here. Questions and answers look different: a question is short and interrogative; the passage that answers it is long and declarative. So instead of embedding the question, ask an LLM to *write a hypothetical answer* – even a partly wrong one – and embed **that**. The fake answer “sounds like” the real documents, so it lands closer to them in embedding space. You never show the fake answer to the user; it's only a search probe." },
+        { "type": "scatter", "title": "Why HyDE works", "caption": "In embedding space the short question sits far from the answer passages. A hypothetical answer, written in ‘document style’, lands right among them – so nearest-neighbour search finds them.", "xLabel": "embedding dimension A (simplified)", "yLabel": "embedding dimension B (simplified)", "points": [
+          { "label": "User question", "x": -7, "y": 6, "group": "query" },
+          { "label": "Hypothetical answer", "x": 4, "y": -1, "group": "query" },
+          { "label": "Real answer chunk 1", "x": 5, "y": -3, "group": "relevant docs" },
+          { "label": "Real answer chunk 2", "x": 6, "y": 0, "group": "relevant docs" },
+          { "label": "Real answer chunk 3", "x": 3, "y": -2.5, "group": "relevant docs" },
+          { "label": "FAQ title page", "x": -5, "y": 4, "group": "other docs" },
+          { "label": "Unrelated policy", "x": -2, "y": -7, "group": "other docs" },
+          { "label": "Release notes", "x": 8, "y": 7, "group": "other docs" }
+        ], "arrows": [ { "from": "User question", "to": "Hypothetical answer" } ] },
+        { "type": "callout", "style": "warning", "title": "Every trick costs something", "text": "Query rewriting, multi-query and HyDE each add at least one LLM call **before** retrieval – more latency and cost per question. HyDE can also mislead if the model's hypothetical answer is confidently wrong about the domain. Measure (Lesson 5) before and after; don't stack tricks on faith." },
+        { "type": "heading", "text": "Fixing the chunks: parent-child (small-to-big)" },
+        { "type": "text", "text": "Chunk size is a dilemma. **Small chunks** (a sentence or two) embed precisely – their vector means one thing – but carry too little context for the LLM to answer well. **Big chunks** carry context but their vector is a blurry average of many topics. **Parent-child chunking** escapes the dilemma: index small *child* chunks for precise matching, but when a child matches, hand the LLM its bigger *parent* (the whole section)." },
+        { "type": "diagram", "kind": "graph", "title": "Parent-child retrieval", "caption": "Search hits a small child; the system returns its parent section to the LLM. Variants: sentence-window retrieval (return neighbouring sentences) and auto-merging (merge sibling hits into their parent).", "height": 60, "nodes": [
+          { "id": "doc", "label": "Document", "sub": "HR handbook", "x": 50, "y": 8 },
+          { "id": "p1", "label": "Parent: §4 Leave", "sub": "~1,500 tokens → sent to LLM", "x": 25, "y": 42 },
+          { "id": "p2", "label": "Parent: §5 Travel", "x": 75, "y": 42 },
+          { "id": "c1", "label": "Child 4.1", "sub": "embedded", "x": 8, "y": 85 },
+          { "id": "c2", "label": "Child 4.2 ✓ match", "sub": "embedded", "x": 30, "y": 85 },
+          { "id": "c3", "label": "Child 5.1", "sub": "embedded", "x": 62, "y": 85 },
+          { "id": "c4", "label": "Child 5.2", "sub": "embedded", "x": 88, "y": 85 }
+        ], "edges": [
+          { "from": "doc", "to": "p1" }, { "from": "doc", "to": "p2" },
+          { "from": "p1", "to": "c1" }, { "from": "p1", "to": "c2" },
+          { "from": "p2", "to": "c3" }, { "from": "p2", "to": "c4" },
+          { "from": "c2", "to": "p1", "label": "return parent", "dashed": true }
+        ] },
+        { "type": "callout", "style": "analogy", "title": "Search the index, read the chapter", "text": "Parent-child is how you use a book's index: you look up a precise term (small child), the index points you to page 214, and then you read the whole page or section (the parent) to actually understand it." },
+        { "type": "text", "text": "Related ideas: **RAPTOR** (2024) builds a tree of summaries – chunks are clustered and summarised, the summaries are clustered and summarised again – so retrieval can match at any level of abstraction, from a detail to a theme. **Late chunking** and **contextual chunk headers** attach document context to each chunk (cousins of Contextual Retrieval from Lesson 3)." },
+        { "type": "heading", "text": "GraphRAG: when the question is about everything" },
+        { "type": "text", "text": "Vector RAG answers “local” questions well (“What's the leave policy?”) but fails at **global** questions (“What are the main themes in this dataset?”) because no single chunk contains the answer. **GraphRAG**, from Microsoft Research (Edge et al., 2024, open-sourced the same year), uses an LLM at indexing time to extract **entities** (people, products, teams) and **relationships** into a knowledge graph, groups densely connected entities into **communities** (using the Leiden algorithm), and pre-writes a summary for each community at several levels." },
+        { "type": "diagram", "kind": "graph", "title": "GraphRAG in one picture", "caption": "Indexing builds an entity graph and community summaries. ‘Local search’ walks from entities in the question; ‘global search’ map-reduces over community summaries to answer corpus-wide questions.", "height": 70, "nodes": [
+          { "id": "a", "label": "Payments team", "x": 10, "y": 15 },
+          { "id": "b", "label": "Checkout v2", "x": 40, "y": 10 },
+          { "id": "c", "label": "Stripe outage", "x": 25, "y": 45 },
+          { "id": "d", "label": "Android app", "x": 60, "y": 45 },
+          { "id": "e", "label": "Crash spike", "x": 90, "y": 30 },
+          { "id": "f", "label": "Release 5.2", "x": 85, "y": 70 },
+          { "id": "s1", "label": "Community summary A", "sub": "payments reliability", "x": 20, "y": 85 },
+          { "id": "s2", "label": "Community summary B", "sub": "mobile quality", "x": 55, "y": 88 }
+        ], "edges": [
+          { "from": "a", "to": "b", "label": "owns" },
+          { "from": "b", "to": "c", "label": "affected by" },
+          { "from": "b", "to": "d", "label": "shipped in" },
+          { "from": "d", "to": "e", "label": "had" },
+          { "from": "e", "to": "f", "label": "caused by" },
+          { "from": "c", "to": "s1", "dashed": true },
+          { "from": "d", "to": "s2", "dashed": true },
+          { "from": "f", "to": "s2", "dashed": true }
+        ] },
+        { "type": "compare", "left": { "title": "Vector RAG", "points": [ "Cheap, fast indexing (embed chunks)", "Great for specific, local questions", "Weak at ‘connect the dots’ or ‘summarise everything’", "Easy to update incrementally" ] }, "right": { "title": "GraphRAG", "points": [ "Expensive indexing (many LLM calls to extract entities & summaries)", "Good at multi-hop and global, thematic questions", "Gives an explorable map of entities and relationships", "Harder to keep fresh; cheaper variants like LazyGraphRAG and LightRAG try to fix cost" ] } },
+        { "type": "check", "question": { "id": "m09-l4-c1", "type": "single", "question": "Retrieval keeps returning tiny, precise snippets that match, but the LLM's answers lack the surrounding explanation. Which technique fits best?", "options": [ "HyDE", "Parent-child (small-to-big) retrieval", "GraphRAG global search", "Raising temperature" ], "answer": [1], "explanation": "The matching is fine – the context handed to the LLM is too thin. Parent-child retrieval keeps precise small-chunk matching but returns the larger parent section. HyDE fixes query/document mismatch; GraphRAG targets corpus-wide questions." } },
+        { "type": "match", "title": "Match the technique to the problem it solves", "pairs": [
+          { "left": "Questions look nothing like the documents", "right": "HyDE" },
+          { "left": "One question hides three sub-questions", "right": "Query decomposition" },
+          { "left": "Users phrase the same need many ways", "right": "Multi-query / RAG-Fusion" },
+          { "left": "Small chunks match well but lack context", "right": "Parent-child chunking" },
+          { "left": "“What themes run through all our interviews?”", "right": "GraphRAG global search" }
+        ] },
+        { "type": "flashcards", "title": "Advanced RAG names", "cards": [
+          { "front": "HyDE", "back": "Hypothetical Document Embeddings: embed an LLM-written fake answer instead of the question to find real answer passages." },
+          { "front": "RAG-Fusion", "back": "Generate multiple query variants, retrieve for each, and merge results with Reciprocal Rank Fusion." },
+          { "front": "Reciprocal Rank Fusion (RRF)", "back": "A simple way to merge ranked lists: items ranked high in many lists win." },
+          { "front": "Small-to-big", "back": "Another name for parent-child retrieval: match small chunks, return bigger context." },
+          { "front": "RAPTOR", "back": "Builds a tree of recursive summaries so retrieval can match details or high-level themes." },
+          { "front": "GraphRAG", "back": "Microsoft's approach: LLM-extracted knowledge graph + community summaries for local and global questions." }
+        ] },
+        { "type": "reflect", "prompt": "Your RAG bot over 3,000 customer-interview transcripts handles “What did ACME say about pricing?” well, but fails at “What are the top recurring complaints?”. Which technique would you propose, and what's the trade-off you'd flag?", "answer": "The first is a local question (vector RAG works); the second is a global question that needs aggregation across the corpus. GraphRAG's community summaries with global search – or a simpler map-reduce summarisation pipeline – fit. The trade-off: indexing becomes far more expensive (many LLM calls) and harder to keep fresh, so check whether global questions are frequent enough to justify it." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“We're past **naive RAG** – we do **query rewriting** and **multi-query** with **RRF**.” “Try **HyDE** for the support-ticket search.” “Use **small-to-big** / **sentence window** retrieval.” “Is this a **local or global question**?” “**GraphRAG** is great but the **indexing cost** is brutal.” “**Modular RAG**” = pipelines built from swappable components. “**Multi-hop question**” = needs chaining facts from several documents." },
+        { "type": "bullets", "items": [ "Advanced RAG tricks improve the query (pre-retrieval), the index/retrieval, or the results (post-retrieval).", "Query rewriting, multi-query/RAG-Fusion, decomposition and step-back fix mismatched or compound questions.", "HyDE embeds a hypothetical answer, which lands closer to real answer passages than the question does.", "Parent-child (small-to-big) retrieval matches precisely on small chunks but feeds the LLM the larger section.", "GraphRAG (Microsoft, 2024) builds an entity graph and community summaries to answer global, multi-hop questions – at high indexing cost.", "Every trick adds latency or cost – measure before stacking them." ] }
+      ],
+      "terms": [
+        { "term": "Query rewriting", "definition": "Using an LLM to reformulate a user's question into a better search query." },
+        { "term": "Multi-query retrieval", "definition": "Generating several paraphrases of a query, retrieving for each, and merging the results." },
+        { "term": "Reciprocal Rank Fusion (RRF)", "definition": "A method for combining several ranked result lists by rewarding items that rank high in many of them." },
+        { "term": "Query decomposition", "definition": "Breaking a complex question into simpler sub-questions that are retrieved separately." },
+        { "term": "HyDE (Hypothetical Document Embeddings)", "definition": "Embedding an LLM-generated hypothetical answer to use as the search probe instead of the raw question." },
+        { "term": "Parent-child (small-to-big) chunking", "definition": "Indexing small chunks for precise matching while returning their larger parent section to the LLM." },
+        { "term": "GraphRAG", "definition": "Microsoft Research's RAG approach that builds an LLM-extracted knowledge graph with community summaries for local and global search." },
+        { "term": "Knowledge graph", "definition": "A network of entities (nodes) and their relationships (edges), such as ‘Team A owns Service B’." },
+        { "term": "Multi-hop question", "definition": "A question whose answer requires combining facts from several documents in sequence." },
+        { "term": "Modular RAG", "definition": "RAG systems assembled from interchangeable components such as routers, rewriters, retrievers and rerankers." }
+      ],
+      "resources": [
+        { "title": "Precise Zero-Shot Dense Retrieval without Relevance Labels (HyDE)", "url": "https://arxiv.org/abs/2212.10496", "kind": "paper", "source": "Gao et al., 2022", "minutes": 15, "note": "The HyDE paper; Figure 1 explains the whole idea in one picture." },
+        { "title": "GraphRAG documentation", "url": "https://microsoft.github.io/graphrag/", "kind": "docs", "source": "Microsoft Research", "minutes": 20, "note": "Official overview of indexing, communities, local vs global search." },
+        { "title": "From Local to Global: A Graph RAG Approach to Query-Focused Summarization", "url": "https://arxiv.org/abs/2404.16130", "kind": "paper", "source": "Edge et al., 2024", "minutes": 25, "note": "The GraphRAG paper; read the intro to understand why global questions break vector RAG." },
+        { "title": "Query Transformations", "url": "https://blog.langchain.com/query-transformations/", "kind": "article", "source": "LangChain blog", "minutes": 10, "note": "Short tour of rewrite, step-back and multi-query ideas." },
+        { "title": "Retrieval-Augmented Generation for Large Language Models: A Survey", "url": "https://arxiv.org/abs/2312.10997", "kind": "paper", "source": "Gao et al., 2023", "minutes": 30, "note": "Source of the Naive/Advanced/Modular RAG taxonomy; skim the figures." }
+      ],
+      "quiz": [
+        { "id": "m09-l4-q1", "type": "single", "question": "What exactly does HyDE embed to search the vector store?", "options": [ "The user's question, twice", "A hypothetical answer written by an LLM", "The top retrieved chunk", "A knowledge graph" ], "answer": [1], "explanation": "HyDE asks an LLM to draft a plausible answer and embeds that draft. Because it is written like a document, it lands near real answer passages. The draft is never shown to the user." },
+        { "id": "m09-l4-q2", "type": "single", "question": "Which question is the best fit for GraphRAG's global search rather than standard vector RAG?", "options": [ "“What's the Wi-Fi password policy?”", "“Who approved PR #4521?”", "“What are the main recurring themes across all 2,000 incident reports?”", "“What does error ERR_4012 mean?”" ], "answer": [2], "explanation": "Theme-across-everything questions need aggregation over the corpus, which GraphRAG's community summaries support. The others are local lookups that plain (hybrid) RAG handles well." },
+        { "id": "m09-l4-q3", "type": "truefalse", "question": "Parent-child chunking embeds the large parent sections and returns the small child chunks to the LLM.", "options": [ "True", "False" ], "answer": [1], "explanation": "False – it's the other way round. Small children are embedded for precise matching; the larger parent is returned to give the LLM enough context." },
+        { "id": "m09-l4-q4", "type": "single", "question": "RAG-Fusion merges the results of several query variants using…", "options": [ "Cosine similarity averaging", "Reciprocal Rank Fusion", "A knowledge graph", "Temperature sampling" ], "answer": [1], "explanation": "Reciprocal Rank Fusion combines ranked lists by rewarding items that rank high across many of them – simple, robust and widely used, including for hybrid search." },
+        { "id": "m09-l4-q5", "type": "multi", "question": "Which are real costs or risks of query-side tricks like multi-query and HyDE? (Select all that apply.)", "options": [ "Extra LLM calls before retrieval add latency", "Extra cost per question", "A confidently wrong hypothetical answer can steer search astray", "They require re-training the embedding model" ], "answer": [0, 1, 2], "explanation": "They add calls, cost and – for HyDE – the risk of a misleading probe. None requires retraining the embedding model; they only change what gets embedded at query time." }
+      ]
+    },
+    {
+      "id": "m09-l5",
+      "title": "Evaluating RAG: faithfulness, relevance, RAGAS & LLM-as-judge",
+      "subtitle": "“It looks good in the demo” is not a metric.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain why RAG is evaluated in two halves: retrieval and generation.",
+        "You can define faithfulness, answer relevance, context precision and context recall.",
+        "You can explain LLM-as-judge, where it's useful and its known biases.",
+        "You can describe how a team builds a golden dataset and an evaluation loop."
+      ],
+      "blocks": [
+        { "type": "text", "text": "Every RAG project hits the same wall around week three. Someone changes the chunk size and asks: “Is it better now?” Someone else tries three questions, says “seems better”, and ships. A week later a customer finds a howler. Without evaluation you're tuning a radio in the dark. This lesson gives you the metrics and the vocabulary that make RAG quality measurable." },
+        { "type": "callout", "style": "analogy", "title": "Grading an open-book exam", "text": "To grade an open-book exam fairly, you check two things. Did the student **open the right pages**? (retrieval quality). And did they **write an answer that matches those pages and actually addresses the question**? (generation quality). A brilliant essay copied from the wrong chapter fails; so does a correct page summarised badly." },
+        { "type": "heading", "text": "The RAG triad" },
+        { "type": "text", "text": "A RAG interaction has three artefacts: the **question**, the retrieved **context**, and the **answer**. The popular **RAG triad** (coined by the TruLens team) checks each edge between them. **Context relevance**: is the retrieved context relevant to the question? **Groundedness / faithfulness**: is every claim in the answer supported by the context? **Answer relevance**: does the answer actually address the question? Notice that none of these needs a human-written ‘correct answer’." },
+        { "type": "diagram", "kind": "graph", "title": "The RAG triad", "caption": "Three checks, one per edge. A failure on any edge points to a different part of the pipeline.", "height": 60, "nodes": [
+          { "id": "q", "label": "Question", "x": 50, "y": 10 },
+          { "id": "c", "label": "Retrieved context", "x": 12, "y": 85 },
+          { "id": "a", "label": "Answer", "x": 88, "y": 85 }
+        ], "edges": [
+          { "from": "q", "to": "c", "label": "context relevance" },
+          { "from": "c", "to": "a", "label": "faithfulness / groundedness" },
+          { "from": "a", "to": "q", "label": "answer relevance" }
+        ] },
+        { "type": "heading", "text": "RAGAS and the standard metric names" },
+        { "type": "text", "text": "**RAGAS** (“RAG Assessment”, Es et al., 2023) is an open-source library that popularised a set of metric names you'll hear constantly. Most are computed by asking an LLM to judge pieces of the interaction." },
+        { "type": "table", "headers": [ "Metric", "Question it answers", "Needs a reference answer?" ], "rows": [
+          [ "Faithfulness", "What fraction of the answer's claims are supported by the retrieved context?", "No" ],
+          [ "Answer (response) relevancy", "Does the answer address the question, without padding or dodging?", "No" ],
+          [ "Context precision", "Are the relevant chunks ranked near the top of what we retrieved?", "Usually yes (or judged by LLM)" ],
+          [ "Context recall", "Did we retrieve everything needed to produce the reference answer?", "Yes" ],
+          [ "Answer correctness", "Does the answer match the ground-truth answer?", "Yes" ]
+        ] },
+        { "type": "steps", "title": "How faithfulness is computed (intuitively)", "steps": [
+          { "title": "1. Split the answer into claims", "text": "An LLM breaks “Employees get 26 days of leave and can carry over 5” into two atomic statements." },
+          { "title": "2. Check each claim against the context", "text": "For each claim, a judge LLM asks: can this be inferred from the retrieved chunks? Yes / no." },
+          { "title": "3. Compute the ratio", "text": "Supported claims ÷ total claims. 1 of 2 supported → faithfulness 0.5 – the carry-over rule was made up (or came from the model's memory)." }
+        ] },
+        { "type": "callout", "style": "insight", "title": "Faithful ≠ correct", "text": "Faithfulness measures whether the answer sticks to the context – not whether it's true. If retrieval fetched last year's outdated policy, an answer can be 100% faithful and 100% wrong. That's why you track retrieval metrics (context recall/precision) and correctness against a golden dataset too." },
+        { "type": "barchart", "title": "Example RAG eval report (illustrative)", "caption": "A typical dashboard after a change. Here retrieval looks weak (context recall 0.62) while faithfulness is high – so improve retrieval before touching prompts.", "unit": "", "bars": [
+          { "label": "Faithfulness", "value": 0.91 },
+          { "label": "Answer relevancy", "value": 0.88 },
+          { "label": "Context precision", "value": 0.74 },
+          { "label": "Context recall", "value": 0.62 },
+          { "label": "Answer correctness", "value": 0.67 }
+        ] },
+        { "type": "heading", "text": "LLM-as-judge" },
+        { "type": "text", "text": "Most of these metrics rely on **LLM-as-judge**: a (usually strong) model grades outputs against a rubric. The 2023 paper “Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena” (Zheng et al.) found strong judges like GPT-4 agree with human preferences about as often as humans agree with each other – while documenting the biases. It's cheap and scalable compared with human review, which is why everyone uses it." },
+        { "type": "bullets", "items": [ "**Position bias**: in pairwise comparisons, judges favour whichever answer is shown first (or second).", "**Verbosity bias**: longer answers get rated higher even when they aren't better.", "**Self-preference**: models may favour outputs from their own model family.", "**Vague rubrics → noisy scores**: “rate helpfulness 1–10” drifts; binary pass/fail checks with clear criteria are more reliable.", "**Fix**: calibrate the judge against a few hundred human labels and track agreement, swap answer order, prefer yes/no questions." ] },
+        { "type": "check", "question": { "id": "m09-l5-c1", "type": "single", "question": "Faithfulness is 0.97, but users complain answers are wrong. Context recall is 0.55. What's the most likely story?", "options": [ "The generator is hallucinating", "Retrieval often misses the needed information; the model faithfully summarises incomplete or wrong context", "The judge LLM is broken", "Temperature is too high" ], "answer": [1], "explanation": "High faithfulness means the model sticks to what it was given. Low context recall means what it was given is often incomplete. Fix retrieval (hybrid search, reranking, chunking, query rewriting) first." } },
+        { "type": "heading", "text": "Building the test set" },
+        { "type": "steps", "title": "A practical evaluation loop", "steps": [
+          { "title": "Collect real questions", "text": "Start with 50–200 questions from real users, support logs or domain experts – not ones you invented to make the demo look good." },
+          { "title": "Write reference answers (golden dataset)", "text": "Experts write the correct answer and mark which documents contain it. Synthetic generation (an LLM drafting Q&A pairs from your docs, as RAGAS can) helps scale up, but review it." },
+          { "title": "Look at your data", "text": "Read failing traces by hand and label *why* they failed (retrieval miss, ignored context, outdated doc…). Practitioners like Hamel Husain insist this error analysis beats any dashboard." },
+          { "title": "Automate the metrics", "text": "Run retrieval metrics (hit rate, recall@k) plus LLM-judged faithfulness/relevance on every change, like a test suite in CI." },
+          { "title": "Close the loop online", "text": "In production, log traces, collect thumbs-up/down and ‘no answer found’ rates, and feed new failures back into the test set." }
+        ] },
+        { "type": "order", "title": "Debug in the right order", "prompt": "Your RAG answer quality dropped. Put the diagnostic steps in a sensible order.", "items": [ "Reproduce with failing questions from the golden set", "Check whether the needed chunk was retrieved (context recall / hit rate)", "If retrieved, check whether it was ranked and placed well (context precision, position)", "Check whether the answer stays faithful to the context", "Check whether the answer addresses the question (answer relevancy)" ] },
+        { "type": "callout", "style": "tip", "title": "Tools you'll hear about", "text": "**RAGAS**, **TruLens**, **DeepEval** and **Arize Phoenix** (open source) and **LangSmith**, **Braintrust**, **Langfuse** and **Weights & Biases Weave** (tracing + evals platforms). You'll go much deeper on evals and LLMOps in Module 11 – here, remember: retrieval metrics + generation metrics + a golden dataset + humans reading traces." },
+        { "type": "flashcards", "title": "Eval metric flashcards", "cards": [
+          { "front": "Faithfulness / groundedness", "back": "Share of the answer's claims supported by the retrieved context." },
+          { "front": "Answer relevancy", "back": "Does the answer actually address the user's question?" },
+          { "front": "Context precision", "back": "Are the relevant chunks among (and near the top of) what was retrieved?" },
+          { "front": "Context recall", "back": "Did retrieval bring back all the information the reference answer needs?" },
+          { "front": "Golden dataset", "back": "A curated set of questions with expert reference answers (and source docs) used for regression testing." },
+          { "front": "LLM-as-judge", "back": "Using an LLM with a rubric to grade outputs at scale; must be calibrated against humans." }
+        ] },
+        { "type": "reflect", "prompt": "Your manager asks for “one number” that says whether the RAG bot is good. What would you answer?", "answer": "One number hides where the problem is. Offer a small scorecard instead: a retrieval metric (context recall or hit rate@k), a generation metric (faithfulness), an end-to-end metric (answer correctness on the golden set) and an online signal (thumbs-down or ‘no answer’ rate). If they insist on one number, use end-to-end correctness on a representative golden set – but keep the others for debugging." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“What's the **faithfulness** score on the **golden set**?” “We use **LLM-as-judge** with a **binary rubric**.” “The **judge** has **position bias** – swap the order.” “Run **RAGAS** in CI.” “**Groundedness check**” = verify every claim against sources (Azure, Vertex and others offer this as an API). “**Evals**” (plural noun!) = the whole practice of systematically testing AI behaviour. “**Error analysis**” = reading failures and categorising them." },
+        { "type": "bullets", "items": [ "Evaluate RAG in two halves: retrieval (did we fetch the right stuff?) and generation (did we use it well?).", "The RAG triad: context relevance, faithfulness/groundedness, answer relevance – no reference answer needed.", "RAGAS popularised faithfulness, answer relevancy, context precision and context recall.", "Faithful is not the same as correct – track retrieval and correctness too.", "LLM-as-judge scales evaluation but has position, verbosity and self-preference biases; calibrate it against humans.", "Build a golden dataset from real questions, read failing traces, automate metrics, and feed production failures back in." ] }
+      ],
+      "terms": [
+        { "term": "Faithfulness (groundedness)", "definition": "The degree to which every claim in an answer is supported by the retrieved context." },
+        { "term": "Answer relevancy", "definition": "How directly and completely the answer addresses the user's question." },
+        { "term": "Context precision", "definition": "Whether the relevant chunks are present and ranked near the top of the retrieved set." },
+        { "term": "Context recall", "definition": "Whether the retrieved context contains all information needed for the reference answer." },
+        { "term": "RAG triad", "definition": "Three reference-free checks: context relevance, groundedness and answer relevance." },
+        { "term": "RAGAS", "definition": "An open-source framework for evaluating RAG pipelines with mostly LLM-judged metrics." },
+        { "term": "LLM-as-judge", "definition": "Using an LLM with a rubric to score or compare model outputs automatically." },
+        { "term": "Golden dataset", "definition": "A curated test set of representative questions with expert-verified answers and sources." },
+        { "term": "Error analysis", "definition": "Manually reviewing failing outputs and categorising the root causes." }
+      ],
+      "resources": [
+        { "title": "RAGAS: Automated Evaluation of Retrieval Augmented Generation", "url": "https://arxiv.org/abs/2309.15217", "kind": "paper", "source": "Es et al., 2023", "minutes": 20, "note": "Defines faithfulness, answer relevance and context relevance in plain language." },
+        { "title": "Ragas metrics overview", "url": "https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/", "kind": "docs", "source": "Ragas", "minutes": 15, "note": "Browse the metric list and click into faithfulness and context recall for intuitive explanations." },
+        { "title": "The RAG Triad", "url": "https://www.trulens.org/getting_started/core_concepts/rag_triad/", "kind": "docs", "source": "TruLens", "minutes": 5, "note": "One-page origin of the triad framing." },
+        { "title": "Using LLM-as-a-Judge for Evaluation", "url": "https://hamel.dev/blog/posts/llm-judge/", "kind": "article", "source": "Hamel Husain", "minutes": 25, "note": "The best practical guide to building judges you can trust, written by a leading evals practitioner." },
+        { "title": "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena", "url": "https://arxiv.org/abs/2306.05685", "kind": "paper", "source": "Zheng et al., 2023", "minutes": 20, "note": "Where the position, verbosity and self-enhancement biases were documented." }
+      ],
+      "quiz": [
+        { "id": "m09-l5-q1", "type": "single", "question": "An answer says two things; only one is supported by the retrieved chunks. What is its faithfulness score?", "options": [ "0.0", "0.5", "1.0", "Can't be computed without a reference answer" ], "answer": [1], "explanation": "Faithfulness = supported claims ÷ total claims = 1/2. It's reference-free: it compares the answer with the retrieved context, not with a ground-truth answer." },
+        { "id": "m09-l5-q2", "type": "single", "question": "Which metric requires a human-written reference answer?", "options": [ "Faithfulness", "Answer relevancy", "Context recall", "None of them" ], "answer": [2], "explanation": "Context recall asks whether the context contains everything the reference answer needs, so it requires a reference. Faithfulness and answer relevancy only compare question, context and answer." },
+        { "id": "m09-l5-q3", "type": "truefalse", "question": "A perfectly faithful answer is guaranteed to be factually correct.", "options": [ "True", "False" ], "answer": [1], "explanation": "False. Faithfulness only means the answer matches the context. If the context is outdated or wrong, a faithful answer is faithfully wrong." },
+        { "id": "m09-l5-q4", "type": "multi", "question": "Which are documented biases of LLM judges? (Select all that apply.)", "options": [ "Position bias", "Verbosity bias", "Self-preference bias", "Inability to read JSON" ], "answer": [0, 1, 2], "explanation": "Judges favour certain positions, longer answers and sometimes their own model family. Reading JSON is not a bias – modern models handle it fine." },
+        { "id": "m09-l5-q5", "type": "single", "question": "A colleague proposes evaluating the bot with 10 questions they wrote themselves. What's the strongest improvement?", "options": [ "Use more creative questions", "Build a larger golden set from real user questions with expert reference answers, and read failing traces", "Ask the bot to grade itself", "Only measure latency" ], "answer": [1], "explanation": "Representative, real questions with verified answers – plus human error analysis – are the foundation of trustworthy evals. Self-written demo questions are biased toward what already works." }
+      ]
+    },
+    {
+      "id": "m09-l6",
+      "title": "RAG vs fine-tuning vs long context: choosing the right tool",
+      "subtitle": "Knowledge, behaviour or just a bigger desk? The design-review lesson.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain the difference between adding knowledge and changing behaviour.",
+        "You can compare RAG, fine-tuning and long-context prompting on cost, freshness, citations, permissions and latency.",
+        "You can explain prompt caching and cache-augmented generation (CAG) and when ‘just put it all in the prompt’ wins.",
+        "You can recommend a combination of techniques for a realistic scenario."
+      ],
+      "blocks": [
+        { "type": "text", "text": "Sooner or later someone in a meeting says: “Why are we bothering with RAG? Let's just fine-tune the model on our docs.” Someone else replies: “Why either? Gemini takes a million tokens – just paste everything in.” All three positions are sometimes right. This lesson gives you a crisp mental model so you can say *when* – and sound like you've done it before." },
+        { "type": "heading", "text": "Knowledge vs behaviour" },
+        { "type": "text", "text": "The single most useful distinction: are you trying to give the model **new knowledge** (facts, documents, numbers) or **new behaviour** (a format, tone, skill, or a style of reasoning)? RAG and long context are knowledge tools: they put facts *in front of* the model. Fine-tuning (Module 6) is mostly a behaviour tool: it changes *how* the model responds. Fine-tuning can memorise some facts, but it's an unreliable, opaque and expensive way to do it." },
+        { "type": "callout", "style": "analogy", "title": "The new hire again", "text": "**RAG** = giving the new hire access to the company wiki and a great search box. **Long context** = printing the entire wiki and putting it on their desk every morning. **Fine-tuning** = sending them on a three-month training course: they come back with new habits and instincts, but they still won't remember next week's price list – and you can't see which lesson taught them what." },
+        { "type": "callout", "style": "insight", "title": "What the research says", "text": "A 2023 Microsoft study, “Fine-Tuning or Retrieval? Comparing Knowledge Injection in LLMs” (Ovadia et al.), found RAG consistently beat unsupervised fine-tuning at teaching models new facts – both for knowledge seen during training and for entirely new knowledge. Fine-tuned models also struggle to learn a fact from a single mention; they need many paraphrases. This matches practitioner experience: fine-tune for form, retrieve for facts." },
+        { "type": "heading", "text": "Long context: the challenger" },
+        { "type": "text", "text": "Context windows exploded: from 4K tokens (GPT-3.5, 2022) to 200K (Claude), and 1M+ tokens (Gemini, plus 1M-token options for Claude and GPT-4.1-class models) by 2025. A 1M-token window holds roughly 2,500 pages. For a small knowledge base you can now skip retrieval entirely and include everything. Anthropic's Contextual Retrieval post even advises: if your knowledge base is under about 200,000 tokens (~500 pages), just put it all in the prompt." },
+        { "type": "text", "text": "Two tricks make that practical. **Prompt caching** (offered by Anthropic, OpenAI, Google and others) stores the processed prefix of a prompt (its KV cache – Module 5) so later requests that reuse the same prefix are much cheaper and faster – providers quote up to ~90% cost reduction on cached tokens. **Cache-Augmented Generation (CAG)** – a 2024 paper titled “Don't Do RAG” – formalised this: preload the whole knowledge base into the cached context and skip retrieval for small, stable corpora." },
+        { "type": "linechart", "title": "Cost per question as the knowledge base grows", "caption": "Illustrative. Long-context cost grows with corpus size because every question pays for every token (caching lowers the slope but doesn't remove it, and the window caps out). RAG cost stays roughly flat because only top-k chunks are sent.", "xLabel": "Knowledge base size (thousand tokens)", "yLabel": "Relative cost per question", "series": [
+          { "name": "Long context, no caching", "points": [[10, 1], [50, 5], [100, 10], [200, 20], [500, 50], [1000, 100]] },
+          { "name": "Long context, with prompt caching", "points": [[10, 0.3], [50, 0.9], [100, 1.6], [200, 3], [500, 7], [1000, 13]] },
+          { "name": "RAG (top-k chunks)", "points": [[10, 1.2], [50, 1.3], [100, 1.3], [200, 1.4], [500, 1.4], [1000, 1.5]] }
+        ] },
+        { "type": "heading", "text": "The big comparison" },
+        { "type": "table", "headers": [ "", "RAG", "Long context (+ caching)", "Fine-tuning" ], "rows": [
+          [ "Best for", "Large, changing, private knowledge", "Small-to-medium, stable corpora; whole-document reasoning", "Behaviour: format, style, domain skills, smaller/faster models" ],
+          [ "Freshness", "Re-index a doc in seconds", "Update the prompt (cache rebuilds)", "Retrain – hours to days" ],
+          [ "Corpus size", "Millions of documents", "Up to the window (≈ hundreds to a few thousand pages)", "Not a knowledge store" ],
+          [ "Citations", "Natural – each chunk has a source", "Possible, less precise", "Very hard – facts are blended into weights" ],
+          [ "Per-user permissions", "Filter at retrieval", "Build a different prompt per user", "Practically impossible" ],
+          [ "Cost profile", "Indexing + cheap per query", "Pay per token every query (caching helps)", "Upfront training + hosting" ],
+          [ "Main failure mode", "Retrieval misses", "Context rot, cost, latency", "Hallucinated ‘memorised’ facts; forgetting" ]
+        ] },
+        { "type": "diagram", "kind": "tree", "title": "A quick decision tree", "caption": "A simplification for design reviews – real systems often combine branches.", "root": { "label": "What's the problem?", "children": [
+          { "label": "Model lacks knowledge", "children": [
+            { "label": "Small & stable corpus", "sub": "< ~200K tokens" , "children": [ { "label": "Long context + caching" } ] },
+            { "label": "Large, changing or permissioned", "children": [ { "label": "RAG" } ] }
+          ] },
+          { "label": "Model behaves wrongly", "children": [
+            { "label": "Try prompting first", "sub": "examples, instructions" },
+            { "label": "Still not enough?", "sub": "consistent format/style at scale", "children": [ { "label": "Fine-tune" } ] }
+          ] },
+          { "label": "Both", "children": [ { "label": "RAG + fine-tuned model" } ] }
+        ] } },
+        { "type": "check", "question": { "id": "m09-l6-c1", "type": "single", "question": "A legal team wants a bot over 4 million contracts, with answers citing the exact clause and respecting which client teams can see which contracts. Best primary approach?", "options": [ "Fine-tune a model on all contracts", "Put all contracts in a 1M-token context window", "RAG with permission-aware retrieval and citations", "Prompt engineering alone" ], "answer": [2], "explanation": "Millions of documents exceed any context window; citations and per-team permissions are natural in RAG and nearly impossible with fine-tuning. Fine-tuning might later help the model write in house legal style – on top of RAG." } },
+        { "type": "heading", "text": "It's not either/or" },
+        { "type": "bullets", "items": [ "**RAG + long context**: retrieve whole documents or big sections (not tiny chunks) and let the long window do the reading – common in 2025–26.", "**RAG + fine-tuning (RAFT-style)**: fine-tune the model to be better at *using* retrieved context and ignoring distractors.", "**Fine-tuned embeddings / rerankers**: adapt the retrieval models to your domain jargon instead of the LLM.", "**RAG + prompt caching**: cache the stable system prompt and frequently used documents.", "**Agentic RAG** (Module 11): an agent decides whether to search, what to search for, and when it has enough – the natural next step." ] },
+        { "type": "callout", "style": "warning", "title": "“RAG is dead” – again", "text": "Every time a bigger context window ships, someone declares RAG dead. In practice, enterprise corpora are far larger than any window, change daily, need permissions and citations, and paying for a million tokens on every question is slow and expensive. What *has* changed: chunks got bigger, small corpora skip retrieval, and retrieval increasingly happens inside agents as a tool. RAG evolved; it didn't die." },
+        { "type": "compare", "left": { "title": "Say “fine-tune” when…", "points": [ "You need a consistent output format or tone at scale", "A smaller, cheaper model must imitate a big one (distillation)", "The task is a skill (classification, extraction) with many examples", "Prompting with examples has plateaued" ] }, "right": { "title": "Say “RAG / long context” when…", "points": [ "The answer depends on documents or data", "Facts change often", "Users need to see sources", "Different users may see different data" ] } },
+        { "type": "match", "title": "Pick the best primary tool", "pairs": [
+          { "left": "Answer questions over a 60-page product manual that rarely changes", "right": "Long context + prompt caching" },
+          { "left": "Support bot over 30,000 help articles updated daily", "right": "RAG" },
+          { "left": "Make the model always output our strict JSON ticket format", "right": "Prompting / structured output, then fine-tuning if needed" },
+          { "left": "Run a small on-device model that writes like our big model", "right": "Fine-tuning (distillation)" }
+        ] },
+        { "type": "reflect", "prompt": "Your Android team wants an in-app assistant answering questions about the user's own bank transactions plus the bank's 800-page FAQ. Sketch which technique handles which part, and why.", "answer": "The FAQ (~800 pages ≈ 300–400K tokens, slowly changing) could be RAG or, if it fits comfortably, long context with caching – RAG is safer given its size and the value of citations. The user's transactions are private, per-user and constantly changing: they must be fetched at request time, filtered strictly to that user – that's retrieval via an API or tool call, not fine-tuning (you'd never bake customer data into weights). Fine-tuning would only make sense later for tone or a smaller on-device model." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“**Fine-tune for form, RAG for facts**.” “Can we just **stuff it in context** with **prompt caching**?” “That's a **CAG** setup – no retriever.” “**RAG is dead** (again)” – usually after a long-context launch. “**Knowledge injection**” = getting new facts into a model. “**Catastrophic forgetting**” = fine-tuning erasing old abilities. “**RAFT**” = fine-tuning a model to read retrieved documents better. “**Cache hit rate**” = how often prompt prefixes are reused." },
+        { "type": "bullets", "items": [ "Ask first: is this a knowledge problem or a behaviour problem?", "RAG: large, changing, private, permissioned knowledge with citations.", "Long context + prompt caching (or CAG): small, stable corpora; Anthropic suggests under ~200K tokens can skip RAG.", "Fine-tuning: behaviour, format, style, distillation – not a reliable way to add facts (RAG beat it in Ovadia et al., 2023).", "Real systems combine them; and ‘RAG is dead’ claims keep being wrong because corpora, freshness, cost and permissions don't fit in a prompt." ] }
+      ],
+      "terms": [
+        { "term": "Fine-tuning", "definition": "Further training a pre-trained model on specific examples to change its behaviour, style or skills." },
+        { "term": "Long-context prompting", "definition": "Placing entire documents or corpora directly in a model's large context window instead of retrieving chunks." },
+        { "term": "Prompt caching", "definition": "Provider feature that reuses the processed prefix of a repeated prompt, cutting cost and latency for later requests." },
+        { "term": "Cache-Augmented Generation (CAG)", "definition": "Preloading a small knowledge base into a cached context so questions can be answered without a retrieval step." },
+        { "term": "Knowledge injection", "definition": "Any method of giving a model access to facts it didn't learn in pre-training." },
+        { "term": "Catastrophic forgetting", "definition": "When fine-tuning on new data degrades abilities or knowledge the model had before." },
+        { "term": "RAFT", "definition": "Retrieval-Augmented Fine-Tuning: training a model to answer well from retrieved documents, including ignoring distractors." }
+      ],
+      "resources": [
+        { "title": "Fine-Tuning or Retrieval? Comparing Knowledge Injection in LLMs", "url": "https://arxiv.org/abs/2312.05934", "kind": "paper", "source": "Ovadia et al., Microsoft, 2023", "minutes": 20, "note": "Evidence that RAG beats unsupervised fine-tuning for adding facts." },
+        { "title": "Don't Do RAG: When Cache-Augmented Generation is All You Need", "url": "https://arxiv.org/abs/2412.15605", "kind": "paper", "source": "Chan et al., 2024", "minutes": 15, "note": "The CAG argument for small, stable knowledge bases." },
+        { "title": "Prompt caching with Claude", "url": "https://www.anthropic.com/news/prompt-caching", "kind": "article", "source": "Anthropic", "minutes": 5, "note": "Short explanation of how caching cuts cost and latency for long prompts." },
+        { "title": "RAG vs. fine-tuning", "url": "https://www.ibm.com/think/topics/rag-vs-fine-tuning", "kind": "article", "source": "IBM Think", "minutes": 10, "note": "Balanced business-level comparison of when to use which." }
+      ],
+      "quiz": [
+        { "id": "m09-l6-q1", "type": "single", "question": "Your team wants the model to always answer in your company's terse support style and exact template. Best first step?", "options": [ "Build a RAG index of style guides", "Prompting with clear instructions and examples; fine-tune if it still isn't consistent at scale", "Increase the context window", "Use GraphRAG" ], "answer": [1], "explanation": "Style and format are behaviour. Start with prompting (cheap, fast to iterate); fine-tune if needed. Retrieving style guides adds knowledge, not reliable habits." },
+        { "id": "m09-l6-q2", "type": "single", "question": "Which scenario most favours long context with prompt caching over RAG?", "options": [ "10 million support tickets", "A 50-page internal handbook that changes twice a year", "Per-user banking data", "A news archive updated every minute" ], "answer": [1], "explanation": "A small, stable document easily fits the window and caches well, so you avoid all retrieval failure modes. The others are too big, too dynamic or need per-user filtering." },
+        { "id": "m09-l6-q3", "type": "truefalse", "question": "Fine-tuning on your documents is the most reliable way to make a model cite exact sources for its answers.", "options": [ "True", "False" ], "answer": [1], "explanation": "False. Fine-tuned knowledge is blended into the weights with no pointer to its origin. Citations come naturally from RAG, where each chunk carries its source." },
+        { "id": "m09-l6-q4", "type": "single", "question": "What does prompt caching actually save?", "options": [ "Training time", "The cost and latency of reprocessing a repeated prompt prefix", "Storage space in the vector database", "The need for an embedding model" ], "answer": [1], "explanation": "Caching stores the processed prefix (its KV cache), so repeated prefixes – long system prompts or documents – are cheaper and faster on subsequent calls." },
+        { "id": "m09-l6-q5", "type": "multi", "question": "Which reasons explain why “RAG is dead” claims keep being wrong? (Select all that apply.)", "options": [ "Enterprise corpora far exceed context windows", "Per-user permissions are natural at retrieval time", "Sending huge contexts on every query is costly and slow", "Context windows have stopped growing" ], "answer": [0, 1, 2], "explanation": "Scale, permissions, cost/latency (plus freshness and citations) keep retrieval relevant. Context windows did keep growing – that's exactly what triggers the claims." }
+      ]
+    }
+  ],
+  "checkpoint": {
+    "title": "Checkpoint: Retrieval-Augmented Generation",
+    "description": "Fifteen questions across all six RAG lessons – pass with 70% to unlock Module 10.",
+    "passPercent": 70,
+    "questions": [
+      { "id": "m09-cp-q1", "type": "single", "question": "Which one-sentence description of RAG is most accurate?", "options": [ "A model architecture trained jointly with a search engine", "Retrieve relevant text at question time, add it to the prompt, and generate an answer from it", "Fine-tuning a model on a document collection", "A vector database product" ], "answer": [1], "explanation": "Modern RAG is a pattern combining any retriever with any LLM via the prompt. The original 2020 paper trained components jointly, but today's usage doesn't require it; it isn't fine-tuning or a product." },
+      { "id": "m09-cp-q2", "type": "single", "question": "In “parametric vs non-parametric memory”, which is easiest to update and cite?", "options": [ "Parametric (weights)", "Non-parametric (external index)", "Both equally", "Neither" ], "answer": [1], "explanation": "An external index can be edited by re-indexing a document, and each passage has a source. Weights require retraining and can't point to sources." },
+      { "id": "m09-cp-q3", "type": "single", "question": "Which stage is part of offline ingestion rather than the online query path?", "options": [ "Query condensing", "Reranking", "Chunking documents", "Generating the answer" ], "answer": [2], "explanation": "Chunking happens when documents are indexed. Condensing, reranking and generation happen per question." },
+      { "id": "m09-cp-q4", "type": "truefalse", "question": "Queries and document chunks can safely be embedded with different embedding models as long as both produce 1,024-dimensional vectors.", "options": [ "True", "False" ], "answer": [1], "explanation": "False. Equal dimensionality doesn't mean a shared coordinate system; each model's space is different, so similarities become meaningless." },
+      { "id": "m09-cp-q5", "type": "single", "question": "Where must per-user permissions be enforced in a RAG system?", "options": [ "After the answer is generated", "During retrieval, before any text reaches the prompt", "In the embedding model", "Only in the UI" ], "answer": [1], "explanation": "Once restricted text is in the prompt it can leak into the answer. Filtering at retrieval time is the only safe place." },
+      { "id": "m09-cp-q6", "type": "single", "question": "Raising k from 5 to 50 made answers worse. The best explanation is…", "options": [ "Higher k reduces recall", "More distractors and the ‘lost in the middle’ effect made the model use the evidence less well", "The embedding model broke", "The knowledge cutoff moved" ], "answer": [1], "explanation": "Higher k increases recall but adds noise and buries good evidence in the middle of a long context. Retrieve wide, rerank, and pass fewer chunks." },
+      { "id": "m09-cp-q7", "type": "single", "question": "The “Lost in the Middle” paper found accuracy is highest when the relevant document is…", "options": [ "Exactly in the middle", "At the beginning or end of the context", "Repeated three times", "Removed entirely" ], "answer": [1], "explanation": "Performance follows a U-shape: best at the edges, worst in the middle." },
+      { "id": "m09-cp-q8", "type": "single", "question": "Anthropic's Contextual Retrieval mainly fixes which problem?", "options": [ "Chunks lose the context of their source document, making them hard to match", "LLMs can't read tables", "Vector databases are slow", "Users ask follow-up questions" ], "answer": [0], "explanation": "A chunk like “revenue grew 3%” lacks company and period. Prepending an LLM-written situating blurb restores that context for embeddings and BM25." },
+      { "id": "m09-cp-q9", "type": "single", "question": "A search for “my app dies when I open it” misses the doc titled “NullPointerException on launch in v5.2”. Which technique embeds a fake answer to bridge this gap?", "options": [ "RRF", "HyDE", "GraphRAG", "Parent-child chunking" ], "answer": [1], "explanation": "HyDE generates a hypothetical answer in document-like language and embeds that, landing nearer the real answer passages." },
+      { "id": "m09-cp-q10", "type": "multi", "question": "Which statements about parent-child (small-to-big) retrieval are true? (Select all that apply.)", "options": [ "Small chunks are used for matching", "The larger parent section is passed to the LLM", "It resolves the precision-vs-context chunk size dilemma", "It requires a knowledge graph" ], "answer": [0, 1, 2], "explanation": "Parent-child matches on small, precise chunks and returns larger context. No knowledge graph is needed – that's GraphRAG." },
+      { "id": "m09-cp-q11", "type": "single", "question": "Which question type is GraphRAG's global search designed for?", "options": [ "Exact error-code lookup", "Corpus-wide thematic questions like “What are the main themes?”", "Single-fact questions in one document", "Translation" ], "answer": [1], "explanation": "Global search map-reduces over pre-built community summaries to answer questions no single chunk can." },
+      { "id": "m09-cp-q12", "type": "single", "question": "Faithfulness is high, context recall is low. What should the team improve first?", "options": [ "The generator prompt", "Retrieval", "The judge model", "Temperature" ], "answer": [1], "explanation": "The model sticks to its context, but the context often lacks the needed information – a retrieval problem." },
+      { "id": "m09-cp-q13", "type": "truefalse", "question": "LLM-as-judge evaluations can be biased toward longer answers and toward whichever answer appears first.", "options": [ "True", "False" ], "answer": [0], "explanation": "True. Verbosity and position biases are well documented (Zheng et al., 2023); mitigate by swapping order, using binary rubrics and calibrating against humans." },
+      { "id": "m09-cp-q14", "type": "single", "question": "Which is the best use of fine-tuning in a RAG-heavy product?", "options": [ "Storing the product catalogue in the weights", "Teaching consistent output format/tone or adapting the embedding model to domain jargon", "Replacing the vector database", "Enforcing user permissions" ], "answer": [1], "explanation": "Fine-tune for behaviour (format, tone, reading context well) or domain-adapt embedding/reranking models. Facts and permissions belong in retrieval." },
+      { "id": "m09-cp-q15", "type": "single", "question": "Your knowledge base is a 120-page, rarely changing product guide (~60K tokens). What's a strong, simple approach?", "options": [ "GraphRAG", "Fine-tune a model on it", "Put the whole guide in the prompt with prompt caching", "Build a multi-index RAG with HyDE and RRF" ], "answer": [2], "explanation": "Small, stable corpora fit comfortably in modern context windows; caching makes repeated use cheap. You avoid retrieval failures altogether – Anthropic recommends this below roughly 200K tokens." }
+    ]
+  }
+}

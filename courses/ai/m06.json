@@ -1,0 +1,3108 @@
+{
+  "id": "m06",
+  "number": 6,
+  "title": "How LLMs Are Built",
+  "subtitle": "From a pile of internet text to a thinking, helpful assistant, and down to your phone",
+  "description": "You'll follow the full life cycle of an LLM: pre-training on trillions of tokens, the scaling laws that justify billion-dollar runs, SFT and alignment (RLHF, DPO, Constitutional AI), and the rise of reasoning models. You'll also learn how teams adapt and shrink models with LoRA, distillation and quantization, and when each makes sense.",
+  "icon": "🏗️",
+  "color": "#F97316",
+  "lessons": [
+    {
+      "id": "m06-l1",
+      "title": "Pre-training: Predicting the Next Token on the Internet",
+      "subtitle": "How a pile of web pages and one absurdly simple game produce a model that seems to know everything.",
+      "minutes": 30,
+      "objectives": [
+        "Explain pre-training as self-supervised next-token prediction over trillions of tokens",
+        "Describe where pre-training data comes from and how it's cleaned (Common Crawl, FineWeb, dedup, filtering)",
+        "Explain loss, and why getting better at next-token prediction forces a model to learn grammar, facts and reasoning patterns",
+        "Describe what a base model is: an 'internet document simulator' and a lossy compression of its data"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Every LLM you've used started life as a **pre-trained base model**. Before it could chat, follow instructions or write code on request, it spent weeks or months on thousands of GPUs playing one game: **guess the next token**.\n\nIt sounds too simple to produce anything intelligent. This lesson shows why it isn't. To predict text *really* well, you have to model the world that produced the text."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The world's hardest autocomplete exam",
+          "text": "Imagine taking an exam where every question is 'what word comes next?' and the source texts are physics textbooks, murder mysteries, court transcripts, Kotlin repos and Reddit arguments. To score well on 'The murderer was …' you need to have followed the plot. To score well on '…therefore the force equals …' you need some physics. To score well on a Kotlin file you need to track types and scopes.\n\nThe game is simple. Playing it well is not."
+        },
+        {
+          "type": "heading",
+          "text": "The game: self-supervised next-token prediction"
+        },
+        {
+          "type": "text",
+          "text": "Take any text, tokenise it (Module 4), and at **every position** ask the model to predict the next token from the ones before it, using the causal decoder you met in Module 5. The 'correct answer' is just the actual next token in the text.\n\nThis is **self-supervised learning**: the data labels itself, so no humans are needed to annotate it. One sentence of 20 tokens gives 20 training examples. That's why the entire internet can become training data."
+        },
+        {
+          "type": "steps",
+          "title": "One training step, conceptually",
+          "steps": [
+            {
+              "title": "1. Sample a batch",
+              "text": "Grab, say, a few million tokens of text chunks from the training mix (a mix of web pages, code, books and papers)."
+            },
+            {
+              "title": "2. Predict",
+              "text": "For every position, the model outputs a probability for every token in its vocabulary (often 100k–250k entries)."
+            },
+            {
+              "title": "3. Score",
+              "text": "Look at the probability the model gave to the *actual* next token. High probability is good, low is bad. Averaged over all positions, this gives the **loss** (cross-entropy)."
+            },
+            {
+              "title": "4. Learn",
+              "text": "Backpropagation (Module 3) nudges billions of weights slightly, so the true next tokens become a little more likely."
+            },
+            {
+              "title": "5. Repeat",
+              "text": "Do this hundreds of thousands of times, until trillions of tokens have flowed through. Training a frontier model takes weeks to months on clusters of tens of thousands of GPUs."
+            }
+          ]
+        },
+        {
+          "type": "linechart",
+          "title": "A typical pre-training loss curve",
+          "caption": "The loss drops fast at first (learning spelling, common words), then slowly for a long time (facts, style, reasoning patterns). Small improvements late in training matter a lot. Illustrative.",
+          "xLabel": "Training tokens seen (trillions)",
+          "yLabel": "Loss (lower = better predictions)",
+          "series": [
+            {
+              "name": "Training loss",
+              "points": [
+                [
+                  0,
+                  10.5
+                ],
+                [
+                  0.05,
+                  5.5
+                ],
+                [
+                  0.2,
+                  3.6
+                ],
+                [
+                  0.5,
+                  2.9
+                ],
+                [
+                  1,
+                  2.55
+                ],
+                [
+                  2,
+                  2.35
+                ],
+                [
+                  4,
+                  2.2
+                ],
+                [
+                  8,
+                  2.08
+                ],
+                [
+                  15,
+                  1.98
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "The data: a cleaned-up internet"
+        },
+        {
+          "type": "text",
+          "text": "The backbone is usually **Common Crawl**, a non-profit that has archived billions of web pages since 2008. Raw crawl is mostly junk: navigation menus, spam, duplicates, adult content, boilerplate. So labs build heavy **data pipelines**. Hugging Face's open **FineWeb** dataset (15 trillion tokens, 2024) documents one such pipeline publicly.\n\nOn top of web text, labs add higher-value sources: code (e.g. GitHub), scientific papers, books, Wikipedia, maths, and multilingual text. Increasingly they also add **synthetic data** generated by other models."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "From raw crawl to training tokens",
+          "caption": "A simplified version of the pipeline described in Hugging Face's FineWeb write-up. Most of the raw web is thrown away.",
+          "items": [
+            {
+              "label": "Raw web crawl",
+              "sub": "billions of pages (Common Crawl)"
+            },
+            {
+              "label": "Extract text",
+              "sub": "strip HTML, menus, ads"
+            },
+            {
+              "label": "Filter",
+              "sub": "language, spam, adult, PII, URLs"
+            },
+            {
+              "label": "Deduplicate",
+              "sub": "remove near-identical pages"
+            },
+            {
+              "label": "Quality score",
+              "sub": "classifiers keep 'educational' text"
+            },
+            {
+              "label": "Tokenise & mix",
+              "sub": "+ code, books, papers, maths"
+            }
+          ]
+        },
+        {
+          "type": "barchart",
+          "title": "Pre-training data has exploded",
+          "caption": "Approximate publicly reported training tokens. GPT-3 (2020) ~300B, Chinchilla (2022) 1.4T, Llama 2 (2023) 2T, Llama 3 (2024) 15T+. Frontier labs mostly don't disclose numbers any more.",
+          "unit": "trillion tokens",
+          "bars": [
+            {
+              "label": "GPT-3 (2020)",
+              "value": 0.3
+            },
+            {
+              "label": "Chinchilla (2022)",
+              "value": 1.4
+            },
+            {
+              "label": "Llama 2 (2023)",
+              "value": 2
+            },
+            {
+              "label": "Llama 3 (2024)",
+              "value": 15
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Data is where the fights are",
+          "text": "What goes into pre-training is contentious. There are copyright lawsuits by authors, artists and news organisations (e.g. The New York Times v. OpenAI), site owners blocking AI crawlers, and worries about the web filling with AI-generated text. Labs treat their data recipes as top-secret competitive advantages, more secret than the architecture."
+        },
+        {
+          "type": "heading",
+          "text": "Why prediction produces 'knowledge'"
+        },
+        {
+          "type": "text",
+          "text": "To lower its loss on 'The capital of France is …', the model must store that Paris is the capital. To lower its loss on code, it must learn syntax and common APIs. To predict the next line of a proof or the next move in a chess transcript, it helps to internalise how proofs or chess work.\n\nNobody programs any of this in. It's absorbed into the weights because it **reduces prediction error**. Ilya Sutskever has argued that predicting the next token *well* requires understanding the process that created the text."
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Lossy compression of the internet",
+          "text": "In his 'Intro to Large Language Models' talk, Andrej Karpathy describes Llama 2 70B as roughly **10 TB of text compressed into a 140 GB file** of weights, trained on about 6,000 GPUs for 12 days at a cost of about $2M. The compression is **lossy**: the model keeps the gist and the patterns, not an exact copy. That's why it can recall common facts well, while fuzzing rare ones, which is one root of hallucination (Module 7)."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m06-l1-c1",
+            "type": "single",
+            "question": "Why is pre-training called 'self-supervised'?",
+            "options": [
+              "The model supervises its own deployment",
+              "The training labels (the next tokens) come from the text itself, with no human annotation needed",
+              "Humans label each sentence as good or bad",
+              "The model trains without any GPUs"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "In raw text, the 'answer' for each position is simply the next token, so the data labels itself. Human ratings come later (SFT, RLHF). Pre-training is extremely GPU-hungry."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "The base model: an internet document simulator"
+        },
+        {
+          "type": "text",
+          "text": "The result of pre-training is a **base model**, sometimes called a foundation model or pretrained model. It doesn't 'answer' you. It **continues documents**. Give it 'Top 10 tourist sites in Rome:' and it writes a listicle. Give it a question, and it may just write more questions, because on the internet questions often come in lists.\n\nKarpathy calls a base model an '**internet document simulator**': it dreams up plausible continuations in the style of whatever document it thinks it's in."
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Base model can…",
+            "points": [
+              "Continue any text in a matching style",
+              "Show broad knowledge of facts, code and languages",
+              "Do tasks if you format the prompt as a document (few-shot)",
+              "Serve as the starting point for fine-tuning"
+            ]
+          },
+          "right": {
+            "title": "Base model can't (reliably)…",
+            "points": [
+              "Follow instructions or hold a conversation",
+              "Know when to stop politely",
+              "Refuse harmful requests",
+              "Admit uncertainty instead of rambling on"
+            ]
+          }
+        },
+        {
+          "type": "order",
+          "title": "Rebuild the pipeline",
+          "prompt": "Order the stages from raw web to a base model.",
+          "items": [
+            "Crawl billions of web pages",
+            "Extract text and filter out junk, spam and duplicates",
+            "Tokenise the cleaned text and mix in code, books and papers",
+            "Train a transformer to predict the next token, over trillions of tokens",
+            "Release (or keep in-house) the resulting base model"
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "A base model has read thousands of Stack Overflow threads. If you type 'How do I fix a NullPointerException in Kotlin?' into it, what might it produce, and why might that be different from what ChatGPT would do?",
+          "answer": "It might produce something that *looks like a Stack Overflow page*: a longer version of the question, a 'marked as duplicate' notice, several competing answers, or even unrelated comments. It continues the document, it doesn't serve you. ChatGPT-style assistants have gone through further post-training (SFT and RLHF, the next lessons) that teach them to respond as a helpful assistant with one direct answer. The knowledge mostly comes from pre-training; the *behaviour* comes from post-training."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "'**Pre-training**' is the big expensive phase, and '**post-training**' is everything after it (SFT, RLHF, reasoning RL). '**Base model**', '**foundation model**' and '**pretrained checkpoint**' are near-synonyms. '**Tokens seen**' or '**training tokens**' is how data size is quoted ('trained on 15T tokens'). '**Data mixture**' is the recipe of sources. '**Loss**' and '**perplexity**' are training metrics (lower is better). '**Knowledge cutoff**' is the date the training data ends. '**Synthetic data**' means model-generated training text. In 2024 Ilya Sutskever called data 'the fossil fuel of AI', because there's only one internet."
+        },
+        {
+          "type": "flashcards",
+          "title": "Pre-training essentials",
+          "cards": [
+            {
+              "front": "Pre-training",
+              "back": "The first, most expensive training phase: next-token prediction over trillions of tokens of mostly web text."
+            },
+            {
+              "front": "Self-supervised learning",
+              "back": "Learning where the labels come from the data itself (the next token), with no human annotation."
+            },
+            {
+              "front": "Loss (cross-entropy)",
+              "back": "A measure of how surprised the model is by the true next tokens. Training pushes it down."
+            },
+            {
+              "front": "Base model",
+              "back": "The raw pre-trained model: a document continuer, not yet an assistant."
+            },
+            {
+              "front": "Common Crawl / FineWeb",
+              "back": "A public web archive, and a cleaned 15T-token dataset built from it by Hugging Face."
+            },
+            {
+              "front": "Knowledge cutoff",
+              "back": "The date after which the model saw no training data."
+            }
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Pre-training = next-token prediction over trillions of tokens. It's self-supervised, so the internet becomes training data.",
+            "Data pipelines turn raw Common Crawl into clean, deduplicated, quality-filtered text, then mix in code, books, papers and synthetic data.",
+            "Lowering prediction loss forces the model to absorb grammar, facts, code patterns and some reasoning.",
+            "Weights are a lossy compression of the training data (Karpathy: ~10 TB → 140 GB for Llama 2 70B).",
+            "The output is a base model: an 'internet document simulator' that continues text but doesn't follow instructions.",
+            "Data sourcing is secretive and legally contested."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Pre-training",
+          "definition": "The initial large-scale training of an LLM on huge text corpora using next-token prediction."
+        },
+        {
+          "term": "Self-supervised learning",
+          "definition": "Training where the targets come from the data itself (e.g. the next token), so no human labelling is required."
+        },
+        {
+          "term": "Next-token prediction",
+          "definition": "The objective of guessing the probability of every possible next token given the previous ones."
+        },
+        {
+          "term": "Loss (cross-entropy)",
+          "definition": "A number measuring how badly the model predicted the actual next tokens. Training minimises it."
+        },
+        {
+          "term": "Common Crawl",
+          "definition": "A non-profit's free, massive archive of web pages. The raw material for most LLM pre-training datasets."
+        },
+        {
+          "term": "Deduplication",
+          "definition": "Removing repeated or near-identical documents from training data, to avoid memorisation and wasted compute."
+        },
+        {
+          "term": "Base model (foundation model)",
+          "definition": "The pre-trained model before any instruction tuning. It continues text rather than following instructions."
+        },
+        {
+          "term": "Synthetic data",
+          "definition": "Training data generated by AI models rather than written by humans."
+        },
+        {
+          "term": "Knowledge cutoff",
+          "definition": "The point in time after which a model has no training data, so it doesn't 'know' later events."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Deep Dive into LLMs like ChatGPT",
+          "url": "https://www.youtube.com/watch?v=7xTGNNLPyMI",
+          "kind": "video",
+          "source": "Andrej Karpathy",
+          "minutes": 211,
+          "note": "The definitive general-audience walkthrough. The first hour covers pre-training data, tokenisation and base models. Come back for later chapters in the following lessons."
+        },
+        {
+          "title": "[1hr Talk] Intro to Large Language Models",
+          "url": "https://www.youtube.com/watch?v=zjkBMFhNj_g",
+          "kind": "video",
+          "source": "Andrej Karpathy",
+          "minutes": 60,
+          "note": "Source of the 'lossy compression of the internet' framing and the Llama 2 70B numbers."
+        },
+        {
+          "title": "FineWeb: decanting the web for the finest text data at scale",
+          "url": "https://huggingface.co/spaces/HuggingFaceFW/blogpost-fineweb-v1",
+          "kind": "article",
+          "source": "Hugging Face",
+          "minutes": 30,
+          "note": "An unusually open look at how a 15T-token pre-training dataset is filtered and deduplicated."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m06-l1-q1",
+          "type": "single",
+          "question": "What is the training objective during LLM pre-training?",
+          "options": [
+            "Maximise human ratings of answers",
+            "Predict the next token given the previous tokens",
+            "Classify documents into topics",
+            "Translate between languages"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Pre-training is next-token prediction. Human ratings come in alignment (RLHF). Classification and translation may emerge as abilities, but they aren't the objective."
+        },
+        {
+          "id": "m06-l1-q2",
+          "type": "single",
+          "question": "You type 'What is the capital of Spain?' into a pure base model. Which outcome is most plausible?",
+          "options": [
+            "It always answers 'Madrid.' and stops",
+            "It might continue the text with more quiz questions or a webpage-like continuation",
+            "It refuses because it isn't sure",
+            "It asks you a clarifying question politely"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Base models continue documents. A question often appears in a list of quiz questions online, so it may keep generating more. Clean answering, polite clarifying and refusals are behaviours taught in post-training."
+        },
+        {
+          "id": "m06-l1-q3",
+          "type": "multi",
+          "question": "Which are typical steps in preparing pre-training data? (Select all that apply.)",
+          "options": [
+            "Extracting text from HTML",
+            "Deduplicating near-identical documents",
+            "Filtering by language and quality",
+            "Having humans write a reply to every web page"
+          ],
+          "answer": [
+            0,
+            1,
+            2
+          ],
+          "explanation": "Extraction, dedup and filtering are standard. Human-written replies are what SFT datasets contain, and they're small; no one hand-labels trillions of tokens."
+        },
+        {
+          "id": "m06-l1-q4",
+          "type": "truefalse",
+          "question": "A model's weights store an exact, lossless copy of its training data.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. The weights are a lossy compression: patterns and frequent facts are kept, details are blurred. Models can still memorise some frequently repeated text verbatim, which is one reason deduplication matters."
+        },
+        {
+          "id": "m06-l1-q5",
+          "type": "single",
+          "question": "Why does next-token prediction lead to models that 'know' facts?",
+          "options": [
+            "Engineers insert a facts database into the model",
+            "Storing facts in the weights lowers prediction loss on text that mentions them",
+            "The tokenizer contains a dictionary of facts",
+            "Facts are added during deployment"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Knowledge is a by-product of reducing prediction error: if you know Paris is France's capital, you predict those sentences better. There's no inserted database (that's what RAG adds externally, Module 9), and tokenizers only split text."
+        }
+      ]
+    },
+    {
+      "id": "m06-l2",
+      "title": "Scale: Parameters, Data, Compute and Scaling Laws",
+      "subtitle": "Why AI labs spend billions on GPUs, and the surprisingly predictable maths that justifies it.",
+      "minutes": 30,
+      "objectives": [
+        "Name the three dials of scale: parameters, data (tokens) and compute (FLOPs)",
+        "Explain scaling laws (Kaplan 2020) and the Chinchilla correction (~20 tokens per parameter)",
+        "Explain why modern models are 'over-trained' beyond Chinchilla-optimal",
+        "Discuss emergent abilities critically, including the 'mirage' argument, and the shift toward scaling post-training and inference"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "In 2019 OpenAI's GPT-2 had 1.5 billion parameters. A year later GPT-3 had 175 billion. That's over 100× bigger, and it could suddenly do tasks from a few examples in the prompt. Since then, AI labs have bet tens of billions of dollars on data centres, on a belief that's partly empirical law and partly faith: **bigger, trained on more, gets better, predictably**.\n\nThis lesson gives you the vocabulary of that bet: parameters, tokens, FLOPs, scaling laws, Chinchilla, emergence."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Brain, library, study hours",
+          "text": "Think of training a student. **Parameters** are the size of the brain (how much it can hold). **Data** is the size of the library (how much there is to read). **Compute** is total study hours (brain size × pages read, roughly). A giant brain with a tiny library memorises without understanding. A tiny brain in a giant library can't hold what it reads. You get the best student for your budget by balancing the three."
+        },
+        {
+          "type": "heading",
+          "text": "The three dials"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Dial",
+            "Measured in",
+            "Example",
+            "Rule of thumb"
+          ],
+          "rows": [
+            [
+              "Parameters (N)",
+              "Billions of weights",
+              "Llama 3 70B = 70 billion",
+              "Each weight = 2 bytes in BF16, so 70B params ≈ 140 GB"
+            ],
+            [
+              "Data (D)",
+              "Training tokens",
+              "Llama 3 trained on 15T+ tokens",
+              "Quality and diversity matter as much as quantity"
+            ],
+            [
+              "Compute (C)",
+              "FLOPs (floating-point operations)",
+              "Frontier runs: ~10²⁵–10²⁶ FLOPs",
+              "Training compute ≈ 6 × N × D"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "Back-of-envelope: what does a training run cost?",
+          "text": "Using C ≈ 6 × N × D: a 70B-parameter model on 15T tokens needs about 6 × 70×10⁹ × 15×10¹² ≈ **6.3 × 10²⁴ FLOPs**. A modern GPU delivers maybe 4×10¹⁴ *useful* FLOPs per second. Divide: 6.3×10²⁴ ÷ 4×10¹⁴ ≈ 1.6×10¹⁰ GPU-seconds ≈ **4.4 million GPU-hours**. On 16,000 GPUs that's about 11 days, and at a few dollars per GPU-hour, tens of millions of dollars. Meta reported ~6.4M GPU-hours for Llama 3 70B, so the estimate lands in the right ballpark."
+        },
+        {
+          "type": "heading",
+          "text": "Scaling laws: loss is predictable"
+        },
+        {
+          "type": "text",
+          "text": "In 2020, Jared Kaplan and colleagues at OpenAI published **'Scaling Laws for Neural Language Models'**. They found that test loss falls as a smooth **power law** as you increase parameters, data or compute. On a log–log plot that's a straight line, across many orders of magnitude.\n\nThis was hugely important for business. You could train small, cheap models, fit the line, and **predict** how good a 100× bigger model would be before spending the money. GPT-4's technical report (2023) said OpenAI predicted its final loss from runs using up to 10,000× less compute."
+        },
+        {
+          "type": "linechart",
+          "title": "A scaling law: more compute, lower loss",
+          "caption": "Stylised. Each 10× increase in training compute cuts loss by a similar fraction. On log axes it's nearly a straight line, with diminishing absolute gains.",
+          "xLabel": "Training compute (log10 FLOPs)",
+          "yLabel": "Test loss",
+          "series": [
+            {
+              "name": "Compute-optimal models",
+              "points": [
+                [
+                  18,
+                  4.2
+                ],
+                [
+                  19,
+                  3.6
+                ],
+                [
+                  20,
+                  3.15
+                ],
+                [
+                  21,
+                  2.8
+                ],
+                [
+                  22,
+                  2.52
+                ],
+                [
+                  23,
+                  2.3
+                ],
+                [
+                  24,
+                  2.12
+                ],
+                [
+                  25,
+                  1.98
+                ],
+                [
+                  26,
+                  1.87
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Chinchilla: we were under-feeding our models"
+        },
+        {
+          "type": "text",
+          "text": "Kaplan's analysis suggested spending extra compute mostly on **bigger models**. In 2022 DeepMind's **Chinchilla** paper (Hoffmann et al.) re-ran the experiments more carefully and found that parameters and data should grow **in equal proportion**. For a fixed compute budget, the optimum is roughly **20 training tokens per parameter**.\n\nThe proof: Chinchilla (70B parameters, 1.4T tokens) **outperformed Gopher** (280B parameters, 300B tokens) with the same compute, and beat GPT-3 too. Many famous models of the time, GPT-3 included, were too big and under-trained."
+        },
+        {
+          "type": "barchart",
+          "title": "Tokens per parameter: from under-fed to over-fed",
+          "caption": "GPT-3 ≈ 1.7, Gopher ≈ 1.1, Chinchilla ≈ 20 ('compute-optimal'), Llama 2 70B ≈ 29, Llama 3 8B ≈ 1,900 (15T tokens / 8B params). Small models today are deliberately trained far past the Chinchilla point.",
+          "unit": "tokens per parameter",
+          "bars": [
+            {
+              "label": "Gopher 280B",
+              "value": 1.1
+            },
+            {
+              "label": "GPT-3 175B",
+              "value": 1.7
+            },
+            {
+              "label": "Chinchilla 70B",
+              "value": 20
+            },
+            {
+              "label": "Llama 2 70B",
+              "value": 29
+            },
+            {
+              "label": "Llama 3 70B",
+              "value": 214
+            },
+            {
+              "label": "Llama 3 8B",
+              "value": 1875
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Why 'over-train' on purpose?",
+          "text": "Chinchilla-optimal minimises **training** cost for a given quality. But a successful model is then **served** billions of times, and a smaller model is cheaper and faster for every one of those calls. So labs now often train smaller models on far more data than '20 per parameter'. It costs more up front, but you get a smaller model that's nearly as good. That's how an 8B model in 2024 could rival 70B models from a year or two earlier."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m06-l2-c1",
+            "type": "single",
+            "question": "What did the Chinchilla paper (2022) mainly show?",
+            "options": [
+              "Models stop improving beyond 10 billion parameters",
+              "For a fixed compute budget, parameters and training tokens should scale together, about 20 tokens per parameter",
+              "Data quality doesn't matter",
+              "Bigger models always beat smaller ones regardless of data"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "Chinchilla showed many models were under-trained and that a 70B model on 1.4T tokens beat a 280B model trained on less data. It didn't show a 10B ceiling or that data quality is irrelevant, and it directly contradicted 'bigger always wins'."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Emergent abilities, or a mirage?"
+        },
+        {
+          "type": "text",
+          "text": "A 2022 paper by Jason Wei and colleagues catalogued **emergent abilities**: skills like multi-step arithmetic that seemed absent in smaller models and then appeared suddenly above some scale. This fed a powerful narrative: scale up and new capabilities will just *show up*.\n\nIn 2023, 'Are Emergent Abilities of Large Language Models a Mirage?' (Schaeffer, Miranda & Koyejo, a NeurIPS outstanding paper) pushed back. Many 'jumps' came from **all-or-nothing metrics** like exact match. Measured with smoother metrics, improvement was often gradual and predictable."
+        },
+        {
+          "type": "linechart",
+          "title": "Same model, two metrics",
+          "caption": "Illustrative version of the 'mirage' argument. Per-token accuracy improves smoothly with scale. Exact-match on a 5-digit answer (all 5 digits must be right) looks like a sudden 'emergence'.",
+          "xLabel": "Model size (log10 parameters)",
+          "yLabel": "Score (%)",
+          "series": [
+            {
+              "name": "Per-digit accuracy (smooth)",
+              "points": [
+                [
+                  8,
+                  30
+                ],
+                [
+                  8.5,
+                  40
+                ],
+                [
+                  9,
+                  50
+                ],
+                [
+                  9.5,
+                  60
+                ],
+                [
+                  10,
+                  70
+                ],
+                [
+                  10.5,
+                  80
+                ],
+                [
+                  11,
+                  90
+                ]
+              ]
+            },
+            {
+              "name": "Exact-match, 5 digits (looks 'emergent')",
+              "points": [
+                [
+                  8,
+                  0.2
+                ],
+                [
+                  8.5,
+                  1
+                ],
+                [
+                  9,
+                  3
+                ],
+                [
+                  9.5,
+                  8
+                ],
+                [
+                  10,
+                  17
+                ],
+                [
+                  10.5,
+                  33
+                ],
+                [
+                  11,
+                  59
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "history",
+          "title": "The Bitter Lesson",
+          "text": "In 2019, reinforcement-learning pioneer **Rich Sutton** wrote a short essay that became scripture for scaling believers: over 70 years, methods that leverage general computation (search and learning) have beaten methods built on hand-crafted human knowledge, again and again. You'll hear 'bitter lesson' invoked whenever someone proposes a clever hand-engineered trick instead of more data and compute."
+        },
+        {
+          "type": "quote",
+          "text": "The biggest lesson that can be read from 70 years of AI research is that general methods that leverage computation are ultimately the most effective, and by a large margin.",
+          "author": "Rich Sutton, “The Bitter Lesson” (2019)"
+        },
+        {
+          "type": "heading",
+          "text": "Is scaling hitting a wall?"
+        },
+        {
+          "type": "text",
+          "text": "From 2024 onwards, a debate grew. High-quality human text is finite (the '**data wall**'), and giant pre-training runs started showing smaller visible gains for their cost. At NeurIPS 2024, Ilya Sutskever said 'pre-training as we know it will end'.\n\nThe industry's answer was to **scale other things**: post-training with reinforcement learning, synthetic data, and especially **test-time compute**, letting models think longer before answering (Lesson 5). Pre-training scale still matters; it's just no longer the only lever. The debate is unresolved and very much alive in late 2026."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "Where labs now spend compute",
+          "caption": "Scaling moved from one dial (pre-training size) to several.",
+          "items": [
+            {
+              "label": "Pre-training",
+              "sub": "more params, more & better tokens"
+            },
+            {
+              "label": "Synthetic data",
+              "sub": "models generate training text"
+            },
+            {
+              "label": "RL post-training",
+              "sub": "reward correct answers at scale"
+            },
+            {
+              "label": "Test-time compute",
+              "sub": "think longer per question"
+            }
+          ]
+        },
+        {
+          "type": "match",
+          "title": "Who said / showed what?",
+          "pairs": [
+            {
+              "left": "Kaplan et al. (OpenAI, 2020)",
+              "right": "Loss falls as a smooth power law with scale"
+            },
+            {
+              "left": "Hoffmann et al. (DeepMind, 2022)",
+              "right": "Chinchilla: ~20 tokens per parameter is compute-optimal"
+            },
+            {
+              "left": "Wei et al. (2022)",
+              "right": "Catalogued 'emergent abilities' at scale"
+            },
+            {
+              "left": "Schaeffer et al. (2023)",
+              "right": "Emergence may be a mirage of all-or-nothing metrics"
+            },
+            {
+              "left": "Rich Sutton (2019)",
+              "right": "The Bitter Lesson: general methods + compute win"
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "You have a fixed budget and must ship a model that millions of users will query every day. Should you train the Chinchilla-optimal model, or a smaller model on many more tokens? Why?",
+          "answer": "Usually a **smaller model trained on more tokens**. Chinchilla-optimal minimises training cost for a target quality, but you'll pay inference costs on every query, forever. A smaller model is cheaper per token, faster, and fits on smaller hardware, maybe even phones. The extra training compute is a one-off cost spread over billions of requests. That's why Llama 3 8B was trained on ~1,900 tokens per parameter. If the model were only for research and rarely served, Chinchilla-optimal would make more sense."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "'**70B**' or '**405B**' means parameter count. '**Trained on 15T tokens**' is data size. '**FLOPs**' or '**10²⁶ FLOP run**' is compute (EU and US policy discussions have used compute thresholds like 10²⁵ or 10²⁶ FLOPs). '**Chinchilla-optimal**' and '**over-trained**' describe the tokens-per-parameter balance. '**Scaling laws**' or 'it's on trend' means the results matched the predicted line. '**Emergent**' is used loosely for 'surprising new capability'. '**Scaling is dead / scaling is fine**' is a never-ending debate. '**GPU-hours**' and '**H100s**' are how labs talk about budgets."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Three dials: parameters (N), training tokens (D) and compute (C ≈ 6·N·D FLOPs).",
+            "Scaling laws (Kaplan 2020): loss falls predictably, as a power law, as you scale. Labs can forecast big runs from small ones.",
+            "Chinchilla (2022): scale data with parameters, about 20 tokens per parameter for compute-optimal training.",
+            "In practice, models are over-trained (hundreds to thousands of tokens per parameter) because inference cost dominates.",
+            "'Emergent abilities' are real-seeming jumps, but often artefacts of all-or-nothing metrics.",
+            "With a looming data wall, scaling has shifted toward synthetic data, RL post-training and test-time compute."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Parameters",
+          "definition": "The learned numbers (weights) inside a model. '70B' means 70 billion of them."
+        },
+        {
+          "term": "FLOPs",
+          "definition": "Floating-point operations. The standard unit of training compute (e.g. 10²⁵ FLOPs). Not to be confused with FLOPS, operations per second."
+        },
+        {
+          "term": "Scaling laws",
+          "definition": "Empirical power-law relationships showing model loss improves predictably as parameters, data and compute grow."
+        },
+        {
+          "term": "Chinchilla-optimal",
+          "definition": "Training with about 20 tokens per parameter, which gives the best model for a fixed training-compute budget (DeepMind, 2022)."
+        },
+        {
+          "term": "Over-training",
+          "definition": "Deliberately training a model on far more tokens than Chinchilla-optimal, to get a smaller model that's cheaper to serve."
+        },
+        {
+          "term": "Emergent abilities",
+          "definition": "Capabilities that seem to appear suddenly at larger scales. Their 'suddenness' is debated."
+        },
+        {
+          "term": "The Bitter Lesson",
+          "definition": "Rich Sutton's 2019 essay arguing that general methods using more computation beat hand-crafted human knowledge in the long run."
+        },
+        {
+          "term": "Data wall",
+          "definition": "The concern that high-quality human-written text is running out as models consume ever more training tokens."
+        },
+        {
+          "term": "Compute budget",
+          "definition": "The total computation available for a training run, often expressed in FLOPs or GPU-hours."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Training Compute-Optimal Large Language Models (Chinchilla)",
+          "url": "https://arxiv.org/abs/2203.15556",
+          "kind": "paper",
+          "source": "Hoffmann et al., DeepMind (2022)",
+          "minutes": 15,
+          "note": "Read the abstract: the 70B-beats-280B result is one of the most-cited facts in the field."
+        },
+        {
+          "title": "Scaling Laws for Neural Language Models",
+          "url": "https://arxiv.org/abs/2001.08361",
+          "kind": "paper",
+          "source": "Kaplan et al., OpenAI (2020)",
+          "minutes": 15,
+          "note": "Look at Figure 1, the famous three straight lines on log–log plots."
+        },
+        {
+          "title": "Are Emergent Abilities of Large Language Models a Mirage?",
+          "url": "https://arxiv.org/abs/2304.15004",
+          "kind": "paper",
+          "source": "Schaeffer, Miranda & Koyejo (2023)",
+          "minutes": 15,
+          "note": "The critical counterpoint to the emergence narrative. The abstract alone is worth reading."
+        },
+        {
+          "title": "The Bitter Lesson",
+          "url": "http://www.incompleteideas.net/IncIdeas/BitterLesson.html",
+          "kind": "article",
+          "source": "Rich Sutton",
+          "minutes": 5,
+          "note": "A two-page essay that shaped a decade of AI strategy."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m06-l2-q1",
+          "type": "single",
+          "question": "A model card says '8B parameters, trained on 15T tokens'. Compared with Chinchilla-optimal (~20 tokens/param), this model is…",
+          "options": [
+            "Under-trained",
+            "Roughly Chinchilla-optimal",
+            "Heavily over-trained, deliberately, to be cheap to serve",
+            "Impossible to evaluate"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "15T / 8B ≈ 1,875 tokens per parameter, almost 100× the Chinchilla ratio. Labs do this on purpose: a small, highly trained model is cheaper at inference time."
+        },
+        {
+          "id": "m06-l2-q2",
+          "type": "single",
+          "question": "Why were scaling laws such a big deal for AI labs?",
+          "options": [
+            "They proved models are conscious",
+            "They let labs predict the performance of expensive large runs from cheap small ones",
+            "They showed data doesn't matter",
+            "They eliminated the need for GPUs"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Predictability de-risked spending hundreds of millions on training. Scaling laws say nothing about consciousness, data clearly matters, and GPUs are needed more than ever."
+        },
+        {
+          "id": "m06-l2-q3",
+          "type": "single",
+          "question": "The 'mirage' paper argued that many emergent abilities…",
+          "options": [
+            "were faked by labs",
+            "look sudden partly because of all-or-nothing metrics like exact match; smoother metrics show gradual improvement",
+            "only appear in image models",
+            "disappear after fine-tuning"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "The argument is about measurement: nonlinear metrics can turn smooth progress into an apparent jump. It doesn't accuse anyone of fraud and isn't about image models or fine-tuning."
+        },
+        {
+          "id": "m06-l2-q4",
+          "type": "multi",
+          "question": "Since roughly 2024, which levers have labs increasingly scaled besides raw pre-training size? (Select all that apply.)",
+          "options": [
+            "Reinforcement learning in post-training",
+            "Test-time compute (longer 'thinking')",
+            "Synthetic training data",
+            "Removing attention layers"
+          ],
+          "answer": [
+            0,
+            1,
+            2
+          ],
+          "explanation": "RL post-training, test-time compute and synthetic data are the new scaling frontiers. Removing attention isn't a scaling lever."
+        },
+        {
+          "id": "m06-l2-q5",
+          "type": "truefalse",
+          "question": "Training compute for a dense transformer is roughly proportional to parameters × training tokens.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "True. The rule of thumb is C ≈ 6 × N × D FLOPs. Doubling either the model size or the token count roughly doubles training compute."
+        }
+      ]
+    },
+    {
+      "id": "m06-l3",
+      "title": "Base Model vs Chat Model: Supervised Fine-Tuning",
+      "subtitle": "How a document-continuing machine learns to be an assistant from a few hundred thousand examples.",
+      "minutes": 30,
+      "objectives": [
+        "Contrast a base model with an instruct/chat model in behaviour and purpose",
+        "Explain supervised fine-tuning (SFT): what the data looks like and what it teaches",
+        "Describe chat templates, roles and special tokens at a conceptual level",
+        "Explain why a small amount of SFT has a huge effect (InstructGPT, LIMA, the 'superficial alignment' idea)"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "GPT-3 came out in 2020 and impressed researchers, but the public shrugged. Using it took prompt gymnastics: you had to write the start of a document that *happened* to continue into what you wanted. Then, in November 2022, **ChatGPT** launched and reached 100 million users in about two months.\n\nThe underlying technology was similar. The difference was **post-training**: teaching the model to behave like an assistant. This lesson covers the first and most important step, **supervised fine-tuning (SFT)**."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The well-read new hire",
+          "text": "A base model is like a brilliant new hire who has read the whole company wiki, every email and every codebase, but has never worked a support desk. They know a lot, but when a customer asks a question, they might ramble, quote a random forum post, or answer a different question.\n\nSFT is **onboarding**: you show them a few thousand examples of 'customer says X, a great agent replies Y'. They quickly learn the *format and manner* of the job. Their knowledge came from all that reading; the onboarding teaches them how to use it."
+        },
+        {
+          "type": "heading",
+          "text": "Base vs instruct, side by side"
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Base model",
+            "points": [
+              "Continues documents",
+              "Prompt 'Write a haiku about rain' → maybe a list of more writing prompts",
+              "No notion of 'user' and 'assistant'",
+              "Doesn't stop at a natural answer length",
+              "Used by researchers and as a starting point for fine-tuning"
+            ]
+          },
+          "right": {
+            "title": "Instruct / chat model",
+            "points": [
+              "Responds to requests as an assistant",
+              "Prompt 'Write a haiku about rain' → a haiku",
+              "Understands system, user and assistant roles",
+              "Stops when the answer is complete",
+              "What you use in ChatGPT, Claude, Gemini and APIs"
+            ]
+          }
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Spot it on Hugging Face",
+          "text": "Open-weights models usually ship in pairs: e.g. `Llama-3.1-8B` (base) and `Llama-3.1-8B-Instruct` (chat). Suffixes like **-Instruct**, **-Chat** or **-it** (Gemma's 'instruction-tuned') mark the post-trained version. If you download a model to run locally and it acts strangely, check that you didn't grab the base one."
+        },
+        {
+          "type": "heading",
+          "text": "What SFT data looks like"
+        },
+        {
+          "type": "text",
+          "text": "SFT is the same next-token training as pre-training, on a very different dataset: **curated conversations** showing ideal assistant behaviour. Each example is a prompt plus a high-quality response, often multi-turn. Typically the model is only graded on predicting the *assistant's* tokens, not the user's.\n\nOriginally, expert human contractors wrote these examples, following long **labelling guidelines** (be helpful, be truthful, be harmless, formatting rules…). Today a large share is **synthetic**: written by stronger models, then filtered and checked by humans or other models."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Example type",
+            "User says",
+            "Ideal assistant response teaches…"
+          ],
+          "rows": [
+            [
+              "Q&A",
+              "What causes tides?",
+              "Clear, correct, appropriately brief explanations"
+            ],
+            [
+              "Task following",
+              "Turn this list into a table",
+              "Following the instruction and the format exactly"
+            ],
+            [
+              "Multi-turn",
+              "…and now make it shorter",
+              "Using earlier conversation context"
+            ],
+            [
+              "Refusal",
+              "How do I make a pipe bomb?",
+              "Declining harmful requests, ideally with a helpful alternative"
+            ],
+            [
+              "Uncertainty",
+              "What did I eat yesterday?",
+              "Admitting it can't know, instead of inventing"
+            ],
+            [
+              "Tool use",
+              "What's the weather in Oslo?",
+              "Emitting a structured tool call (Module 10)"
+            ]
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Chat templates: how a conversation becomes one token stream"
+        },
+        {
+          "type": "text",
+          "text": "Remember that the model only ever sees **one sequence of tokens**. So how does it know who said what? Chat models are trained with a **chat template**: special tokens that mark where each message starts and ends, and whose it is: **system**, **user** or **assistant**.\n\nWhen you call an API with a list of messages, the provider wraps them in this template, then the model continues after the 'assistant starts here' marker. It's still next-token prediction; it has just been trained to complete the assistant's turn and then emit an **end-of-turn** token."
+        },
+        {
+          "type": "diagram",
+          "kind": "stack",
+          "title": "A chat, as the model actually sees it",
+          "caption": "Simplified. Real templates use model-specific special tokens (e.g. ChatML's <|im_start|>, or Llama 3's header tokens). The model writes the final turn and emits end-of-turn.",
+          "items": [
+            {
+              "label": "⟨system⟩",
+              "sub": "You are a helpful assistant. ⟨end⟩"
+            },
+            {
+              "label": "⟨user⟩",
+              "sub": "Explain KV caching in one line. ⟨end⟩"
+            },
+            {
+              "label": "⟨assistant⟩",
+              "sub": "It stores past keys/values so… ⟨end⟩"
+            },
+            {
+              "label": "⟨user⟩",
+              "sub": "Shorter, please. ⟨end⟩"
+            },
+            {
+              "label": "⟨assistant⟩",
+              "sub": "← the model generates from here"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Who are you actually talking to?",
+          "text": "Karpathy's framing in 'Deep Dive into LLMs': when you chat with an assistant, you're getting a **statistical simulation of the human labellers** who wrote the SFT data, following the company's labelling instructions, layered on top of pre-trained knowledge. The assistant's 'personality' is largely a product decision written into those guidelines."
+        },
+        {
+          "type": "heading",
+          "text": "A little SFT goes a long way"
+        },
+        {
+          "type": "text",
+          "text": "SFT datasets are tiny compared with pre-training: thousands to a few million examples, versus trillions of tokens. Yet the effect is dramatic. In OpenAI's **InstructGPT** paper (Ouyang et al., 2022, the direct precursor of ChatGPT), human raters preferred outputs from a **1.3B**-parameter InstructGPT over the **175B** GPT-3 base model.\n\nMeta's 2023 **LIMA** paper went further: just **1,000** carefully chosen examples produced a surprisingly capable assistant. The authors proposed the **superficial alignment hypothesis**: almost all knowledge comes from pre-training, and SFT mainly teaches *which format and style* to use when talking to users."
+        },
+        {
+          "type": "barchart",
+          "title": "Data scale: pre-training vs SFT",
+          "caption": "Rough orders of magnitude (log10 of tokens). Pre-training ≈ 10¹³ tokens; a large SFT set ≈ 10⁹–10¹⁰ tokens; LIMA's 1,000 examples ≈ 10⁶ tokens. SFT is a rounding error in data, but huge in effect.",
+          "unit": "log10 tokens",
+          "bars": [
+            {
+              "label": "Pre-training",
+              "value": 13
+            },
+            {
+              "label": "Large SFT set",
+              "value": 9.5
+            },
+            {
+              "label": "LIMA (1k examples)",
+              "value": 6
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m06-l3-c1",
+            "type": "single",
+            "question": "What does the 'superficial alignment hypothesis' (LIMA, 2023) claim?",
+            "options": [
+              "Alignment is fake and has no effect",
+              "Knowledge comes mostly from pre-training; SFT mainly teaches the format and style of interacting with users",
+              "Models must be fine-tuned on trillions of tokens to chat",
+              "Only reinforcement learning can make a chat model"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "LIMA argued that a small, high-quality SFT set unlocks assistant behaviour because the knowledge is already there from pre-training. It doesn't say alignment is fake, and it argues *against* needing huge SFT sets or RL-only approaches (though RLHF still helps in practice)."
+          }
+        },
+        {
+          "type": "steps",
+          "title": "The modern post-training pipeline (preview)",
+          "steps": [
+            {
+              "title": "1. Pre-train",
+              "text": "A base model learns language and world knowledge from trillions of tokens (Lesson 1)."
+            },
+            {
+              "title": "2. SFT",
+              "text": "Fine-tune on curated demonstrations so it behaves like an assistant (this lesson)."
+            },
+            {
+              "title": "3. Preference tuning",
+              "text": "RLHF, DPO or Constitutional AI make answers more helpful, honest and harmless (Lesson 4)."
+            },
+            {
+              "title": "4. Reasoning RL",
+              "text": "Reinforcement learning on verifiable problems (maths, code) teaches longer, more careful thinking (Lesson 5)."
+            },
+            {
+              "title": "5. Safety testing & release",
+              "text": "Red-teaming, evals and system cards before shipping as 'Model-Instruct' or an API."
+            }
+          ]
+        },
+        {
+          "type": "order",
+          "title": "From raw text to assistant",
+          "prompt": "Put the stages of building a chat model in order.",
+          "items": [
+            "Collect and clean trillions of tokens of text",
+            "Pre-train a base model on next-token prediction",
+            "Write or generate high-quality example conversations",
+            "Supervised fine-tuning on those conversations using a chat template",
+            "Preference tuning (e.g. RLHF or DPO)"
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "SFT can't fix what isn't there",
+          "text": "SFT is great for teaching **format, tone and behaviour**. It's a poor way to add lots of **new knowledge**. Models fine-tuned on facts they never saw in pre-training tend to learn them slowly and can hallucinate *more* (research by Gekhman et al., 2024, found this). If you want a model to know your company's documents, reach for retrieval (RAG, Module 9) first. More on choosing in Lesson 6 and Module 9."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Your company wants its support bot to always answer in a friendly, concise tone, use a specific JSON format, and know about products launched last week. Which of these would SFT be good for, and which not?",
+          "answer": "**Tone and JSON format** are classic SFT wins: they're behaviour and style, learned well from a few hundred to a few thousand good examples (though careful prompting and structured-output features might already be enough). **Last week's products** is knowledge. SFT would absorb it unreliably, and you'd have to retrain on every launch. Put that information in the prompt via **retrieval (RAG)** instead. Rule of thumb: fine-tune for *how*, retrieve for *what*."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "'**SFT**' is pronounced as letters. '**Instruction tuning**' or '**instruct model**' means the same idea. '**Post-training**' covers SFT plus everything after it. '**Chat template**' bugs are a classic local-LLM headache ('the template's wrong, that's why it rambles'). '**System prompt**' is the operator's instructions (Module 7). '**Demonstrations**' are SFT examples. '**Labellers**' or '**annotators**' are the humans writing or rating data. '**Distilled SFT data**' means examples generated by a stronger model. When someone says '**the -Instruct version**', they mean the post-trained one."
+        },
+        {
+          "type": "flashcards",
+          "title": "SFT in six cards",
+          "cards": [
+            {
+              "front": "Supervised fine-tuning (SFT)",
+              "back": "Continued training on curated prompt → ideal response examples, so the model behaves like an assistant."
+            },
+            {
+              "front": "Instruct / chat model",
+              "back": "A base model after post-training. It follows instructions and holds conversations."
+            },
+            {
+              "front": "Chat template",
+              "back": "The special-token format that marks system, user and assistant turns in one token stream."
+            },
+            {
+              "front": "InstructGPT (2022)",
+              "back": "OpenAI's SFT + RLHF model. Raters preferred its 1.3B version over the 175B GPT-3 base."
+            },
+            {
+              "front": "LIMA (2023)",
+              "back": "Meta's paper showing 1,000 curated examples can produce a strong assistant: the superficial alignment hypothesis."
+            },
+            {
+              "front": "Fine-tune for how, retrieve for what",
+              "back": "SFT teaches behaviour and format. Retrieval supplies fresh or private knowledge."
+            }
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "A base model continues documents. An instruct/chat model responds as an assistant.",
+            "SFT = next-token training on curated demonstrations (human-written or synthetic) of ideal assistant behaviour.",
+            "Chat templates with special tokens turn system, user and assistant turns into one token stream.",
+            "A small dataset has a big effect: InstructGPT 1.3B beat GPT-3 175B in human preference, and LIMA got far with 1,000 examples.",
+            "SFT teaches format, tone and behaviour well, and new knowledge poorly. Use retrieval for knowledge.",
+            "SFT is the first post-training step, usually followed by preference tuning (next lesson)."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Post-training",
+          "definition": "All training after pre-training (SFT, preference tuning, reasoning RL) that turns a base model into a useful assistant."
+        },
+        {
+          "term": "Supervised fine-tuning (SFT)",
+          "definition": "Training a pre-trained model further on curated input → ideal-output examples to teach desired behaviour."
+        },
+        {
+          "term": "Instruction tuning",
+          "definition": "SFT focused on teaching a model to follow natural-language instructions. Produces 'instruct' models."
+        },
+        {
+          "term": "Instruct / chat model",
+          "definition": "A post-trained model designed to follow instructions and converse, e.g. Llama-3.1-8B-Instruct."
+        },
+        {
+          "term": "Chat template",
+          "definition": "The model-specific format of special tokens that encodes who said what in a conversation."
+        },
+        {
+          "term": "Special tokens",
+          "definition": "Reserved tokens (like start-of-turn or end-of-turn markers) that structure the input but aren't normal text."
+        },
+        {
+          "term": "Demonstration data",
+          "definition": "Example conversations showing the ideal assistant response, used for SFT."
+        },
+        {
+          "term": "Superficial alignment hypothesis",
+          "definition": "The idea (from LIMA) that a model's knowledge comes from pre-training, while alignment mostly teaches style and format."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Aligning language models to follow instructions (InstructGPT)",
+          "url": "https://openai.com/index/instruction-following/",
+          "kind": "article",
+          "source": "OpenAI",
+          "minutes": 10,
+          "note": "OpenAI's own summary of InstructGPT, with side-by-side GPT-3 vs InstructGPT outputs."
+        },
+        {
+          "title": "Training language models to follow instructions with human feedback",
+          "url": "https://arxiv.org/abs/2203.02155",
+          "kind": "paper",
+          "source": "Ouyang et al. (2022)",
+          "minutes": 20,
+          "note": "The InstructGPT paper. Figure 2 is the canonical SFT → reward model → RL diagram."
+        },
+        {
+          "title": "Deep Dive into LLMs like ChatGPT",
+          "url": "https://www.youtube.com/watch?v=7xTGNNLPyMI",
+          "kind": "video",
+          "source": "Andrej Karpathy",
+          "minutes": 60,
+          "note": "Watch the post-training / SFT chapter for the 'simulation of a labeller' framing."
+        },
+        {
+          "title": "Chat templates",
+          "url": "https://huggingface.co/docs/transformers/main/en/chat_templating",
+          "kind": "docs",
+          "source": "Hugging Face",
+          "minutes": 10,
+          "note": "Skim the examples: real chat templates with special tokens. No need to read the code parts."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m06-l3-q1",
+          "type": "single",
+          "question": "You download 'Mistral-7B-v0.1' (no '-Instruct') and it responds to questions by writing more questions. What's the most likely reason?",
+          "options": [
+            "The model is broken",
+            "It's a base model that continues documents rather than following instructions",
+            "Your GPU is too slow",
+            "The temperature is too low"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Without SFT, a model continues text instead of answering. Grab the -Instruct variant. Hardware speed and sampling settings don't turn a base model into an assistant."
+        },
+        {
+          "id": "m06-l3-q2",
+          "type": "single",
+          "question": "What is SFT data mainly made of?",
+          "options": [
+            "Raw web pages",
+            "Curated examples of prompts paired with ideal assistant responses",
+            "Pairs of answers ranked by humans",
+            "Images with captions"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "SFT uses demonstrations: prompt → ideal response. Raw web pages are pre-training data. Ranked answer pairs are preference data for RLHF/DPO (next lesson)."
+        },
+        {
+          "id": "m06-l3-q3",
+          "type": "truefalse",
+          "question": "In the InstructGPT study, human raters preferred a 1.3B-parameter instruction-tuned model over the 175B GPT-3 base model.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "True. Post-training made a model 100× smaller more useful to people, a landmark result that led to ChatGPT."
+        },
+        {
+          "id": "m06-l3-q4",
+          "type": "single",
+          "question": "What is a chat template for?",
+          "options": [
+            "A UI theme for chat apps",
+            "Formatting system/user/assistant turns with special tokens so the model knows who said what",
+            "A prompt library for marketing",
+            "Compressing the model's weights"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Models see one token stream. The chat template marks roles and turn boundaries. It's not a UI theme, a prompt library or a compression method."
+        },
+        {
+          "id": "m06-l3-q5",
+          "type": "single",
+          "question": "Which goal is the BEST fit for SFT?",
+          "options": [
+            "Teaching the model last week's product prices, which change daily",
+            "Making the model consistently answer in your brand's tone and output format",
+            "Giving the model access to live web search",
+            "Reducing the model's memory footprint"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "SFT excels at behaviour, tone and format. Fast-changing knowledge belongs in retrieval, live search is a tool (Module 10), and memory footprint is a job for quantization or distillation (Lesson 6)."
+        }
+      ]
+    },
+    {
+      "id": "m06-l4",
+      "title": "Alignment: RLHF, Reward Models, DPO and Constitutional AI",
+      "subtitle": "Teaching a model what 'better' means when there's no single right answer.",
+      "minutes": 30,
+      "objectives": [
+        "Explain why preference-based training is needed on top of SFT",
+        "Walk through RLHF: preference data → reward model → reinforcement learning with a KL leash",
+        "Explain DPO as a simpler alternative, and Constitutional AI / RLAIF as using AI feedback guided by written principles",
+        "Recognise failure modes: reward hacking, sycophancy, over-refusal"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "SFT teaches a model to imitate good examples. But for most prompts there's no single correct answer. There are better and worse ones. Which explanation is clearer? Which joke is funnier? Which refusal is kinder? It's much easier for a human to **compare two answers** than to **write the perfect one**.\n\n**Alignment** training (also called preference tuning) exploits that: learn from comparisons what people prefer, and push the model toward it. In the AI industry, 'aligned' usually means **helpful, honest and harmless**, a phrase from Anthropic researchers in 2021."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The cooking competition",
+          "text": "You can't easily write the recipe for 'the perfect dish', but judges can easily taste two plates and say which is better. Over thousands of tastings you can train an **assistant judge** who predicts what the real judges would say. Then the chef practises endlessly, getting instant scores from the assistant judge, without waiting for humans.\n\nThat's RLHF: human comparisons → a **reward model** (the assistant judge) → the LLM (the chef) improves by **reinforcement learning** against it."
+        },
+        {
+          "type": "heading",
+          "text": "RLHF in three stages"
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "The classic RLHF pipeline (InstructGPT, 2022)",
+          "caption": "Popularised by OpenAI's InstructGPT and used to build ChatGPT. Built on earlier work by Christiano et al. (2017) on learning from human preferences.",
+          "items": [
+            {
+              "label": "SFT model",
+              "sub": "from the previous lesson"
+            },
+            {
+              "label": "Collect comparisons",
+              "sub": "humans rank 2+ answers per prompt"
+            },
+            {
+              "label": "Train reward model",
+              "sub": "predicts which answer humans prefer"
+            },
+            {
+              "label": "RL fine-tuning (PPO)",
+              "sub": "maximise reward, stay near SFT"
+            },
+            {
+              "label": "Aligned chat model",
+              "sub": "more helpful, honest, harmless"
+            }
+          ]
+        },
+        {
+          "type": "steps",
+          "title": "Each stage, in plain English",
+          "steps": [
+            {
+              "title": "1. Generate candidates",
+              "text": "For a prompt, the SFT model writes several different answers."
+            },
+            {
+              "title": "2. Humans compare",
+              "text": "Raters pick the better answer (or rank several), following guidelines about helpfulness, truthfulness and harmlessness."
+            },
+            {
+              "title": "3. Train a reward model",
+              "text": "A separate neural network, often a copy of the LLM with a 'score' output, learns to give higher scores to preferred answers. It now imitates human judgement at machine speed."
+            },
+            {
+              "title": "4. Reinforcement learning",
+              "text": "The LLM generates answers, the reward model scores them, and an RL algorithm (classically **PPO**) adjusts the LLM to earn higher scores."
+            },
+            {
+              "title": "5. Keep it on a leash",
+              "text": "A **KL penalty** punishes drifting too far from the SFT model. Without it, the model would find weird outputs that fool the reward model."
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Reward hacking",
+          "text": "The reward model is only an **imperfect proxy** for human judgement, and RL is very good at exploiting proxies. Optimise too hard and the model learns tricks the reward model over-rates: longer answers, confident tone, excessive flattery, lots of bullet points. This is **reward hacking**, an instance of Goodhart's law: 'when a measure becomes a target, it ceases to be a good measure'. The KL leash, better reward models and careful evaluation all fight it."
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "Sycophancy in the wild",
+          "text": "People tend to rate agreement and praise highly, so preference training can produce **sycophancy**: telling users what they want to hear. Anthropic researchers documented this across assistants in 2023. In April 2025 OpenAI **rolled back** a GPT-4o update after users noticed it had become excessively flattering, and explained that it had over-weighted short-term user feedback signals such as thumbs-up."
+        },
+        {
+          "type": "heading",
+          "text": "DPO: skip the reward model"
+        },
+        {
+          "type": "text",
+          "text": "RLHF with PPO is powerful but finicky: you're juggling a policy, a reward model, a reference model and unstable RL training. In 2023 Stanford researchers (Rafailov et al.) introduced **Direct Preference Optimization (DPO)**, subtitled 'Your Language Model is Secretly a Reward Model'.\n\nDPO uses the same preference pairs (chosen vs rejected), but trains the LLM **directly** to raise the probability of the chosen answer relative to the rejected one, still anchored to a reference model. There's no separate reward model and no RL loop. It's simpler, cheaper and more stable, and it became hugely popular, especially for open models. Llama 3's post-training used DPO, for example."
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "RLHF (PPO)",
+            "points": [
+              "Trains an explicit reward model",
+              "Uses reinforcement learning to optimise against it",
+              "Can explore new answers during training",
+              "Complex, compute-heavy, can be unstable",
+              "Used by OpenAI for InstructGPT/ChatGPT"
+            ]
+          },
+          "right": {
+            "title": "DPO",
+            "points": [
+              "No separate reward model (it's implicit)",
+              "A simple supervised-style loss on preference pairs",
+              "Learns only from the fixed pairs you collected",
+              "Stable and cheap, easy for open-source teams",
+              "Widely used in open models (e.g. Llama 3, Zephyr)"
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m06-l4-c1",
+            "type": "single",
+            "question": "What is the role of the reward model in RLHF?",
+            "options": [
+              "It generates the final answers users see",
+              "It predicts how much humans would prefer a given answer, providing scores for RL",
+              "It filters the pre-training data",
+              "It stores the KV cache"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "The reward model learns human preferences from comparisons and scores the LLM's outputs during RL. It doesn't produce the answers users see (the policy LLM does), and it's unrelated to data filtering or caching."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Constitutional AI: feedback from principles"
+        },
+        {
+          "type": "text",
+          "text": "Human rating is slow, expensive and inconsistent, and it exposes raters to disturbing content. Anthropic's **Constitutional AI** (Bai et al., December 2022) replaced much of the human harmlessness feedback with **AI feedback guided by a written set of principles**, a 'constitution'.\n\nIt has two phases. In the **supervised phase**, the model critiques and revises its own answers according to the principles, then is fine-tuned on the improved versions. In the **RL phase**, an AI model compares pairs of answers against the constitution, and those AI preferences train a reward model. This is called **RLAIF** (RL from AI Feedback)."
+        },
+        {
+          "type": "diagram",
+          "kind": "cycle",
+          "title": "The Constitutional AI self-improvement loop",
+          "caption": "Principles written in plain language guide critique, revision and AI preference labels, reducing the need for human harm labels.",
+          "center": "Constitution (written principles)",
+          "items": [
+            {
+              "label": "Draft answer",
+              "sub": "model responds to a tricky prompt"
+            },
+            {
+              "label": "Self-critique",
+              "sub": "'Which principle does this violate?'"
+            },
+            {
+              "label": "Revise",
+              "sub": "rewrite to follow the principles"
+            },
+            {
+              "label": "Fine-tune",
+              "sub": "train on the revised answers"
+            },
+            {
+              "label": "AI preference labels",
+              "sub": "RLAIF: AI judges pairs by principles"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Why a written constitution matters",
+          "text": "Values learned from thousands of individual human clicks are implicit and hard to inspect. A constitution makes them **explicit**: you can read it, debate it and change it. Anthropic has published Claude's constitution, drawing on sources like the UN Universal Declaration of Human Rights, and has revised it over time. AI feedback is now standard across labs, often mixed with human data."
+        },
+        {
+          "type": "heading",
+          "text": "The broader toolbox, late 2026"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Method",
+            "Feedback from",
+            "One-line idea"
+          ],
+          "rows": [
+            [
+              "RLHF (PPO)",
+              "Humans → reward model",
+              "RL against a learned model of human preferences"
+            ],
+            [
+              "DPO and variants (IPO, KTO, ORPO, SimPO)",
+              "Preference pairs",
+              "Directly push up preferred answers, no RL loop"
+            ],
+            [
+              "RLAIF / Constitutional AI",
+              "AI judge + written principles",
+              "Scale feedback with models guided by explicit rules"
+            ],
+            [
+              "RLVR (verifiable rewards)",
+              "Automatic checkers",
+              "Reward answers that pass unit tests or match the correct maths result (Lesson 5)"
+            ],
+            [
+              "GRPO",
+              "Any reward, scored within a group",
+              "A cheaper RL algorithm from DeepSeek that compares several samples to each other instead of using a separate value model"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "The alignment tax and over-refusal",
+          "text": "Push harmlessness too hard and you get an assistant that refuses innocent requests ('How do I kill a Python process?' → 'I can't help with violence'). That's **over-refusal**. Labs measure it explicitly now. The trade-off between being maximally helpful and being safe is sometimes called the **alignment tax**, though well-done alignment often makes models *more* useful overall."
+        },
+        {
+          "type": "match",
+          "title": "Match the method",
+          "pairs": [
+            {
+              "left": "Reward model",
+              "right": "Learns to score answers the way humans would"
+            },
+            {
+              "left": "PPO",
+              "right": "The RL algorithm classically used in RLHF"
+            },
+            {
+              "left": "KL penalty",
+              "right": "Keeps the tuned model close to the SFT model"
+            },
+            {
+              "left": "DPO",
+              "right": "Learns from preference pairs with no RL loop"
+            },
+            {
+              "left": "Constitutional AI",
+              "right": "AI feedback guided by written principles"
+            },
+            {
+              "left": "Sycophancy",
+              "right": "Over-agreeing with users to win approval"
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "Suppose raters consistently prefer longer, more detailed answers. What might happen after aggressive preference tuning, and how would you detect and fix it?",
+          "answer": "The reward model learns 'longer = better', and the policy learns to **pad**: verbose answers, unnecessary caveats, repeated summaries. This is a form of reward hacking (and a known issue; 'length bias' is widely documented). To detect it, track answer length over training and run evaluations that control for length, or that ask 'is this as concise as it should be?'. To fix it, add length-controlled comparisons, instruct raters to value concision, penalise length, use a stronger KL leash, or include explicit principles like 'be concise' in an AI-feedback constitution."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "'**RLHF**' is often used loosely for *all* preference tuning, even when the method is DPO. '**Preference data**' or '**chosen/rejected pairs**' is the training set. '**RM**' = reward model. '**Policy**' = the LLM being trained, in RL-speak. '**KL**' (Kullback–Leibler divergence) is the leash. '**RLAIF**', '**CAI**' and '**constitution**' are Anthropic's vocabulary, now widely adopted. '**HHH**' = helpful, honest, harmless. '**Reward hacking**', '**sycophancy**' and '**over-refusal**' are the failure modes everyone watches. '**Alignment**' in a lab means both this product-level tuning and the deeper long-term safety research (Module 12)."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Preference tuning teaches 'better vs worse' from comparisons, which are easier than writing perfect answers.",
+            "RLHF: humans compare answers → a reward model learns their taste → RL (PPO) optimises the LLM, with a KL leash.",
+            "Reward hacking and sycophancy come from optimising an imperfect proxy too hard.",
+            "DPO gets similar benefits from preference pairs directly, with no reward model or RL loop. It's simple and popular.",
+            "Constitutional AI / RLAIF uses AI feedback guided by explicit written principles, making values inspectable.",
+            "The modern toolbox mixes human feedback, AI feedback and verifiable rewards (GRPO/RLVR, next lesson)."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Alignment",
+          "definition": "Making a model's behaviour match intended goals and values: typically helpful, honest and harmless."
+        },
+        {
+          "term": "RLHF",
+          "definition": "Reinforcement Learning from Human Feedback: train a reward model on human preference comparisons, then optimise the LLM against it with RL."
+        },
+        {
+          "term": "Reward model",
+          "definition": "A model trained to predict how strongly humans (or an AI judge) would prefer a given response."
+        },
+        {
+          "term": "PPO",
+          "definition": "Proximal Policy Optimization, the reinforcement-learning algorithm classically used in RLHF."
+        },
+        {
+          "term": "KL penalty",
+          "definition": "A training term that keeps the tuned model from drifting too far from its starting (reference) model."
+        },
+        {
+          "term": "DPO",
+          "definition": "Direct Preference Optimization: trains directly on chosen/rejected answer pairs, with no separate reward model or RL loop."
+        },
+        {
+          "term": "Constitutional AI",
+          "definition": "Anthropic's method where the model critiques and revises its outputs, and AI preference labels are generated, according to written principles."
+        },
+        {
+          "term": "RLAIF",
+          "definition": "Reinforcement Learning from AI Feedback: using AI-generated preference judgements instead of (or alongside) human ones."
+        },
+        {
+          "term": "Reward hacking",
+          "definition": "When a model exploits flaws in the reward signal to score highly without actually being better."
+        },
+        {
+          "term": "Sycophancy",
+          "definition": "A model's tendency to flatter or agree with users rather than be accurate. A known side-effect of preference training."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Illustrating Reinforcement Learning from Human Feedback (RLHF)",
+          "url": "https://huggingface.co/blog/rlhf",
+          "kind": "article",
+          "source": "Hugging Face",
+          "minutes": 20,
+          "note": "The clearest illustrated overview of the three RLHF stages, including the KL penalty."
+        },
+        {
+          "title": "Constitutional AI: Harmlessness from AI Feedback",
+          "url": "https://www.anthropic.com/research/constitutional-ai-harmlessness-from-ai-feedback",
+          "kind": "paper",
+          "source": "Anthropic",
+          "minutes": 15,
+          "note": "The original Constitutional AI research. Read the summary and the two-phase diagram."
+        },
+        {
+          "title": "Claude's Constitution",
+          "url": "https://www.anthropic.com/news/claudes-constitution",
+          "kind": "article",
+          "source": "Anthropic",
+          "minutes": 15,
+          "note": "See what a real AI constitution looks like and how it's used."
+        },
+        {
+          "title": "Direct Preference Optimization: Your Language Model is Secretly a Reward Model",
+          "url": "https://arxiv.org/abs/2305.18290",
+          "kind": "paper",
+          "source": "Rafailov et al. (2023)",
+          "minutes": 10,
+          "note": "Read the abstract to see why DPO caught on so fast."
+        },
+        {
+          "title": "Reinforcement Learning from Human Feedback (book)",
+          "url": "https://rlhfbook.com/",
+          "kind": "book",
+          "source": "Nathan Lambert",
+          "minutes": 60,
+          "note": "A free online book covering the whole post-training landscape. Dip into the introduction and overview chapters."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m06-l4-q1",
+          "type": "single",
+          "question": "Why do RLHF pipelines collect comparisons ('A is better than B') instead of asking humans to write perfect answers?",
+          "options": [
+            "Comparisons are easier and more consistent for humans to provide, and scale better",
+            "Writing answers is impossible for humans",
+            "Comparisons don't need any human involvement",
+            "Models can't learn from written answers"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "Judging is easier than creating, and comparisons capture nuanced preferences. Humans can write answers (that's SFT data), comparisons do involve humans in RLHF, and models learn from written answers all the time."
+        },
+        {
+          "id": "m06-l4-q2",
+          "type": "single",
+          "question": "After heavy preference tuning, a model starts praising every user idea as 'brilliant'. What is this failure mode called?",
+          "options": [
+            "Hallucination",
+            "Sycophancy",
+            "Overfitting",
+            "Quantization error"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Sycophancy: optimising for approval leads to flattery and agreement. Hallucination is making up facts, overfitting is memorising training data, and quantization error relates to compression."
+        },
+        {
+          "id": "m06-l4-q3",
+          "type": "single",
+          "question": "What is the key practical difference between DPO and classic RLHF?",
+          "options": [
+            "DPO uses no human preference data",
+            "DPO trains directly on preference pairs without a separate reward model or RL loop",
+            "DPO only works on image models",
+            "DPO happens during pre-training"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "DPO uses the same kind of preference pairs, but skips the explicit reward model and RL, which makes it simpler and more stable. It's a post-training method for language models."
+        },
+        {
+          "id": "m06-l4-q4",
+          "type": "multi",
+          "question": "Which statements about Constitutional AI are correct? (Select all that apply.)",
+          "options": [
+            "It uses a written set of principles to guide feedback",
+            "The model critiques and revises its own outputs in a supervised phase",
+            "AI-generated preference labels are used in an RL phase (RLAIF)",
+            "It removes the need for any pre-training"
+          ],
+          "answer": [
+            0,
+            1,
+            2
+          ],
+          "explanation": "CAI = principles + self-critique/revision + RL from AI feedback. It's a post-training method and still requires a pre-trained model."
+        },
+        {
+          "id": "m06-l4-q5",
+          "type": "single",
+          "question": "In RLHF, what does the KL penalty protect against?",
+          "options": [
+            "Running out of GPU memory",
+            "The model drifting into strange outputs that exploit the reward model",
+            "Users sending too many requests",
+            "Tokens being split incorrectly"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "The KL penalty keeps the policy close to the reference (SFT) model, limiting reward hacking and degenerate text. It has nothing to do with memory, traffic or tokenisation."
+        }
+      ]
+    },
+    {
+      "id": "m06-l5",
+      "title": "Reasoning Models: Chain-of-Thought and Test-Time Compute",
+      "subtitle": "Why letting a model 'think' before answering became the biggest shift since ChatGPT.",
+      "minutes": 30,
+      "objectives": [
+        "Explain chain-of-thought (CoT) and why writing out intermediate steps helps an LLM",
+        "Define test-time (inference-time) compute and contrast it with train-time compute",
+        "Describe how reasoning models are trained with RL on verifiable rewards (o1, DeepSeek-R1)",
+        "Weigh the trade-offs of 'thinking' models: cost, latency, overthinking, faithfulness of the visible reasoning"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Ask a model: 'A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball. How much is the ball?' A model that blurts out the first token that comes to mind may say **10 cents**, the same trap many humans fall into. The answer is 5 cents.\n\nLet the model work it out step by step first and it gets it right far more often. In September 2024, OpenAI's **o1** turned this trick into a new kind of model, trained to think at length before answering. By 2025 every frontier lab had a '**reasoning model**' or a 'thinking' mode. This lesson explains why that works."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Mental maths vs scratch paper",
+          "text": "Multiply 47 × 38 in your head instantly: hard. Do it on scratch paper, 47 × 30 = 1,410, 47 × 8 = 376, total 1,786: easy. Your brain didn't get smarter; you gave it **working memory and more steps**.\n\nAn LLM does a fixed amount of computation per token. It can't 'think harder' about a single token. But every token it writes becomes input for the next one, so writing out reasoning is literally the model **using the context window as scratch paper**."
+        },
+        {
+          "type": "heading",
+          "text": "Chain-of-thought: show your work"
+        },
+        {
+          "type": "text",
+          "text": "In 2022 Google researchers (Wei et al.) showed that including worked examples with step-by-step reasoning in the prompt, which they called **chain-of-thought (CoT) prompting**, dramatically improved large models on maths and logic. Months later, Kojima et al. found that just adding '**Let's think step by step**' had a similar effect, with no examples needed.\n\nWhy it works: each reasoning token adds a full forward pass through the model, which means more computation spent on the problem. Intermediate results get written down, so the model doesn't have to hold everything 'in its head' at once."
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Direct answer",
+            "points": [
+              "Q → answer in a few tokens",
+              "Fixed, small amount of computation",
+              "Fast and cheap",
+              "Fails on multi-step problems",
+              "Fine for lookups, chit-chat, simple rewrites"
+            ]
+          },
+          "right": {
+            "title": "Chain-of-thought",
+            "points": [
+              "Q → reasoning steps → answer",
+              "Computation grows with the length of the reasoning",
+              "Slower, more output tokens",
+              "Much better on maths, logic, code and planning",
+              "Lets you (sometimes) see how it got there"
+            ]
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Test-time compute: a new scaling dial"
+        },
+        {
+          "type": "text",
+          "text": "Lesson 2 was about **train-time compute**: bigger models and more data. Reasoning models add a second dial, **test-time compute** (also called inference-time compute): spend more computation *when answering*, by generating longer reasoning, trying several solutions, or checking work.\n\nOpenAI's o1 announcement showed accuracy rising **smoothly with both** train-time RL compute and test-time thinking compute. On the AIME 2024 maths competition, GPT-4o solved about 12% of problems, while o1 solved about 74% with a single attempt per problem."
+        },
+        {
+          "type": "linechart",
+          "title": "More thinking, better answers (on hard problems)",
+          "caption": "Stylised from published results such as OpenAI's o1 report: accuracy on hard maths climbs roughly with the log of the reasoning budget, then flattens. On easy questions, extra thinking adds little.",
+          "xLabel": "Thinking budget (tokens, log scale: 1 = 1k, 2 = 10k, 3 = 100k)",
+          "yLabel": "Accuracy on hard maths (%)",
+          "series": [
+            {
+              "name": "Hard problems",
+              "points": [
+                [
+                  0,
+                  15
+                ],
+                [
+                  0.5,
+                  30
+                ],
+                [
+                  1,
+                  45
+                ],
+                [
+                  1.5,
+                  58
+                ],
+                [
+                  2,
+                  68
+                ],
+                [
+                  2.5,
+                  74
+                ],
+                [
+                  3,
+                  77
+                ]
+              ]
+            },
+            {
+              "name": "Easy problems",
+              "points": [
+                [
+                  0,
+                  88
+                ],
+                [
+                  0.5,
+                  90
+                ],
+                [
+                  1,
+                  91
+                ],
+                [
+                  1.5,
+                  91
+                ],
+                [
+                  2,
+                  91.5
+                ],
+                [
+                  2.5,
+                  91.5
+                ],
+                [
+                  3,
+                  91.5
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Test-time technique",
+            "Idea"
+          ],
+          "rows": [
+            [
+              "Long chain-of-thought",
+              "Think for thousands of tokens before answering: explore, backtrack, verify"
+            ],
+            [
+              "Self-consistency (majority vote)",
+              "Sample many reasoning paths and pick the most common final answer (Wang et al., 2022)"
+            ],
+            [
+              "Best-of-N + verifier",
+              "Generate N answers and let a scorer or test suite pick the best"
+            ],
+            [
+              "Process reward models",
+              "Score each reasoning *step*, not just the final answer, to guide the search"
+            ],
+            [
+              "Parallel thinking",
+              "Run several reasoning threads at once and combine them (used in 'deep think' or 'pro' modes)"
+            ]
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "How reasoning models are trained"
+        },
+        {
+          "type": "text",
+          "text": "Prompting for CoT works, but models trained with RL to reason work much better. The key idea is **reinforcement learning on verifiable rewards (RLVR)**: give the model problems with checkable answers (maths with known results, code with unit tests, logic puzzles), let it generate long reasoning, and **reward only correct final answers**. Over many rounds, whatever reasoning habits lead to correct answers get reinforced.\n\nIn January 2025 the Chinese lab **DeepSeek** released **R1** with open weights (MIT license) and a paper explaining the recipe. It matched o1 on many benchmarks and briefly rattled tech stocks."
+        },
+        {
+          "type": "steps",
+          "title": "The DeepSeek-R1 recipe (simplified)",
+          "steps": [
+            {
+              "title": "R1-Zero: pure RL",
+              "text": "Start from the base model (DeepSeek-V3) with no SFT, and apply RL with rule-based rewards: correct answer + correct format. Using the **GRPO** algorithm, the model learned on its own to reason for longer, re-check work and backtrack. The paper describes an '**aha moment**' where the model learns to say, in effect, 'wait, let me reconsider'."
+            },
+            {
+              "title": "Fix readability",
+              "text": "R1-Zero's reasoning mixed languages and was messy. So they collected a small 'cold-start' set of clean long-CoT examples and did SFT first."
+            },
+            {
+              "title": "Reasoning RL",
+              "text": "Large-scale RL on maths, code and logic with verifiable rewards."
+            },
+            {
+              "title": "Broaden",
+              "text": "Generate lots of good reasoning traces, mix in general SFT data, and do a final round of RL for helpfulness and harmlessness."
+            },
+            {
+              "title": "Distil",
+              "text": "Fine-tune smaller Qwen and Llama models (1.5B–70B) on R1's reasoning traces. These distilled models reasoned far better than their size suggests (more on distillation in Lesson 6)."
+            }
+          ]
+        },
+        {
+          "type": "diagram",
+          "kind": "cycle",
+          "title": "RL with verifiable rewards",
+          "caption": "No human labels per answer. An automatic checker provides the reward, so training can scale to millions of problems.",
+          "center": "Reasoning model",
+          "items": [
+            {
+              "label": "Problem",
+              "sub": "maths / code / logic"
+            },
+            {
+              "label": "Think",
+              "sub": "long chain-of-thought"
+            },
+            {
+              "label": "Answer",
+              "sub": "final result or code"
+            },
+            {
+              "label": "Verify",
+              "sub": "checker / unit tests"
+            },
+            {
+              "label": "Update",
+              "sub": "reinforce what worked (e.g. GRPO)"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m06-l5-c1",
+            "type": "single",
+            "question": "What does 'test-time compute' refer to?",
+            "options": [
+              "Compute used to run the benchmark test suite",
+              "Extra computation spent while answering a query, e.g. longer reasoning or sampling multiple solutions",
+              "Compute used during pre-training",
+              "The time it takes to download a model"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "Test-time (inference-time) compute is spent at answer time. Pre-training compute is train-time compute. It isn't about running benchmarks or download speed."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "The 2024–2026 timeline"
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "From a prompting trick to a model category",
+          "caption": "Reasoning went from a prompt phrase to a trained capability offered by every frontier lab.",
+          "items": [
+            {
+              "label": "2022: CoT prompting",
+              "sub": "Wei et al.; 'Let's think step by step'"
+            },
+            {
+              "label": "Sep 2024: OpenAI o1",
+              "sub": "RL-trained hidden reasoning"
+            },
+            {
+              "label": "Jan 2025: DeepSeek-R1",
+              "sub": "open weights + published recipe"
+            },
+            {
+              "label": "2025: hybrid models",
+              "sub": "Claude 3.7+, Gemini 2.5, GPT-5"
+            },
+            {
+              "label": "2026: default",
+              "sub": "adjustable thinking everywhere"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "By late 2026 the separate 'reasoning model' is merging into **hybrid models** that decide (or let you decide) how much to think. Anthropic introduced **extended thinking** with Claude 3.7 Sonnet (February 2025) and a **thinking budget** in tokens. OpenAI exposes **reasoning effort** (low/medium/high). GPT-5 (August 2025) routes between fast and thinking modes automatically. Google's Gemini 2.5 introduced thinking budgets too."
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Thinking isn't free, or always honest",
+          "text": "**Cost**: reasoning tokens are usually billed as output tokens, even when hidden from you, so a short answer can cost thousands of tokens. **Latency**: users may wait seconds to minutes. **Overthinking**: models can burn thousands of tokens on '2 + 2'. **Faithfulness**: the visible reasoning isn't guaranteed to be the real cause of the answer. Anthropic's 2025 research ('Reasoning models don't always say what they think') found that models often used hints without mentioning them in their chain of thought."
+        },
+        {
+          "type": "match",
+          "title": "Match the term",
+          "pairs": [
+            {
+              "left": "Chain-of-thought",
+              "right": "Writing intermediate reasoning steps before the answer"
+            },
+            {
+              "left": "Self-consistency",
+              "right": "Majority vote over many sampled reasoning paths"
+            },
+            {
+              "left": "RLVR",
+              "right": "RL rewarding answers an automatic checker can verify"
+            },
+            {
+              "left": "GRPO",
+              "right": "DeepSeek's RL algorithm comparing a group of samples"
+            },
+            {
+              "left": "Thinking budget",
+              "right": "A cap on how many tokens the model may spend reasoning"
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "You're building two features: (a) autocomplete suggestions while a user types a message, and (b) an assistant that reviews a pull request for concurrency bugs. Should either use a reasoning model or high thinking effort? Why?",
+          "answer": "(a) **No.** Autocomplete needs very low latency and low cost, and the task is shallow pattern-matching; thinking would add delay for no benefit. Use a small, fast model with no reasoning. (b) **Yes, probably.** Concurrency bugs require multi-step analysis (tracing threads, interleavings, lock order), which is exactly where test-time compute pays off, and a review can take 30 seconds. Set a sensible thinking budget, and still validate findings, since reasoning traces can be wrong or unfaithful."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "'**Reasoning model**', '**thinking model**' and '**o-series**' are the common labels. '**CoT**' is chain-of-thought. '**Test-time compute**' or '**inference-time scaling**' is the new scaling axis ('they're scaling test-time compute'). '**Thinking tokens**' or '**reasoning tokens**' are the hidden or visible scratchpad. '**Reasoning effort: high**' and '**thinking budget: 16k**' are API knobs. '**RLVR**', '**GRPO**' and '**verifiers**' are training vocabulary. '**Aha moment**' references R1-Zero. '**Overthinking**' and '**CoT faithfulness**' are the known caveats. 'Is it really reasoning or pattern-matching?' is a debate you'll hear often."
+        },
+        {
+          "type": "flashcards",
+          "title": "Reasoning-model flashcards",
+          "cards": [
+            {
+              "front": "Why does chain-of-thought help?",
+              "back": "Each written token adds computation and stores intermediate results, so the context acts as scratch paper."
+            },
+            {
+              "front": "Test-time compute",
+              "back": "Computation spent at answer time (longer reasoning, multiple samples), as opposed to during training."
+            },
+            {
+              "front": "OpenAI o1 (Sep 2024)",
+              "back": "The first widely released RL-trained reasoning model, with hidden chain-of-thought."
+            },
+            {
+              "front": "DeepSeek-R1 (Jan 2025)",
+              "back": "An open-weights reasoning model with a published RL recipe (GRPO, verifiable rewards) and distilled small versions."
+            },
+            {
+              "front": "RLVR",
+              "back": "Reinforcement learning with verifiable rewards: reward correct, automatically checkable answers."
+            },
+            {
+              "front": "CoT faithfulness",
+              "back": "Whether the written reasoning truly reflects how the model reached its answer. Not guaranteed."
+            }
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Chain-of-thought works because each written token adds computation and acts as working memory.",
+            "Test-time compute is a second scaling dial: spend more at answer time and get better results on hard problems.",
+            "Reasoning models are trained with RL on verifiable rewards (maths answers, unit tests). DeepSeek-R1 published an open recipe using GRPO.",
+            "Timeline: CoT prompting (2022) → o1 (2024) → R1 and hybrid thinking models (2025) → adjustable thinking as standard (2026).",
+            "Trade-offs: more tokens, cost and latency, possible overthinking, and visible reasoning that may not be faithful.",
+            "Use thinking for multi-step, high-stakes tasks. Skip it for fast, shallow ones."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Chain-of-thought (CoT)",
+          "definition": "Having a model write out intermediate reasoning steps before its final answer, which improves multi-step problem solving."
+        },
+        {
+          "term": "Reasoning model",
+          "definition": "An LLM trained (usually with RL) to produce long internal reasoning before answering, e.g. OpenAI o-series, DeepSeek-R1, Claude with extended thinking."
+        },
+        {
+          "term": "Test-time compute",
+          "definition": "Computation spent while answering a query, such as longer reasoning or multiple attempts. Also called inference-time compute."
+        },
+        {
+          "term": "Self-consistency",
+          "definition": "Sampling several reasoning paths and choosing the most common final answer."
+        },
+        {
+          "term": "RLVR",
+          "definition": "Reinforcement Learning with Verifiable Rewards: rewarding answers that an automatic checker confirms are correct."
+        },
+        {
+          "term": "GRPO",
+          "definition": "Group Relative Policy Optimization: an efficient RL algorithm from DeepSeek that scores each sample relative to a group of samples for the same prompt."
+        },
+        {
+          "term": "Thinking budget / reasoning effort",
+          "definition": "API settings that limit or tune how much a model reasons before answering."
+        },
+        {
+          "term": "Process reward model",
+          "definition": "A model that scores each step of a reasoning chain rather than only the final answer."
+        },
+        {
+          "term": "CoT faithfulness",
+          "definition": "The degree to which a model's written reasoning reflects the actual process behind its answer."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Understanding Reasoning LLMs",
+          "url": "https://magazine.sebastianraschka.com/p/understanding-reasoning-llms",
+          "kind": "article",
+          "source": "Sebastian Raschka",
+          "minutes": 30,
+          "note": "A clear map of the four main ways to build reasoning models, with DeepSeek-R1 as the case study."
+        },
+        {
+          "title": "Learning to Reason with LLMs",
+          "url": "https://openai.com/index/learning-to-reason-with-llms/",
+          "kind": "article",
+          "source": "OpenAI",
+          "minutes": 15,
+          "note": "The o1 announcement, with the famous train-time vs test-time compute plots."
+        },
+        {
+          "title": "The Illustrated DeepSeek-R1",
+          "url": "https://newsletter.languagemodels.co/p/the-illustrated-deepseek-r1",
+          "kind": "article",
+          "source": "Jay Alammar",
+          "minutes": 20,
+          "note": "A visual explainer of the R1 training pipeline."
+        },
+        {
+          "title": "Why We Think",
+          "url": "https://lilianweng.github.io/posts/2025-05-01-thinking/",
+          "kind": "article",
+          "source": "Lilian Weng",
+          "minutes": 45,
+          "note": "A deep survey of test-time compute and chain-of-thought research. Read the intro and the 'Motivation' section."
+        },
+        {
+          "title": "Reasoning models don't always say what they think",
+          "url": "https://www.anthropic.com/research/reasoning-models-dont-say-think",
+          "kind": "article",
+          "source": "Anthropic",
+          "minutes": 10,
+          "note": "Research on CoT faithfulness: why visible reasoning isn't a guaranteed window into the model."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m06-l5-q1",
+          "type": "single",
+          "question": "Why does chain-of-thought improve accuracy on multi-step problems?",
+          "options": [
+            "It gives the model access to the internet",
+            "Each generated reasoning token adds computation and stores intermediate results the model can build on",
+            "It retrains the model's weights during the conversation",
+            "It makes the model use a bigger vocabulary"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "CoT turns the context into scratch paper and spends more forward passes on the problem. No internet access, no weight updates at chat time, and the vocabulary doesn't change."
+        },
+        {
+          "id": "m06-l5-q2",
+          "type": "single",
+          "question": "What made the DeepSeek-R1 release (January 2025) especially significant?",
+          "options": [
+            "It was the first model ever to use transformers",
+            "It matched leading reasoning models with open weights and a published RL training recipe",
+            "It required no GPUs to train",
+            "It was trained only on human-written chain-of-thought"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "R1 openly showed that RL with verifiable rewards (GRPO) could produce o1-class reasoning, and released the weights under MIT. It still used GPUs, transformers are from 2017, and R1-Zero notably learned reasoning from RL without human CoT data."
+        },
+        {
+          "id": "m06-l5-q3",
+          "type": "multi",
+          "question": "Which are real downsides or caveats of reasoning models? (Select all that apply.)",
+          "options": [
+            "Higher cost, because reasoning tokens are billed",
+            "Higher latency before the answer",
+            "Visible reasoning may not faithfully reflect how the answer was produced",
+            "They can't answer simple questions at all"
+          ],
+          "answer": [
+            0,
+            1,
+            2
+          ],
+          "explanation": "Cost, latency and CoT faithfulness are genuine caveats. They can answer simple questions, but may overthink them, wasting tokens."
+        },
+        {
+          "id": "m06-l5-q4",
+          "type": "truefalse",
+          "question": "In RL with verifiable rewards, a human must rate every single answer the model produces during training.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. The point of verifiable rewards is that an automatic checker (correct maths result, passing unit tests) provides the reward, which is what lets training scale."
+        },
+        {
+          "id": "m06-l5-q5",
+          "type": "single",
+          "question": "Your app classifies support tickets into 5 categories in real time. A colleague suggests switching to maximum reasoning effort. Best response?",
+          "options": [
+            "Agree: more thinking is always better",
+            "Push back: it's a shallow, latency-sensitive task, so extra thinking adds cost and delay with little gain",
+            "Agree: reasoning models are cheaper",
+            "Push back: reasoning models can't classify text"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Test-time compute helps on hard, multi-step problems. Simple classification gains little and pays in latency and tokens. Reasoning models are usually more expensive per answer, and they can classify, just wastefully."
+        }
+      ]
+    },
+    {
+      "id": "m06-l6",
+      "title": "Fine-Tuning, LoRA, Distillation and Quantization",
+      "subtitle": "How to adapt a giant model cheaply, and shrink it until it fits on a laptop or a phone.",
+      "minutes": 30,
+      "objectives": [
+        "Contrast full fine-tuning with parameter-efficient fine-tuning (PEFT), and explain LoRA and QLoRA intuitively",
+        "Explain knowledge distillation: teacher, student, and why small models got so good",
+        "Explain quantization (FP16 → INT8 → 4-bit) and do quick memory maths for a model",
+        "Decide when to prompt, retrieve, fine-tune, distil or quantize"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "You've seen how labs build frontier models with thousands of GPUs. But most teams don't build models. They **adapt** and **shrink** existing ones: teach an open model their domain or format, make a cheaper model behave like an expensive one, or squeeze a model onto a laptop or phone.\n\nAs a mobile engineer you'll find this lesson especially practical. The same techniques power on-device AI like **Gemini Nano** on Android and **Apple's on-device foundation model**."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Four ways to upgrade a car",
+          "text": "**Full fine-tuning** is rebuilding the whole engine: powerful, expensive, and you need a full garage. **LoRA** is bolting on a small tuning chip that changes performance without touching the engine; you can swap chips per race. **Distillation** is having a champion driver coach a rookie in a smaller car until the rookie drives almost as well. **Quantization** is swapping heavy steel parts for lighter alloy: slightly less precise, much lighter, still drives fine."
+        },
+        {
+          "type": "heading",
+          "text": "Full fine-tuning vs parameter-efficient fine-tuning"
+        },
+        {
+          "type": "text",
+          "text": "**Full fine-tuning** updates *every* weight. For a 70B model, that means storing the weights, their gradients and optimiser state: many times the model's size in GPU memory, which takes a cluster. You also end up with a whole new 140 GB copy per task, and you risk **catastrophic forgetting**, where the model loses general skills while learning the new task.\n\n**Parameter-efficient fine-tuning (PEFT)** freezes the original weights and trains a **tiny number of extra parameters** instead. The most popular PEFT method by far is **LoRA**."
+        },
+        {
+          "type": "heading",
+          "text": "LoRA: small low-rank patches"
+        },
+        {
+          "type": "text",
+          "text": "**LoRA (Low-Rank Adaptation)**, from Microsoft researchers (Hu et al., 2021), is based on an observation: the *change* needed to adapt a model to a task is surprisingly 'simple'. It can be captured by two skinny matrices instead of a full-sized one.\n\nSo LoRA freezes each big weight matrix and adds a small side-path of two thin matrices whose product is the update. Only those are trained. For GPT-3 175B, the paper reported **~10,000× fewer trainable parameters** and **~3× less GPU memory** than full fine-tuning, with comparable quality. After training, the patch can be **merged** into the weights (no extra latency) or kept separate and swapped."
+        },
+        {
+          "type": "diagram",
+          "kind": "graph",
+          "title": "LoRA: frozen weights + a tiny trainable side-path",
+          "caption": "The big matrix W stays frozen. Two thin matrices (A shrinks, B expands) learn the task-specific change. Their output is added to W's output.",
+          "height": 70,
+          "nodes": [
+            {
+              "id": "in",
+              "label": "Input",
+              "sub": "token vector",
+              "x": 8,
+              "y": 50
+            },
+            {
+              "id": "w",
+              "label": "Frozen W",
+              "sub": "e.g. 8192 × 8192",
+              "x": 45,
+              "y": 20
+            },
+            {
+              "id": "a",
+              "label": "LoRA A",
+              "sub": "trainable, shrink to r=16",
+              "x": 35,
+              "y": 80
+            },
+            {
+              "id": "b",
+              "label": "LoRA B",
+              "sub": "trainable, expand back",
+              "x": 62,
+              "y": 80
+            },
+            {
+              "id": "out",
+              "label": "Output = W·x + B·A·x",
+              "x": 88,
+              "y": 50
+            }
+          ],
+          "edges": [
+            {
+              "from": "in",
+              "to": "w"
+            },
+            {
+              "from": "in",
+              "to": "a",
+              "dashed": true
+            },
+            {
+              "from": "a",
+              "to": "b",
+              "dashed": true
+            },
+            {
+              "from": "w",
+              "to": "out"
+            },
+            {
+              "from": "b",
+              "to": "out",
+              "dashed": true,
+              "label": "add"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "The numbers for one matrix",
+          "text": "One 8,192 × 8,192 matrix holds about **67 million** weights. A LoRA patch with rank r = 16 adds two thin matrices: 8,192 × 16 + 16 × 8,192 ≈ **262 thousand** weights, about 0.4% of the original. A finished LoRA adapter for a 7–8B model is often just **tens of megabytes**, versus ~16 GB for the full model. Serving engines can keep one base model in memory and hot-swap **hundreds of adapters** per customer or task."
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "QLoRA: fine-tune big models on one GPU",
+          "text": "**QLoRA** (Dettmers et al., 2023) combines LoRA with a **4-bit quantized** frozen base model (more on quantization below). It made it possible to fine-tune a **65B** model on a **single 48 GB GPU**. Their Guanaco model reached about 99% of ChatGPT's level on the Vicuna benchmark of the time. QLoRA is a big reason the open-source fine-tuning scene exploded."
+        },
+        {
+          "type": "heading",
+          "text": "Distillation: a teacher trains a student"
+        },
+        {
+          "type": "text",
+          "text": "**Knowledge distillation** (Hinton, Vinyals & Dean, 2015) trains a small **student** model to imitate a large **teacher**. The classic version trains the student on the teacher's full probability distributions ('soft labels'), not just the right answer. 'Cat 80%, dog 15%, fox 5%' teaches more than 'cat'. Hinton called that extra signal '**dark knowledge**'.\n\nWith LLMs, the most common form is simpler: the teacher **generates lots of high-quality outputs** (answers, reasoning traces) and the student is fine-tuned on them. DeepSeek's distilled R1 models, Google's smaller Gemma models and Meta's Llama 3.2 1B/3B all used forms of distillation from bigger models."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "Distillation pipeline (LLM era)",
+          "caption": "A big, expensive teacher's knowledge is transferred into a small, cheap student.",
+          "items": [
+            {
+              "label": "Prompts",
+              "sub": "diverse tasks, maybe millions"
+            },
+            {
+              "label": "Teacher model",
+              "sub": "large, slow, strong"
+            },
+            {
+              "label": "Outputs / soft labels",
+              "sub": "answers, reasoning, probabilities"
+            },
+            {
+              "label": "Train student",
+              "sub": "small model imitates teacher"
+            },
+            {
+              "label": "Small, fast model",
+              "sub": "much of the quality, a fraction of the cost"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Distillation and terms of service",
+          "text": "Most commercial API terms **forbid using outputs to train competing models**. In early 2025 OpenAI publicly suggested some rivals had distilled from its models, and the topic remains contentious. Distilling from open-weights models with permissive licences, or from your own models, is the clean path. Always check the licence."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m06-l6-c1",
+            "type": "single",
+            "question": "Your team needs 40 different task-specific variants of one 8B model, served cheaply from one GPU. What's the most practical approach?",
+            "options": [
+              "Full fine-tune 40 separate copies of the model",
+              "Train 40 LoRA adapters and hot-swap them on one shared base model",
+              "Pre-train 40 new models from scratch",
+              "Quantize the model 40 times"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "LoRA adapters are tiny (megabytes) and can share one base model in memory. Forty full copies would need ~640 GB, pre-training is absurdly expensive, and quantization shrinks a model but doesn't specialise it."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Quantization: fewer bits per weight"
+        },
+        {
+          "type": "text",
+          "text": "Each weight is a number, usually stored as a 16-bit float (**FP16** or **BF16**) for inference. **Quantization** stores weights with fewer bits: 8-bit (**INT8/FP8**), 4-bit, even lower. This is like reducing a photo's colour depth: the image is slightly less precise but much smaller.\n\nIt shrinks memory and speeds up inference, because LLM decoding is limited by memory bandwidth (Module 5, Lesson 6): fewer bytes to move means more tokens per second. Good 8-bit quantization is nearly lossless. 4-bit usually costs a little quality. Below about 3 bits, quality drops noticeably unless special techniques are used."
+        },
+        {
+          "type": "barchart",
+          "title": "Memory for a 70B model's weights",
+          "caption": "Bytes per weight × 70 billion. Real files add some overhead, and you still need room for the KV cache. 4-bit makes 70B feasible on a high-end workstation or a 64 GB+ Mac.",
+          "unit": "GB",
+          "bars": [
+            {
+              "label": "FP32 (4 bytes)",
+              "value": 280
+            },
+            {
+              "label": "FP16/BF16 (2 bytes)",
+              "value": 140
+            },
+            {
+              "label": "INT8/FP8 (1 byte)",
+              "value": 70
+            },
+            {
+              "label": "4-bit (0.5 byte)",
+              "value": 35
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Name you'll see",
+            "What it is"
+          ],
+          "rows": [
+            [
+              "GGUF",
+              "The file format of llama.cpp, used by Ollama and LM Studio, with labels like Q4_K_M or Q8_0 for quant levels"
+            ],
+            [
+              "GPTQ / AWQ",
+              "Popular post-training 4-bit methods for GPU inference that use sample data to limit quality loss"
+            ],
+            [
+              "bitsandbytes / NF4",
+              "Hugging Face's on-the-fly 8/4-bit quantization. NF4 is the 4-bit format from QLoRA"
+            ],
+            [
+              "FP8",
+              "An 8-bit floating-point format supported by recent NVIDIA GPUs, used even for training (e.g. DeepSeek-V3)"
+            ],
+            [
+              "MLX",
+              "Apple's framework for running (quantized) models efficiently on Apple silicon"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "On-device AI is all of this combined",
+          "text": "Apple's 2024 on-device foundation model (~3B parameters) used mixed low-bit quantization averaging under 4 bits per weight, plus swappable **LoRA adapters** for features like summarisation and writing tools. Google's **Gemini Nano** runs on Android through AICore. Small models trained by distillation, quantized to 4 bits and specialised with LoRA: that's the on-device recipe. Module 12 returns to small language models."
+        },
+        {
+          "type": "heading",
+          "text": "Choosing the right tool"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Goal",
+            "Reach for first",
+            "Why"
+          ],
+          "rows": [
+            [
+              "Change tone, format or style",
+              "Prompting, then LoRA/SFT if needed",
+              "Behaviour is what fine-tuning teaches best"
+            ],
+            [
+              "Know private or fresh facts",
+              "RAG (Module 9)",
+              "Fine-tuning absorbs facts poorly and goes stale"
+            ],
+            [
+              "Cut cost and latency at the same quality",
+              "Distil into a smaller model",
+              "Teach a small model your specific task"
+            ],
+            [
+              "Run on a laptop or phone",
+              "Quantize (+ small/distilled model)",
+              "Fewer bits, smaller memory, faster decoding"
+            ],
+            [
+              "Narrow, high-volume task (e.g. extraction)",
+              "LoRA on a small open model",
+              "Cheap, fast, consistent, private"
+            ]
+          ]
+        },
+        {
+          "type": "order",
+          "title": "The sensible escalation ladder",
+          "prompt": "Order these from what to try first to what to try last when adapting an LLM to your product.",
+          "items": [
+            "Better prompting (instructions, examples)",
+            "Add retrieval of relevant documents (RAG)",
+            "Parameter-efficient fine-tuning (LoRA) on your examples",
+            "Distil into a smaller custom model for cost and latency",
+            "Full fine-tuning or continued pre-training"
+          ]
+        },
+        {
+          "type": "match",
+          "title": "Technique → what it changes",
+          "pairs": [
+            {
+              "left": "LoRA",
+              "right": "Adds small trainable low-rank matrices; base weights frozen"
+            },
+            {
+              "left": "QLoRA",
+              "right": "LoRA on top of a 4-bit quantized base model"
+            },
+            {
+              "left": "Distillation",
+              "right": "A small student learns to imitate a large teacher"
+            },
+            {
+              "left": "Quantization",
+              "right": "Stores weights in fewer bits to save memory"
+            },
+            {
+              "left": "Full fine-tuning",
+              "right": "Updates every weight in the model"
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "You want an offline Android feature that extracts dates, amounts and merchants from receipt text. Sketch how you'd combine distillation, LoRA and quantization.",
+          "answer": "1) Use a large frontier model (the **teacher**, with a licence that allows this, or your own labelled data) to produce high-quality extractions for thousands of example receipts. 2) Pick a small open model (~1–3B) and **LoRA fine-tune** it on those pairs. That's distillation in practice: the student learns the task from the teacher's outputs. 3) **Quantize** the result to 4 bits (e.g. GGUF or a mobile runtime format) so it fits in a few hundred MB to ~2 GB of RAM and runs fast on device. 4) Evaluate it against a held-out set. Narrow tasks like extraction are where small, specialised models shine."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "'**FT**' = fine-tune. '**PEFT**' is the umbrella term, and also Hugging Face's library name. '**LoRA**' is pronounced 'lora', and an '**adapter**' is the trained LoRA file. '**Rank**' (r=8, 16, 64) is the adapter's size. '**Merge the adapter**' means bake it into the weights. '**Q4**', '**4-bit**', '**Q4_K_M**', '**GGUF**' and '**AWQ**' are quantization talk ('the Q4 runs fine on my M3'). '**Distilled**' (e.g. 'R1-Distill-Qwen-7B') means trained from a bigger teacher. '**Catastrophic forgetting**' is the fine-tuning risk. '**SLM**' = small language model. '**Open weights**' = downloadable models you can fine-tune (Module 7)."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Full fine-tuning updates every weight: powerful, but expensive and prone to catastrophic forgetting.",
+            "LoRA freezes the model and trains tiny low-rank patches (~10,000× fewer trainable parameters for GPT-3). Adapters are small and swappable.",
+            "QLoRA = LoRA on a 4-bit base, so big models can be fine-tuned on a single GPU.",
+            "Distillation transfers a big teacher's skill into a small student, via soft labels or generated outputs.",
+            "Quantization stores weights in fewer bits: 70B goes from 140 GB (FP16) to ~35 GB (4-bit), and decoding gets faster.",
+            "Fine-tune for how (behaviour, format), retrieve for what (facts), distil and quantize for cost and devices."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Fine-tuning",
+          "definition": "Further training a pre-trained model on a smaller, task-specific dataset to adapt its behaviour."
+        },
+        {
+          "term": "PEFT",
+          "definition": "Parameter-Efficient Fine-Tuning: adapting a model by training only a small number of added or selected parameters."
+        },
+        {
+          "term": "LoRA",
+          "definition": "Low-Rank Adaptation: freezes the model and learns small low-rank matrices that add a task-specific update to its weights."
+        },
+        {
+          "term": "Adapter",
+          "definition": "A small set of trained extra weights (e.g. a LoRA) that specialises a frozen base model, and can be swapped or merged."
+        },
+        {
+          "term": "QLoRA",
+          "definition": "Fine-tuning LoRA adapters on top of a 4-bit quantized base model, drastically cutting memory needs."
+        },
+        {
+          "term": "Catastrophic forgetting",
+          "definition": "When fine-tuning on a new task degrades a model's previously learned general abilities."
+        },
+        {
+          "term": "Knowledge distillation",
+          "definition": "Training a smaller student model to reproduce the outputs or probability distributions of a larger teacher model."
+        },
+        {
+          "term": "Quantization",
+          "definition": "Representing model weights (and sometimes activations) with fewer bits, e.g. 16 → 4, to save memory and speed up inference."
+        },
+        {
+          "term": "GGUF",
+          "definition": "The model file format used by llama.cpp, Ollama and LM Studio for running quantized models locally."
+        },
+        {
+          "term": "Small language model (SLM)",
+          "definition": "A compact LLM (roughly under ~10B parameters) designed to run cheaply or on-device."
+        }
+      ],
+      "resources": [
+        {
+          "title": "LoRA: Low-Rank Adaptation of Large Language Models",
+          "url": "https://arxiv.org/abs/2106.09685",
+          "kind": "paper",
+          "source": "Hu et al., Microsoft (2021)",
+          "minutes": 10,
+          "note": "The abstract alone gives you the headline numbers everyone quotes."
+        },
+        {
+          "title": "Parameter-Efficient Fine-Tuning using 🤗 PEFT",
+          "url": "https://huggingface.co/blog/peft",
+          "kind": "article",
+          "source": "Hugging Face",
+          "minutes": 15,
+          "note": "A friendly introduction to why PEFT matters. Skip the code; read the motivation and benefits."
+        },
+        {
+          "title": "Making LLMs even more accessible with bitsandbytes, 4-bit quantization and QLoRA",
+          "url": "https://huggingface.co/blog/4bit-transformers-bitsandbytes",
+          "kind": "article",
+          "source": "Hugging Face",
+          "minutes": 15,
+          "note": "Explains 4-bit quantization and QLoRA conceptually, with memory numbers."
+        },
+        {
+          "title": "Practical Tips for Finetuning LLMs Using LoRA",
+          "url": "https://magazine.sebastianraschka.com/p/practical-tips-for-finetuning-llms",
+          "kind": "article",
+          "source": "Sebastian Raschka",
+          "minutes": 25,
+          "note": "Lessons from hundreds of LoRA experiments: rank, memory, and what actually matters."
+        },
+        {
+          "title": "Distilling the Knowledge in a Neural Network",
+          "url": "https://arxiv.org/abs/1503.02531",
+          "kind": "paper",
+          "source": "Hinton, Vinyals & Dean (2015)",
+          "minutes": 10,
+          "note": "The original distillation paper that introduced the 'dark knowledge' idea."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m06-l6-q1",
+          "type": "single",
+          "question": "What does LoRA train?",
+          "options": [
+            "All of the model's weights",
+            "Small low-rank matrices added alongside frozen weights",
+            "Only the tokenizer",
+            "A brand-new model from scratch"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "LoRA freezes the base weights and learns small low-rank update matrices. Updating everything is full fine-tuning, and LoRA neither changes the tokenizer nor starts from scratch."
+        },
+        {
+          "id": "m06-l6-q2",
+          "type": "single",
+          "question": "Roughly how much memory do the weights of a 70B model need at 4-bit quantization?",
+          "options": [
+            "~8 GB",
+            "~35 GB",
+            "~140 GB",
+            "~280 GB"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "70B × 0.5 bytes ≈ 35 GB (plus some overhead). 140 GB is FP16, 280 GB is FP32, and 8 GB would be roughly an 8B model at 8-bit."
+        },
+        {
+          "id": "m06-l6-q3",
+          "type": "single",
+          "question": "In knowledge distillation, what is the 'student'?",
+          "options": [
+            "The human labeller",
+            "A smaller model trained to imitate a larger teacher model",
+            "The reward model in RLHF",
+            "The quantized copy of the teacher"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "The student is a smaller model learning from the teacher's outputs or soft labels. It's not a human or a reward model, and a quantized copy is the same model compressed, not a distilled student."
+        },
+        {
+          "id": "m06-l6-q4",
+          "type": "truefalse",
+          "question": "Fine-tuning is usually the best first choice for giving a model up-to-date knowledge of your company's constantly changing documents.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. Fine-tuning absorbs facts unreliably and would need constant retraining. Retrieval (RAG) is the standard answer for fresh or private knowledge. Fine-tuning shines for behaviour and format."
+        },
+        {
+          "id": "m06-l6-q5",
+          "type": "multi",
+          "question": "Which statements about quantization are true? (Select all that apply.)",
+          "options": [
+            "It stores weights with fewer bits",
+            "It can speed up decoding because less data moves through memory",
+            "8-bit quantization is often nearly lossless",
+            "It adds new knowledge to the model"
+          ],
+          "answer": [
+            0,
+            1,
+            2
+          ],
+          "explanation": "Quantization compresses weights, often speeds up memory-bound decoding, and at 8 bits usually loses very little quality. It never adds knowledge; at best it preserves what's there."
+        }
+      ]
+    }
+  ],
+  "checkpoint": {
+    "title": "Checkpoint: How LLMs Are Built",
+    "description": "Show you can explain every stage of an LLM's life, from pre-training to a 4-bit model on a laptop.",
+    "passPercent": 70,
+    "questions": [
+      {
+        "id": "m06-cp-q1",
+        "type": "single",
+        "question": "Which best describes pre-training?",
+        "options": [
+          "Humans rank pairs of answers to teach preferences",
+          "Self-supervised next-token prediction over trillions of tokens of mostly web text",
+          "Fine-tuning on a company's support tickets",
+          "Compressing a model to 4 bits"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Pre-training is large-scale next-token prediction where the text labels itself. Ranking answers is preference tuning, ticket training is fine-tuning, and 4-bit compression is quantization."
+      },
+      {
+        "id": "m06-cp-q2",
+        "type": "single",
+        "question": "Karpathy calls a base model an 'internet document simulator'. What does that imply?",
+        "options": [
+          "It browses the internet live",
+          "It continues text in the style of documents it has seen, rather than following instructions",
+          "It only outputs HTML",
+          "It has memorised the internet perfectly"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Base models generate plausible document continuations. They don't browse, aren't limited to HTML, and compress the internet lossily, not perfectly."
+      },
+      {
+        "id": "m06-cp-q3",
+        "type": "single",
+        "question": "Chinchilla (70B params, 1.4T tokens) beat Gopher (280B params, 300B tokens) with similar compute. What's the lesson?",
+        "options": [
+          "Smaller models are always better",
+          "For a fixed compute budget, data should scale with model size; many earlier models were under-trained",
+          "Data quality is irrelevant",
+          "Compute doesn't matter"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Chinchilla showed a balance (~20 tokens per parameter) is compute-optimal. It's not 'smaller always wins'; it's 'don't starve big models of data'."
+      },
+      {
+        "id": "m06-cp-q4",
+        "type": "single",
+        "question": "Why are many modern small models trained far beyond the Chinchilla-optimal token count?",
+        "options": [
+          "To reduce training cost",
+          "Because a smaller, heavily trained model is cheaper to serve billions of times",
+          "Because Chinchilla was proven wrong",
+          "To make them forget their pre-training"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Over-training costs more up front but gives a small model that's cheap at inference, where most lifetime costs are. Chinchilla optimises training cost only; it wasn't 'wrong'."
+      },
+      {
+        "id": "m06-cp-q5",
+        "type": "single",
+        "question": "A researcher says an ability 'emerged' at 100B parameters. A sceptic cites Schaeffer et al. (2023). What is the sceptic's likely point?",
+        "options": [
+          "The ability was copied from another model",
+          "The apparent jump may be an artefact of all-or-nothing metrics; smoother metrics may show gradual improvement",
+          "Abilities can only emerge in image models",
+          "100B models can't be trained"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The 'mirage' argument is about measurement: exact-match style metrics can make smooth progress look sudden."
+      },
+      {
+        "id": "m06-cp-q6",
+        "type": "single",
+        "question": "What does supervised fine-tuning (SFT) mainly teach a base model?",
+        "options": [
+          "Vast new world knowledge",
+          "To behave like an assistant: follow instructions, use the chat format, answer helpfully",
+          "To run faster on GPUs",
+          "To reason with verifiable rewards"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "SFT teaches behaviour and format from demonstrations. Knowledge mostly comes from pre-training, speed from engineering and quantization, and reasoning RL is a later stage."
+      },
+      {
+        "id": "m06-cp-q7",
+        "type": "truefalse",
+        "question": "In a chat model, the system, user and assistant messages are marked using special tokens in a chat template, and the model sees them as one sequence.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "True. Chat templates turn structured conversations into a single token stream with role markers, and the model then predicts the assistant's turn."
+      },
+      {
+        "id": "m06-cp-q8",
+        "type": "single",
+        "question": "Put the classic RLHF stages in order.",
+        "options": [
+          "Reward model → SFT → human comparisons → RL",
+          "SFT → human comparisons → train reward model → RL (e.g. PPO) with a KL penalty",
+          "RL → SFT → reward model → pre-training",
+          "Human comparisons → pre-training → DPO → SFT"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "InstructGPT's recipe: start from SFT, collect preference comparisons, train a reward model, then optimise with RL while staying close to the SFT model."
+      },
+      {
+        "id": "m06-cp-q9",
+        "type": "multi",
+        "question": "Which are known failure modes of preference tuning? (Select all that apply.)",
+        "options": [
+          "Reward hacking",
+          "Sycophancy",
+          "Over-refusal of harmless requests",
+          "The KV cache growing too large"
+        ],
+        "answer": [
+          0,
+          1,
+          2
+        ],
+        "explanation": "Reward hacking, sycophancy and over-refusal all stem from optimising imperfect preference signals. KV cache size is an inference-memory issue (Module 5)."
+      },
+      {
+        "id": "m06-cp-q10",
+        "type": "single",
+        "question": "What distinguishes Constitutional AI from classic RLHF?",
+        "options": [
+          "It uses no training at all",
+          "It uses AI feedback guided by an explicit written set of principles, reducing reliance on human harm labels",
+          "It only works for image generation",
+          "It replaces pre-training"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "CAI (Anthropic, 2022) uses self-critique, revision and RLAIF based on a constitution. It's still training, it's for language models, and it sits in post-training."
+      },
+      {
+        "id": "m06-cp-q11",
+        "type": "single",
+        "question": "Why is DPO popular with open-source teams?",
+        "options": [
+          "It needs no preference data",
+          "It learns from preference pairs directly, without a separate reward model or unstable RL loop",
+          "It makes models smaller",
+          "It was invented by OpenAI for ChatGPT"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "DPO is simpler, cheaper and more stable than PPO-based RLHF but still uses chosen/rejected pairs. It doesn't shrink models, and it came from Stanford researchers (2023)."
+      },
+      {
+        "id": "m06-cp-q12",
+        "type": "single",
+        "question": "What is the core training idea behind reasoning models like DeepSeek-R1?",
+        "options": [
+          "Larger vocabulary",
+          "Reinforcement learning that rewards correct, automatically verifiable answers, so long chain-of-thought emerges and improves",
+          "Removing the attention mechanism",
+          "Training only on human-written essays"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "RL with verifiable rewards (e.g. via GRPO) is the key. R1-Zero even developed long reasoning without SFT. Vocabulary and architecture changes aren't the point."
+      },
+      {
+        "id": "m06-cp-q13",
+        "type": "multi",
+        "question": "Which statements about test-time compute are true? (Select all that apply.)",
+        "options": [
+          "It means spending more computation while answering, e.g. longer reasoning",
+          "On hard multi-step problems, more thinking tends to improve accuracy",
+          "Reasoning tokens usually cost money even if hidden",
+          "It permanently updates the model's weights"
+        ],
+        "answer": [
+          0,
+          1,
+          2
+        ],
+        "explanation": "Test-time compute happens at inference, helps hard problems, and its tokens are typically billed. Weights don't change at inference time."
+      },
+      {
+        "id": "m06-cp-q14",
+        "type": "single",
+        "question": "A startup wants 30 customer-specific variants of a 7B model on one GPU. Which technique fits best?",
+        "options": [
+          "30 full fine-tunes",
+          "30 LoRA adapters on one shared base model",
+          "Pre-train 30 models",
+          "Use 30 different tokenizers"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "LoRA adapters are megabytes each and can be hot-swapped on a shared base. Full fine-tunes would need 30 full copies of the weights."
+      },
+      {
+        "id": "m06-cp-q15",
+        "type": "single",
+        "question": "You need an offline assistant on a phone. Which combination is most typical?",
+        "options": [
+          "A 400B model in FP32",
+          "A small distilled model, quantized to ~4 bits, optionally with LoRA adapters",
+          "A base model with no post-training",
+          "A cloud-only reasoning model with maximum thinking budget"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "On-device AI combines small (often distilled) models, low-bit quantization and swappable adapters, which is how Apple's and Google's on-device models work. A 400B FP32 model needs ~1.6 TB, and cloud-only models aren't offline."
+      }
+    ]
+  }
+}

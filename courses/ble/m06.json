@@ -1,0 +1,3024 @@
+{
+ "id": "b06",
+ "number": 6,
+ "title": "Android BLE Foundations",
+ "subtitle": "The stack, permissions, the adapter, scanning and the background rules",
+ "description": "Understand how Android's Bluetooth stack is built and how your app talks to it, get permissions right on every Android version, and master the adapter, scanning, scan limits and background work. Finish with CompanionDeviceManager and using the phone itself as a BLE peripheral.",
+ "icon": "🤖",
+ "color": "#22C55E",
+ "lessons": [
+  {
+   "id": "b06-l1",
+   "title": "Inside the Android Bluetooth stack",
+   "subtitle": "When you call connectGatt(), your app doesn't touch the radio. Here's who does.",
+   "minutes": 30,
+   "objectives": [
+    "Trace a BLE call from your app through Binder, the Bluetooth process, the native stack and the HAL down to the controller",
+    "Explain why callbacks arrive on Binder threads and why the stack's resources are shared by all apps",
+    "Summarise the stack's history: BlueZ → Bluedroid/Fluoride → Gabeldorsche, and the Bluetooth Mainline module",
+    "Guess which layer a bug probably lives in, from its symptoms"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "You call `bluetoothGatt.readCharacteristic(c)`. A few milliseconds later `onCharacteristicRead` fires. In between, your request crossed a process boundary, went through Java and C++, passed a vendor hardware interface and reached a radio chip running its own firmware. Then the answer came all the way back.\n\nEvery mysterious `status=133` you'll ever see was produced somewhere along that path. Knowing the path is the first step to debugging it. This lesson is the map."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The restaurant",
+     "text": "Your app is a **diner**. You don't walk into the kitchen. You tell the **waiter** (the framework API), who carries the order through a door (Binder) to the **kitchen** (the Bluetooth process). The **head chef** (the native stack) breaks it into tasks, and ingredients come from a **supplier** (the vendor HAL) who runs their own **farm** (the controller chip and its firmware).\n\nWhen the food is wrong, it could be your order, the waiter, the chef or the farm. And you share the kitchen with every other diner on the phone."
+    },
+    {
+     "type": "heading",
+     "text": "The layers"
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "The Android Bluetooth stack, top to bottom",
+     "caption": "Your code lives only in the top layer. Everything below it is shared by every app on the phone.",
+     "items": [
+      {
+       "label": "Your app",
+       "sub": "BluetoothGatt, scanner, callbacks"
+      },
+      {
+       "label": "Framework",
+       "sub": "android.bluetooth proxies, Binder IPC"
+      },
+      {
+       "label": "Bluetooth process",
+       "sub": "com.android.bluetooth services"
+      },
+      {
+       "label": "JNI",
+       "sub": "Java ↔ native bridge"
+      },
+      {
+       "label": "Native host stack",
+       "sub": "GAP, L2CAP, ATT/GATT, SMP (C++/Rust)"
+      },
+      {
+       "label": "Bluetooth HAL",
+       "sub": "HIDL/AIDL interface to the vendor"
+      },
+      {
+       "label": "Controller",
+       "sub": "chip + firmware: Link Layer, radio"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "**Framework.** The `android.bluetooth` classes in your process are mostly proxies. `BluetoothGatt` packs your request into a **Binder** call to the Bluetooth process.\n\n**Bluetooth process.** A separate system app (package `com.android.bluetooth`) runs services that manage the adapter, GATT clients and servers, scanning, advertising and bonding for *all* apps. It decides who gets which scan, enforces throttles and keeps the bond database.\n\n**Native stack.** Through JNI the Bluetooth process calls the host stack (C++, with growing parts in Rust): L2CAP, ATT/GATT, SMP and GAP from Module 1.\n\n**HAL and controller.** The stack sends HCI commands through the vendor's Bluetooth HAL to the controller chip, over UART, SDIO or USB. The controller's firmware (from Broadcom, Qualcomm, MediaTek, Samsung's own silicon and others) runs the Link Layer and radio."
+    },
+    {
+     "type": "steps",
+     "title": "Follow one readCharacteristic() call",
+     "steps": [
+      {
+       "title": "Your app",
+       "text": "Calls `gatt.readCharacteristic(c)`. It returns `true` (or a status code on API 33+) as soon as the request is queued, not when it completes."
+      },
+      {
+       "title": "Binder",
+       "text": "The framework sends the request to the Bluetooth process. Your thread doesn't wait for the radio."
+      },
+      {
+       "title": "Bluetooth process",
+       "text": "The GATT service checks permissions, finds your client registration and passes the request to native code."
+      },
+      {
+       "title": "Native stack",
+       "text": "The ATT layer builds a Read Request PDU for the characteristic's handle and queues it for that connection."
+      },
+      {
+       "title": "HCI and controller",
+       "text": "ACL data goes over HCI to the controller, which sends it in the next connection event (Module 3)."
+      },
+      {
+       "title": "Back up",
+       "text": "The peripheral's Read Response travels back up the same layers, and `onCharacteristicRead` fires on a Binder thread in your process."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Two consequences you'll feel every day",
+     "text": "**Threads.** `BluetoothGattCallback` methods are called on a Binder thread in your process, not the main thread (unless you pass a `Handler` to `connectGatt`). Post to your own dispatcher before touching UI or shared state. Module 7 builds on this.\n\n**Shared resources.** The Bluetooth process has a fixed number of GATT client slots, scanners and advertisers *for the whole phone*. Leak `BluetoothGatt` objects or run too many scans and you starve yourself and other apps. One classic result is the dreaded status 133 (Module 8)."
+    },
+    {
+     "type": "heading",
+     "text": "A short history of the stack"
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "How Android's Bluetooth stack evolved",
+     "caption": "Names you'll meet in AOSP code, bug reports and conference talks.",
+     "items": [
+      {
+       "label": "BlueZ",
+       "sub": "Android 1.x – 4.1, Linux's stack"
+      },
+      {
+       "label": "Bluedroid",
+       "sub": "Android 4.2 (2012), from Broadcom"
+      },
+      {
+       "label": "Fluoride",
+       "sub": "Bluedroid's later name"
+      },
+      {
+       "label": "Gabeldorsche (GD)",
+       "sub": "rearchitected core, from ~Android 11"
+      },
+      {
+       "label": "Mainline module",
+       "sub": "Android 13 optional, 16 updatable"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "When",
+      "What changed for app developers"
+     ],
+     "rows": [
+      [
+       "Android 4.3 (API 18, 2013)",
+       "First public BLE APIs: central role, GATT client, the old `startLeScan`"
+      ],
+      [
+       "Android 5.0 (API 21)",
+       "`BluetoothLeScanner` with `ScanFilter`/`ScanSettings`, peripheral role via `BluetoothLeAdvertiser` and GATT server"
+      ],
+      [
+       "Android 8.0 (API 26)",
+       "Bluetooth 5 APIs: 2M and Coded PHY, extended advertising (`AdvertisingSet`), `PendingIntent` scans"
+      ],
+      [
+       "Android 11",
+       "Gabeldorsche shows up as a developer option, the start of a gradual rewrite of the stack's core"
+      ],
+      [
+       "Android 12 (API 31)",
+       "New runtime permissions: `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`, `BLUETOOTH_ADVERTISE` (Lesson 2)"
+      ],
+      [
+       "Android 13 (API 33)",
+       "Bluetooth becomes an (optional) Mainline module. GATT APIs rewritten to pass values and return status codes"
+      ],
+      [
+       "Android 16 (API 36)",
+       "The Bluetooth module is updatable with a fully certified host stack. New bond-loss and encryption-change broadcasts"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "**Why Mainline matters.** Historically a Bluetooth fix reached users only when the OEM shipped a full OS update, often never for mid-range phones. As a Mainline module, the Bluetooth stack (APK, native library and framework APIs) can be updated by Google through Play system updates, independently of the OEM. Per AOSP docs, the module was introduced as optional in Android 13 and is updatable from Android 16. That should gradually *reduce* fragmentation at the host-stack level. It doesn't touch the vendor HAL or the controller firmware, which are still the OEM's and chip vendor's responsibility."
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "Gabeldorsche and Floss",
+     "text": "**Gabeldorsche (GD)** was Google's project to rebuild the stack's core with clean modules, better tests and a simulated controller (RootCanal) for CI. It replaced Fluoride internals layer by layer across several releases rather than in one big switch. The same code also became **Floss**, the Bluetooth stack ChromeOS adopted in place of BlueZ. When you read 'GD' or 'gd/' in AOSP paths or logcat tags, this is what it means."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Symptom",
+      "Most likely layer",
+      "Why"
+     ],
+     "rows": [
+      [
+       "Callback touches UI and crashes",
+       "Your app",
+       "Callbacks run on a Binder thread"
+      ],
+      [
+       "SecurityException on scan or connect",
+       "Framework / Bluetooth process",
+       "Missing runtime permission (Lesson 2)"
+      ],
+      [
+       "Scan silently returns nothing after many restarts",
+       "Bluetooth process",
+       "Scan throttling (Lesson 5)"
+      ],
+      [
+       "Works on Pixel, fails on one OEM model",
+       "Native stack mods or controller firmware",
+       "OEMs patch the stack and ship different chips"
+      ],
+      [
+       "Disconnects with HCI reasons such as 0x08",
+       "Controller / radio",
+       "Link supervision timeout (Module 3)"
+      ]
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b06-l1-c1",
+      "type": "single",
+      "question": "A teammate updates a Compose state from inside onCharacteristicChanged and sees threading errors. Why?",
+      "options": [
+       "Compose can't receive BLE data",
+       "The controller calls the app directly",
+       "BluetoothGattCallback runs on the main thread, so it blocks",
+       "Callbacks are delivered on a Binder thread, not the main thread, unless you supplied a Handler"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Binder delivers GATT callbacks on a Binder thread in your process. Hand work off to your own dispatcher or state holder that is safe to update from any thread. The controller never calls apps directly: everything passes through the Bluetooth process."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Down the stack",
+     "prompt": "Order the layers a GATT write passes through, from your code to the antenna.",
+     "items": [
+      "Your app (BluetoothGatt)",
+      "Framework proxy and Binder IPC",
+      "Bluetooth process (com.android.bluetooth)",
+      "JNI and the native host stack (ATT/L2CAP)",
+      "Bluetooth HAL",
+      "Controller (Link Layer and radio)"
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Peeking inside",
+     "text": "`adb shell dumpsys bluetooth_manager` prints the adapter state, bonded devices, active scanners, GATT clients and recent events. Turn on **Enable Bluetooth HCI snoop log** in Developer options to record every HCI packet between the stack and the controller. Module 12 shows how to read both."
+    },
+    {
+     "type": "match",
+     "title": "Match the name to what it is",
+     "pairs": [
+      {
+       "left": "com.android.bluetooth",
+       "right": "The system process that runs the Bluetooth services"
+      },
+      {
+       "left": "Binder",
+       "right": "Android's IPC between your app and that process"
+      },
+      {
+       "left": "Fluoride",
+       "right": "The stack formerly known as Bluedroid"
+      },
+      {
+       "left": "Gabeldorsche",
+       "right": "The rearchitected core of the native stack"
+      },
+      {
+       "left": "HAL",
+       "right": "The vendor interface down to the controller"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**It's a stack bug, not ours**\" usually means the native stack or controller misbehaved. Prove it with a btsnoop log. \"**The BT process crashed**\" means `com.android.bluetooth` restarted, dropping every connection on the phone. \"**Is that GD or legacy code?**\" comes up in AOSP bug threads. \"**Mainline update**\" refers to the Bluetooth module shipped via Google Play system updates. \"**Controller firmware**\" is the chip vendor's code that you can't see but can blame, with evidence."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your app works perfectly on Pixels but drops connections every few minutes on one popular mid-range model. Using the layer map, how would you narrow down where the problem lives?",
+     "answer": "Start at the top: rule out your own code (same build, same device firmware, does it reproduce on other OEMs?). Capture an **HCI snoop log** on the failing phone. If the disconnect reason is a controller-level one (supervision timeout 0x08, MIC failure, instant passed) and the phone simply stopped responding on air, suspect the controller firmware or the radio and antenna. If the stack sent a disconnect itself (0x16 local host terminated) or never forwarded data, suspect the OEM's stack modifications. Compare with the same model on a newer OS or security patch. With Mainline, a Bluetooth module update may change the behaviour. Then decide: a workaround in the app, a firmware tweak on your device (such as connection parameters), or an OEM bug report with the trace."
+    },
+    {
+     "type": "flashcards",
+     "title": "Stack flashcards",
+     "cards": [
+      {
+       "front": "Bluetooth process",
+       "back": "The system app (com.android.bluetooth) that runs Bluetooth for all apps and talks to the native stack via JNI."
+      },
+      {
+       "front": "Binder thread",
+       "back": "The thread on which GATT and scan callbacks arrive in your process by default."
+      },
+      {
+       "front": "Bluedroid / Fluoride",
+       "back": "The Broadcom-originated stack Android has used since 4.2. Fluoride is its later name."
+      },
+      {
+       "front": "Gabeldorsche (GD)",
+       "back": "Google's rearchitected Bluetooth stack core. The same codebase also powers Floss on ChromeOS."
+      },
+      {
+       "front": "Bluetooth Mainline module",
+       "back": "The Bluetooth stack packaged as an APEX module that can be updated through Google Play system updates."
+      },
+      {
+       "front": "Bluetooth HAL",
+       "back": "The hardware abstraction layer between the stack and the vendor's controller."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Your app talks to a separate Bluetooth process over Binder. That process runs the native host stack, which talks to the controller via the HAL.",
+      "Callbacks arrive on Binder threads. Resources like GATT clients and scanners are shared phone-wide.",
+      "History: BlueZ → Bluedroid (4.2) → Fluoride → Gabeldorsche. Floss is the same lineage on ChromeOS.",
+      "Key API milestones: 18 (first BLE), 21 (scanner, peripheral), 26 (BT5 features), 31 (new permissions), 33 (GATT API rewrite).",
+      "Mainline (optional in 13, updatable from 16) lets Google ship host-stack fixes. HAL and controller firmware remain OEM territory.",
+      "Debug from the top down: your code, then permissions and throttles, then the stack, then the controller. Prove it with HCI logs."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Bluetooth process",
+     "definition": "The system app (com.android.bluetooth) that runs Bluetooth services for all apps and calls the native stack through JNI."
+    },
+    {
+     "term": "Binder",
+     "definition": "Android's inter-process communication mechanism, used by the android.bluetooth framework to reach the Bluetooth process."
+    },
+    {
+     "term": "Fluoride (Bluedroid)",
+     "definition": "Android's Bluetooth host stack since Android 4.2, contributed by Broadcom as Bluedroid and later renamed Fluoride."
+    },
+    {
+     "term": "Gabeldorsche (GD)",
+     "definition": "Google's rearchitected Bluetooth stack core, introduced gradually from around Android 11."
+    },
+    {
+     "term": "Floss",
+     "definition": "The Fluoride/Gabeldorsche-based Bluetooth stack used on ChromeOS in place of BlueZ."
+    },
+    {
+     "term": "Bluetooth Mainline module",
+     "definition": "The Bluetooth stack packaged as an APEX module that Google can update outside full OS releases (optional in Android 13, updatable from Android 16)."
+    },
+    {
+     "term": "Bluetooth HAL",
+     "definition": "The hardware abstraction layer (HIDL/AIDL) through which the stack sends HCI traffic to the vendor's controller."
+    },
+    {
+     "term": "dumpsys bluetooth_manager",
+     "definition": "An adb command that prints the Bluetooth adapter state, bonded devices, scanners and GATT clients."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth (Android architecture)",
+     "url": "https://source.android.com/docs/core/connect/bluetooth",
+     "kind": "docs",
+     "source": "Android Open Source Project",
+     "minutes": 15,
+     "note": "Official description of the app, Bluetooth process, JNI, stack and HAL layers."
+    },
+    {
+     "title": "Bluetooth Mainline module",
+     "url": "https://source.android.com/docs/core/ota/modular-system/bluetooth",
+     "kind": "docs",
+     "source": "Android Open Source Project",
+     "minutes": 8,
+     "note": "What the module contains, when it became optional (13) and updatable (16), and its boundaries."
+    },
+    {
+     "title": "A deep dive into Gabeldorsche, the Bluetooth stack Android rebuilt on purpose",
+     "url": "https://www.freecodecamp.org/news/a-deep-dive-into-gabeldorsche-the-bluetooth-stack-android-rebuilt-on-purpose/",
+     "kind": "article",
+     "source": "freeCodeCamp",
+     "minutes": 40,
+     "note": "Long-form tour of GD's architecture, HAL, testing with RootCanal and Floss."
+    },
+    {
+     "title": "Bluetooth Low Energy overview",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/ble/ble-overview",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "Google's entry point for the app-facing BLE APIs covered in this module."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b06-l1-q1",
+     "type": "single",
+     "question": "Where does the GATT protocol logic (building ATT Read Requests) run when your app calls readCharacteristic()?",
+     "options": [
+      "Inside your app process, in BluetoothGatt",
+      "In Google Play Services",
+      "In the Bluetooth HAL",
+      "In the native host stack, reached via the Bluetooth process"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "BluetoothGatt in your process is a thin proxy. The request goes over Binder to the Bluetooth process, which calls the native stack where ATT PDUs are built. The HAL only carries HCI traffic to the controller. Play Services isn't involved."
+    },
+    {
+     "id": "b06-l1-q2",
+     "type": "multi",
+     "question": "Which statements about the Bluetooth Mainline module are accurate?",
+     "options": [
+      "From Android 16 it is updatable and contains a certified host stack",
+      "It was introduced as an optional module in Android 13",
+      "It lets Google ship stack fixes independently of OEM OS updates",
+      "It also updates the controller chip's firmware"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Per AOSP, the module arrived (optional) in Android 13 and is updatable from Android 16, so stack fixes can arrive via Play system updates. The controller firmware and the vendor HAL remain outside the module."
+    },
+    {
+     "id": "b06-l1-q3",
+     "type": "single",
+     "question": "Why can leaking BluetoothGatt objects in your app break Bluetooth for other apps too?",
+     "options": [
+      "GATT client registrations are a limited resource in the shared Bluetooth process",
+      "It can't. Each app has its own stack",
+      "Leaks drain the controller's battery",
+      "Other apps share your process"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "All apps share one Bluetooth process with a fixed number of client slots. Leaked registrations use them up, and new connections fail (often with 133) for everyone until the process recovers."
+    },
+    {
+     "id": "b06-l1-q4",
+     "type": "single",
+     "question": "Which pairing of name and era is correct?",
+     "options": [
+      "Floss: Android's stack for Wear OS only",
+      "Bluedroid: introduced in Android 4.2, from Broadcom",
+      "BlueZ: Android 4.2 onwards",
+      "Gabeldorsche: Android 1.0"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Android switched from BlueZ to Bluedroid (later Fluoride) in 4.2. Gabeldorsche appeared around Android 11. Floss is the ChromeOS build of that stack, not a Wear OS stack."
+    },
+    {
+     "id": "b06-l1-q5",
+     "type": "truefalse",
+     "question": "True or false: the first public Android BLE APIs (central/GATT client) arrived in Android 4.3, API 18.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "True. Android 4.3 (API 18) added the first BLE central APIs. Android 5.0 (API 21) added BluetoothLeScanner, filters and peripheral-role APIs."
+    }
+   ]
+  },
+  {
+   "id": "b06-l2",
+   "title": "Permissions through the versions: from location to Nearby devices",
+   "subtitle": "Why a BLE app used to ask for location, what changed in Android 12, and the manifest that covers every version.",
+   "minutes": 30,
+   "objectives": [
+    "Explain why BLE scanning was tied to location permission on Android 6–11",
+    "Map BLUETOOTH_SCAN, BLUETOOTH_CONNECT and BLUETOOTH_ADVERTISE to the APIs they unlock",
+    "Write a manifest and runtime request that works from old Android versions to current ones",
+    "Decide when neverForLocation is appropriate and what it costs"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "A one-star review: *\"Why does a toothbrush app need my LOCATION?? Uninstalled.\"* For years every Android BLE app had to ask for location just to scan, and users were understandably suspicious. Android 12 fixed this with a dedicated **Nearby devices** permission. Your app still has to support both worlds, because phones on older versions are still out there.\n\nPermissions are the most common reason a brand-new BLE app 'finds nothing'. This lesson makes sure yours isn't one of them."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Why a Bluetooth scan is a location query",
+     "text": "Imagine a shopping mall with a BLE beacon in every shop. If an app can see 'Beacon #4711', and anyone can look up where #4711 is mounted, then the app knows you're standing in the shoe shop on level 2. A list of nearby Bluetooth devices works like a fingerprint of where you are. So Android treated scanning as **location access**, and that rule lasted from Android 6 to 11."
+    },
+    {
+     "type": "heading",
+     "text": "The timeline"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Android version (API)",
+      "What a BLE scanning app needed",
+      "Notes"
+     ],
+     "rows": [
+      [
+       "4.3–5.1 (18–22)",
+       "`BLUETOOTH` + `BLUETOOTH_ADMIN` (install-time)",
+       "No runtime prompts at all"
+      ],
+      [
+       "6–9 (23–28)",
+       "+ `ACCESS_COARSE_LOCATION` or `ACCESS_FINE_LOCATION` at runtime",
+       "Most devices also return no results unless the system Location toggle is on"
+      ],
+      [
+       "10–11 (29–30)",
+       "`ACCESS_FINE_LOCATION` at runtime",
+       "Scanning in the background also needs `ACCESS_BACKGROUND_LOCATION`"
+      ],
+      [
+       "12+ (31+)",
+       "`BLUETOOTH_SCAN` / `BLUETOOTH_CONNECT` / `BLUETOOTH_ADVERTISE` at runtime",
+       "'Nearby devices' group. Location only if you derive location from scans"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Two details catch people out. First, the rules follow your **targetSdkVersion** as well as the device's version. An app targeting API 30 running on Android 12 still lives by the old location rules. Second, on Android 12+ the three new permissions are **runtime** permissions. Declaring them in the manifest isn't enough: the user must grant them, and the system shows one 'Nearby devices' prompt for the group."
+    },
+    {
+     "type": "heading",
+     "text": "What each new permission unlocks"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Permission",
+      "Needed for",
+      "Typical APIs"
+     ],
+     "rows": [
+      [
+       "BLUETOOTH_SCAN",
+       "Finding devices",
+       "`BluetoothLeScanner.startScan()`, Classic discovery"
+      ],
+      [
+       "BLUETOOTH_CONNECT",
+       "Talking to devices you already know about",
+       "`connectGatt()`, `createBond()`, `getBondedDevices()`, device names, `ACTION_REQUEST_ENABLE`"
+      ],
+      [
+       "BLUETOOTH_ADVERTISE",
+       "Making the phone visible",
+       "`BluetoothLeAdvertiser`, advertising sets"
+      ]
+     ]
+    },
+    {
+     "type": "code",
+     "language": "xml",
+     "title": "A manifest that covers every version",
+     "code": "<!-- Android 11 and lower: legacy permissions -->\n<uses-permission android:name=\"android.permission.BLUETOOTH\"\n    android:maxSdkVersion=\"30\" />\n<uses-permission android:name=\"android.permission.BLUETOOTH_ADMIN\"\n    android:maxSdkVersion=\"30\" />\n<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\"\n    android:maxSdkVersion=\"30\" />\n\n<!-- Android 12+: Nearby devices permissions -->\n<uses-permission android:name=\"android.permission.BLUETOOTH_SCAN\"\n    android:usesPermissionFlags=\"neverForLocation\" />\n<uses-permission android:name=\"android.permission.BLUETOOTH_CONNECT\" />\n<!-- only if the phone itself advertises (peripheral role) -->\n<uses-permission android:name=\"android.permission.BLUETOOTH_ADVERTISE\" />\n\n<uses-feature android:name=\"android.hardware.bluetooth_le\"\n    android:required=\"true\" />",
+     "caption": "The maxSdkVersion=\"30\" lines limit the old permissions to old devices. Drop BLUETOOTH_ADVERTISE if the phone never acts as a peripheral."
+    },
+    {
+     "type": "heading",
+     "text": "neverForLocation: promise you won't track"
+    },
+    {
+     "type": "text",
+     "text": "If your app doesn't use scan results to work out where the user is, add `android:usesPermissionFlags=\"neverForLocation\"` to `BLUETOOTH_SCAN` and cap `ACCESS_FINE_LOCATION` at `maxSdkVersion=\"30\"`. That's a **strong assertion** to the system and to Google Play. In return, you don't need location permission or the Location toggle on Android 12+.\n\nThe cost: Android's docs warn that with `neverForLocation`, **some BLE beacons are filtered out of your scan results**. If your product *is* a beacon (iBeacon, Eddystone) or you genuinely compute location, don't use the flag. Request `ACCESS_FINE_LOCATION` alongside `BLUETOOTH_SCAN` instead."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "BLUETOOTH_SCAN + neverForLocation",
+      "points": [
+       "No location permission on Android 12+",
+       "No Location toggle requirement",
+       "Simple, trustworthy permission prompt",
+       "Some beacon advertisements may be filtered out",
+       "Right for: wearables, sensors, locks, toothbrushes"
+      ]
+     },
+     "right": {
+      "title": "BLUETOOTH_SCAN + ACCESS_FINE_LOCATION",
+      "points": [
+       "You may derive location from scans",
+       "Location permission prompt as well",
+       "Background scanning may need background location",
+       "Beacons are reported normally",
+       "Right for: indoor positioning, asset tracking, beacon apps"
+      ]
+     }
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Which permissions does this device need?",
+     "caption": "Decide at runtime by Build.VERSION.SDK_INT (and remember the targetSdk rule).",
+     "root": {
+      "label": "Device API level",
+      "children": [
+       {
+        "label": "31 and higher",
+        "children": [
+         {
+          "label": "SCAN + CONNECT",
+          "sub": "neverForLocation if no tracking"
+         },
+         {
+          "label": "+ ADVERTISE",
+          "sub": "only for peripheral role"
+         }
+        ]
+       },
+       {
+        "label": "29–30",
+        "children": [
+         {
+          "label": "ACCESS_FINE_LOCATION",
+          "sub": "+ Location toggle on"
+         },
+         {
+          "label": "+ BACKGROUND_LOCATION",
+          "sub": "only for background scans"
+         }
+        ]
+       },
+       {
+        "label": "23–28",
+        "children": [
+         {
+          "label": "COARSE or FINE location",
+          "sub": "+ Location toggle on"
+         }
+        ]
+       },
+       {
+        "label": "22 and lower",
+        "children": [
+         {
+          "label": "Install-time only",
+          "sub": "BLUETOOTH, BLUETOOTH_ADMIN"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Version-aware runtime request",
+     "code": "fun blePermissions(): Array<String> =\n    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {\n        arrayOf(\n            Manifest.permission.BLUETOOTH_SCAN,\n            Manifest.permission.BLUETOOTH_CONNECT,\n        )\n    } else {\n        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)\n    }\n\n// In an Activity or Fragment\nval launcher = registerForActivityResult(\n    ActivityResultContracts.RequestMultiplePermissions()\n) { grants ->\n    if (grants.values.all { it }) startScanning()\n    else showWhyWeNeedNearbyDevices()   // and offer a Settings shortcut\n}\n\nlauncher.launch(blePermissions())",
+     "caption": "Check with ContextCompat.checkSelfPermission before every scan or connect. Users can revoke permissions at any time in Settings."
+    },
+    {
+     "type": "steps",
+     "title": "A permission flow users don't hate",
+     "steps": [
+      {
+       "title": "Explain first",
+       "text": "Before the system prompt, show one sentence in your own UI: 'To find your toothbrush nearby, allow Nearby devices.'"
+      },
+      {
+       "title": "Ask in context",
+       "text": "Request when the user taps 'Add device', not on first launch."
+      },
+      {
+       "title": "Handle denial",
+       "text": "If denied, explain what won't work and offer to retry."
+      },
+      {
+       "title": "Handle 'don't ask again'",
+       "text": "If `shouldShowRequestPermissionRationale` is false after a denial, deep-link to the app's Settings page."
+      },
+      {
+       "title": "Re-check every time",
+       "text": "Permissions can be revoked, and an app that hasn't been used for months may have its permissions auto-reset. Check before each scan or connect."
+      },
+      {
+       "title": "Catch SecurityException",
+       "text": "On Android 12+, calling Bluetooth APIs without the permission throws. Treat that as a bug, but don't crash."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "The legacy traps",
+     "text": "On Android 6–11: forgetting the **Location toggle** (permission granted, Location off) gives you an empty scan with no error, and it's the number one 'it works on my phone' bug. On Android 10–11, background scanning without `ACCESS_BACKGROUND_LOCATION` returns nothing. Google Play also requires a declaration and review for apps that request background location, so avoid it unless you really need it (Lesson 5 shows alternatives such as CompanionDeviceManager)."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b06-l2-c1",
+      "type": "single",
+      "question": "Your app targets API 35 and declares BLUETOOTH_SCAN with neverForLocation. On an Android 14 phone the user granted Nearby devices, but scans return nothing for one customer's iBeacon tags. What's the likely reason?",
+      "options": [
+       "iBeacons can't be scanned on Android",
+       "BLUETOOTH_CONNECT is missing",
+       "The Location toggle is off",
+       "neverForLocation causes some beacons to be filtered from scan results"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Android's docs say neverForLocation filters some BLE beacons out of results. Beacons are location signals, and you promised not to derive location. For beacon use cases, request ACCESS_FINE_LOCATION and drop the flag. The Location toggle doesn't matter on 12+ with neverForLocation, and CONNECT isn't needed to scan."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Which permission does each action need on Android 12+?",
+     "pairs": [
+      {
+       "left": "startScan() for a sensor",
+       "right": "BLUETOOTH_SCAN"
+      },
+      {
+       "left": "connectGatt() to a known device",
+       "right": "BLUETOOTH_CONNECT"
+      },
+      {
+       "left": "Phone advertises as a peripheral",
+       "right": "BLUETOOTH_ADVERTISE"
+      },
+      {
+       "left": "Read the name of a bonded device",
+       "right": "BLUETOOTH_CONNECT"
+      },
+      {
+       "left": "Use scans for indoor positioning",
+       "right": "ACCESS_FINE_LOCATION too"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Did they grant Nearby devices?**\" is the Android 12+ version of \"did they grant location?\" \"**Is Location on?**\" is the first question for any Android 6–11 'no devices found' ticket. \"**neverForLocation**\" is said as one word. \"**Target 31 or not?**\" matters because the rules follow targetSdk. Play Console reviewers call it the \"**background location declaration**\". \"**It threw a SecurityException on connectGatt**\" almost always means BLUETOOTH_CONNECT wasn't granted."
+    },
+    {
+     "type": "reflect",
+     "prompt": "A PM asks: 'Can we skip the permission prompt entirely, since users hate it?' What are the real options on Android 12+ for an app that pairs with one wearable?",
+     "answer": "You can't skip runtime permissions for scanning and connecting, but you can shrink them. Option 1: `BLUETOOTH_SCAN` with `neverForLocation` + `BLUETOOTH_CONNECT`, which gives one 'Nearby devices' prompt and no location. Option 2: **CompanionDeviceManager** (Lesson 6). The system's own device picker finds the wearable without your app holding scan permission. You still need `BLUETOOTH_CONNECT` to open a GATT connection, but the UX is a trusted system chooser, and CDM grants extras like background-start privileges. Either way: ask in context, explain first, and never ask for location unless you need it."
+    },
+    {
+     "type": "flashcards",
+     "title": "Permission flashcards",
+     "cards": [
+      {
+       "front": "BLUETOOTH_SCAN (API 31)",
+       "back": "Runtime permission to discover nearby Bluetooth devices."
+      },
+      {
+       "front": "BLUETOOTH_CONNECT (API 31)",
+       "back": "Runtime permission to connect to, bond with and query known Bluetooth devices."
+      },
+      {
+       "front": "BLUETOOTH_ADVERTISE (API 31)",
+       "back": "Runtime permission to make the phone advertise or be discoverable."
+      },
+      {
+       "front": "neverForLocation",
+       "back": "A usesPermissionFlags value asserting scan results are never used to derive location. Some beacons get filtered."
+      },
+      {
+       "front": "Nearby devices",
+       "back": "The Android 12+ permission group (and prompt) covering the new Bluetooth permissions."
+      },
+      {
+       "front": "maxSdkVersion=\"30\"",
+       "back": "Limits legacy permissions (BLUETOOTH, location) to Android 11 and lower."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Android 6–11 treated BLE scanning as location access: location permission plus the Location toggle.",
+      "Android 12 (API 31) introduced BLUETOOTH_SCAN, BLUETOOTH_CONNECT and BLUETOOTH_ADVERTISE, all runtime, under 'Nearby devices'.",
+      "Legacy permissions get maxSdkVersion=\"30\". Request permissions by device version at runtime.",
+      "neverForLocation removes the location requirement but may filter beacons out of results.",
+      "Background scanning on 10–11 needed background location. Prefer the alternatives in Lessons 5 and 6.",
+      "Ask in context, explain first, handle denial, and re-check before every operation."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "BLUETOOTH_SCAN",
+     "definition": "An Android 12+ runtime permission required to discover Bluetooth devices, including BLE scanning."
+    },
+    {
+     "term": "BLUETOOTH_CONNECT",
+     "definition": "An Android 12+ runtime permission required to connect to, bond with and query information from Bluetooth devices."
+    },
+    {
+     "term": "BLUETOOTH_ADVERTISE",
+     "definition": "An Android 12+ runtime permission required for the phone to advertise or be discoverable."
+    },
+    {
+     "term": "neverForLocation",
+     "definition": "A manifest flag on BLUETOOTH_SCAN asserting the app never derives location from scan results. It removes location requirements but may filter beacons."
+    },
+    {
+     "term": "Nearby devices permission",
+     "definition": "The user-facing Android 12+ permission group that covers the Bluetooth scan, connect and advertise permissions."
+    },
+    {
+     "term": "ACCESS_BACKGROUND_LOCATION",
+     "definition": "A permission introduced in Android 10, needed for location access, including BLE scans on 10–11, while the app is in the background."
+    },
+    {
+     "term": "targetSdkVersion",
+     "definition": "The API level your app declares it was built for. Many permission behaviours depend on it, not just on the device's version."
+    },
+    {
+     "term": "Runtime permission",
+     "definition": "A dangerous permission the user must grant while the app is running, in addition to declaring it in the manifest."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth permissions",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/bt-permissions",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "The authoritative manifest snippets for Android 12+ and 11-, including neverForLocation."
+    },
+    {
+     "title": "Request runtime permissions",
+     "url": "https://developer.android.com/training/permissions/requesting",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "The recommended request flow, rationale UI and handling of denials."
+    },
+    {
+     "title": "The Ultimate Guide to Android Bluetooth Low Energy",
+     "url": "https://punchthrough.com/android-ble-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 30,
+     "note": "A practical walkthrough that starts with permissions and covers the pitfalls on older versions."
+    },
+    {
+     "title": "Companion device pairing",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/companion-device-pairing",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "The permission-light alternative for discovering a single companion device."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b06-l2-q1",
+     "type": "single",
+     "question": "Why did Android 6–11 require location permission for BLE scanning?",
+     "options": [
+      "Nearby Bluetooth devices, especially beacons, can reveal the user's physical location",
+      "BLE radios use GPS for timing",
+      "Google wanted more location data",
+      "Scanning uses the same chip as GPS"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "A list of nearby BLE devices acts like a location fingerprint, so Android treated scanning as location access. It has nothing to do with GPS hardware."
+    },
+    {
+     "id": "b06-l2-q2",
+     "type": "single",
+     "question": "Your app targets API 34. On an Android 13 phone, it calls connectGatt() and throws SecurityException. What's missing?",
+     "options": [
+      "BLUETOOTH_CONNECT, granted at runtime",
+      "BLUETOOTH_ADMIN",
+      "BLUETOOTH_SCAN",
+      "ACCESS_FINE_LOCATION"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "On API 31+ with a modern targetSdk, connecting requires BLUETOOTH_CONNECT, which is a runtime permission and must actually be granted. Location and the legacy permissions don't apply, and SCAN covers only discovery."
+    },
+    {
+     "id": "b06-l2-q3",
+     "type": "multi",
+     "question": "Which manifest choices are correct for a sensor app that never derives location and supports Android 8 to 16?",
+     "options": [
+      "BLUETOOTH_SCAN with usesPermissionFlags=\"neverForLocation\"",
+      "BLUETOOTH and BLUETOOTH_ADMIN with maxSdkVersion=\"30\"",
+      "ACCESS_BACKGROUND_LOCATION without restrictions, just in case",
+      "ACCESS_FINE_LOCATION with maxSdkVersion=\"30\""
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Legacy permissions and location are capped at API 30 for older devices. BLUETOOTH_SCAN with neverForLocation covers 12+. Requesting background location 'just in case' triggers Play review and alarms users. Request it only with a real need."
+    },
+    {
+     "id": "b06-l2-q4",
+     "type": "single",
+     "question": "On an Android 10 phone, location permission is granted but the scan finds nothing, with no error. What's the most likely cause?",
+     "options": [
+      "The phone doesn't support BLE",
+      "The system Location toggle is off",
+      "The scan mode is LOW_LATENCY",
+      "BLUETOOTH_SCAN isn't granted"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "On Android 6–11, most devices return no BLE scan results when system location is disabled, even with the permission. BLUETOOTH_SCAN doesn't exist on Android 10, and LOW_LATENCY wouldn't prevent results."
+    },
+    {
+     "id": "b06-l2-q5",
+     "type": "truefalse",
+     "question": "True or false: with neverForLocation, every BLE advertisement is delivered exactly as without it.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. Android's documentation states that some BLE beacons are filtered from scan results when you assert neverForLocation. If your product is a beacon or you need location, use ACCESS_FINE_LOCATION instead."
+    }
+   ]
+  },
+  {
+   "id": "b06-l3",
+   "title": "BluetoothManager, the adapter, its state and feature detection",
+   "subtitle": "Before you scan: is there a radio, is it on, and what can it actually do?",
+   "minutes": 30,
+   "objectives": [
+    "Obtain the BluetoothAdapter the modern way and handle devices without Bluetooth or BLE",
+    "Model the adapter state machine and react correctly when Bluetooth turns off and on",
+    "Ask the user to enable Bluetooth on modern Android (and know why enable() no longer works)",
+    "Detect 2M PHY, Coded PHY, extended advertising and offload support before relying on them"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Your QA engineer files three bugs in one morning: the app crashes with a `NullPointerException` on a cheap tablet; it shows 'Scanning…' forever when Bluetooth is off; and after toggling Bluetooth off and on in Quick Settings, nothing ever connects again until the app is restarted.\n\nAll three are about the layer *below* scanning and connecting: the **adapter**. It's the least exciting part of BLE on Android, and the one most likely to embarrass you in production."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The car before the journey",
+     "text": "`BluetoothManager` is the **dashboard**: the system service you start from. `BluetoothAdapter` is the **engine**. Before driving you check the car *has* an engine (feature detection), that it's *running* (adapter state), and what it can do. Can it tow (extended advertising)? Does it have a sport mode (2M PHY)? And if someone switches the engine off at a red light (user toggles Bluetooth), you don't keep pressing the accelerator. You wait for it to restart."
+    },
+    {
+     "type": "heading",
+     "text": "Getting the adapter"
+    },
+    {
+     "type": "text",
+     "text": "Use the system service: `context.getSystemService(BluetoothManager::class.java).adapter`. The old static `BluetoothAdapter.getDefaultAdapter()` was **deprecated in API 31**, because it can't carry a context, which modern attribution and permission checks rely on.\n\nThe adapter can be **null** on devices with no Bluetooth (some tablets, emulators, TVs). BLE support is separate: check `PackageManager.FEATURE_BLUETOOTH_LE`. If your app is useless without BLE, declare `<uses-feature android:name=\"android.hardware.bluetooth_le\" android:required=\"true\"/>` so Google Play hides it from such devices. If BLE is optional, use `required=\"false\"` and check at runtime."
+    },
+    {
+     "type": "heading",
+     "text": "The adapter's state machine"
+    },
+    {
+     "type": "diagram",
+     "kind": "cycle",
+     "title": "BluetoothAdapter states",
+     "caption": "Listen for ACTION_STATE_CHANGED. Every transition away from STATE_ON tears down your scans and connections.",
+     "items": [
+      {
+       "label": "STATE_OFF (10)",
+       "sub": "radio off, scanner is null"
+      },
+      {
+       "label": "STATE_TURNING_ON (11)",
+       "sub": "stack starting up"
+      },
+      {
+       "label": "STATE_ON (12)",
+       "sub": "ready: scan, connect, advertise"
+      },
+      {
+       "label": "STATE_TURNING_OFF (13)",
+       "sub": "everything being torn down"
+      }
+     ],
+     "center": "ACTION_STATE_CHANGED"
+    },
+    {
+     "type": "text",
+     "text": "What happens when the user turns Bluetooth off: every GATT connection on the phone drops, every scan stops, advertisers stop, and `getBluetoothLeScanner()` returns `null` until the adapter is back on. Your existing `BluetoothGatt` objects are now dead. **Close them**, and reconnect with fresh objects after `STATE_ON`. A `BluetoothLeScanner` reference you cached earlier may also be stale, so fetch it again."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Adapter state as a Flow",
+     "code": "val stateFlow: Flow<Int> = callbackFlow {\n    val receiver = object : BroadcastReceiver() {\n        override fun onReceive(c: Context, i: Intent) {\n            trySend(i.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR))\n        }\n    }\n    trySend(adapter.state)   // STATE_OFF=10, TURNING_ON=11, ON=12, TURNING_OFF=13\n    ContextCompat.registerReceiver(\n        context, receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),\n        ContextCompat.RECEIVER_EXPORTED\n    )\n    awaitClose { context.unregisterReceiver(receiver) }\n}",
+     "caption": "Feed this into your connection manager: on TURNING_OFF/OFF, mark everything disconnected and close GATT objects. On ON, resume."
+    },
+    {
+     "type": "heading",
+     "text": "Turning Bluetooth on (politely)"
+    },
+    {
+     "type": "text",
+     "text": "Since **Android 13 (API 33)**, `BluetoothAdapter.enable()` and `disable()` are deprecated. For apps targeting API 33+ they *always return false*. Only device owners, profile owners and system apps are exempt. The supported route is to ask the user with the `ACTION_REQUEST_ENABLE` intent, which shows a system dialog. On Android 12+ that intent needs `BLUETOOTH_CONNECT`. If the user says no, respect it: show a clear 'Bluetooth is off' state with a button to try again."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Getting from 'app opened' to 'ready to scan'",
+     "code": "private val adapter: BluetoothAdapter? =\n    context.getSystemService(BluetoothManager::class.java)?.adapter\n\nprivate val enableBt = registerForActivityResult(\n    ActivityResultContracts.StartActivityForResult()\n) { result ->\n    if (result.resultCode == Activity.RESULT_OK) onBluetoothReady()\n    else showBluetoothOffState()\n}\n\nfun ensureBluetoothOn() {\n    val a = adapter ?: return showNoBluetooth()          // no radio at all\n    if (!packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE))\n        return showNoBle()\n    if (a.isEnabled) onBluetoothReady()\n    else enableBt.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))\n    // needs BLUETOOTH_CONNECT on Android 12+\n}",
+     "caption": "Run this after the permission flow from Lesson 2. Fetch adapter.bluetoothLeScanner only once the adapter is on."
+    },
+    {
+     "type": "heading",
+     "text": "What can this phone actually do?"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Check",
+      "Since",
+      "Why you care"
+     ],
+     "rows": [
+      [
+       "isMultipleAdvertisementSupported()",
+       "API 21",
+       "Can the phone act as a peripheral and advertise at all?"
+      ],
+      [
+       "isOffloadedFilteringSupported()",
+       "API 21",
+       "Hardware scan filters: lower power, needed for FIRST_MATCH/MATCH_LOST"
+      ],
+      [
+       "isOffloadedScanBatchingSupported()",
+       "API 21",
+       "Hardware batching for scans with a report delay"
+      ],
+      [
+       "isLe2MPhySupported()",
+       "API 26",
+       "Can you request 2M PHY for throughput (Module 3)?"
+      ],
+      [
+       "isLeCodedPhySupported()",
+       "API 26",
+       "Long range (Coded S2/S8) support"
+      ],
+      [
+       "isLeExtendedAdvertisingSupported()",
+       "API 26",
+       "Advertising sets with payloads beyond 31 bytes"
+      ],
+      [
+       "getLeMaximumAdvertisingDataLength()",
+       "API 26",
+       "How big extended advertising data may be"
+      ],
+      [
+       "isLeAudioSupported()",
+       "API 33",
+       "LE Audio (returns a status code, not a boolean)"
+      ]
+     ]
+    },
+    {
+     "type": "barchart",
+     "title": "Why 'supported' matters: one advertisement's payload",
+     "caption": "Legacy advertising fits 31 bytes of AD data. Extended advertising (Bluetooth 5) allows up to 1,650 bytes in the spec, but the phone's real limit is whatever getLeMaximumAdvertisingDataLength() reports.",
+     "bars": [
+      {
+       "label": "Legacy advertising",
+       "value": 31
+      },
+      {
+       "label": "Extended (spec maximum)",
+       "value": 1650
+      }
+     ],
+     "unit": "bytes"
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "'Supported' is a claim, not a guarantee",
+     "text": "These methods report what the controller and stack *say* they support. Some devices report 2M or Coded PHY support and then behave badly with it, or support it only with certain peripherals. Treat capability checks as necessary but not sufficient. Fall back gracefully (request 2M, read back the actual PHY with `onPhyUpdate`/`readPhy`), and keep an eye on your field telemetry (Module 10)."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b06-l3-c1",
+      "type": "single",
+      "question": "Your app targets API 34 and calls bluetoothAdapter.enable() when Bluetooth is off. What happens?",
+      "options": [
+       "It turns on Bluetooth after showing a toast",
+       "Bluetooth turns on silently",
+       "It returns false and nothing happens; you must use ACTION_REQUEST_ENABLE",
+       "It throws SecurityException unless you hold BLUETOOTH_ADMIN"
+      ],
+      "answer": [
+       2
+      ],
+      "explanation": "From Android 13, enable() is deprecated and always fails for apps targeting API 33+ (except DO/PO/system apps). The supported path is the ACTION_REQUEST_ENABLE intent, which asks the user."
+     }
+    },
+    {
+     "type": "order",
+     "title": "App start-up checks",
+     "prompt": "Put the checks in the order a robust BLE app runs them before scanning.",
+     "items": [
+      "Get BluetoothManager and its adapter (null → no Bluetooth)",
+      "Check FEATURE_BLUETOOTH_LE",
+      "Check and request runtime permissions",
+      "Check adapter.isEnabled, or ask with ACTION_REQUEST_ENABLE",
+      "Fetch bluetoothLeScanner and start a filtered scan",
+      "Keep listening for ACTION_STATE_CHANGED for the whole session"
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Little things that bite",
+     "text": "Airplane mode may or may not switch Bluetooth off, depending on the Android version and what the user did last time. Recent versions remember if the user turned Bluetooth back on in airplane mode. Settings → Location → **Bluetooth scanning** lets the *system* scan for location even with Bluetooth 'off', but your app can't use it. And `adapter.name` and `adapter.address` need `BLUETOOTH_CONNECT`. Since Android 6, `getAddress()` returns a dummy constant (02:00:00:00:00:00) to ordinary apps for privacy."
+    },
+    {
+     "type": "match",
+     "title": "Match the API to its job",
+     "pairs": [
+      {
+       "left": "ACTION_REQUEST_ENABLE",
+       "right": "Ask the user to turn Bluetooth on"
+      },
+      {
+       "left": "ACTION_STATE_CHANGED",
+       "right": "Broadcast when the adapter changes state"
+      },
+      {
+       "left": "FEATURE_BLUETOOTH_LE",
+       "right": "Does this device support BLE?"
+      },
+      {
+       "left": "isLeCodedPhySupported()",
+       "right": "Can it do long-range PHY?"
+      },
+      {
+       "left": "getDefaultAdapter()",
+       "right": "Deprecated since API 31"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Did you handle the adapter toggle?**\" is code-review shorthand for reacting to ACTION_STATE_CHANGED. \"**The scanner was null**\" means Bluetooth was off when you asked for it. \"**Does the phone do 2M?**\" and \"**is ext-adv supported?**\" are capability questions answered by the `isLe…Supported()` calls. \"**Feature-gate it**\" means hiding a feature on devices that lack the capability. On Play, \"**device catalog filtering**\" is what `uses-feature required=true` triggers."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Design what your app's UI shows for each adapter situation: no Bluetooth hardware, BLE not supported, Bluetooth off, Bluetooth turning on, and Bluetooth on but permission denied. Why does each deserve its own state?",
+     "answer": "Each has a different fix for the user, so one generic error wastes their time. **No hardware / no BLE**: 'This device can't connect to X', with no retry button (and ideally Play filtering stops them installing at all). **Off**: 'Bluetooth is off' with a 'Turn on' button that fires ACTION_REQUEST_ENABLE. **Turning on**: a spinner, because the state takes a moment to reach ON. **Permission denied**: an explanation plus a Settings deep link if 'don't ask again' applies. Modelling these as explicit states (a sealed class in your view model) also stops the 'Scanning… forever' bug, because scanning only starts in the ready state."
+    },
+    {
+     "type": "flashcards",
+     "title": "Adapter flashcards",
+     "cards": [
+      {
+       "front": "BluetoothManager",
+       "back": "System service used to get the adapter and open a GATT server."
+      },
+      {
+       "front": "getDefaultAdapter()",
+       "back": "Static accessor deprecated in API 31. Use BluetoothManager.adapter instead."
+      },
+      {
+       "front": "Adapter states",
+       "back": "OFF 10, TURNING_ON 11, ON 12, TURNING_OFF 13, broadcast via ACTION_STATE_CHANGED."
+      },
+      {
+       "front": "ACTION_REQUEST_ENABLE",
+       "back": "Intent that asks the user to turn Bluetooth on. Needs BLUETOOTH_CONNECT on 12+."
+      },
+      {
+       "front": "enable() on API 33+",
+       "back": "Deprecated. Always returns false for apps targeting 33+."
+      },
+      {
+       "front": "isLe2MPhySupported()",
+       "back": "API 26 capability check for the 2M PHY."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Get the adapter via BluetoothManager. It can be null. Check FEATURE_BLUETOOTH_LE separately.",
+      "Declare uses-feature bluetooth_le required=true only if the app is useless without BLE.",
+      "Listen to ACTION_STATE_CHANGED all the time. Bluetooth off kills every scan and connection.",
+      "getBluetoothLeScanner() is null when Bluetooth is off. Re-fetch it after STATE_ON and close dead GATT objects.",
+      "enable() is dead for apps targeting 33+. Use ACTION_REQUEST_ENABLE and respect a 'no'.",
+      "Check capabilities (2M, Coded, extended advertising, offload) before relying on them, and verify in practice."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "BluetoothManager",
+     "definition": "The system service (Context.BLUETOOTH_SERVICE) that provides the BluetoothAdapter and opens GATT servers."
+    },
+    {
+     "term": "BluetoothAdapter",
+     "definition": "The object representing the phone's local Bluetooth radio: state, bonded devices, scanner and advertiser."
+    },
+    {
+     "term": "ACTION_STATE_CHANGED",
+     "definition": "The broadcast sent when the adapter moves between OFF, TURNING_ON, ON and TURNING_OFF."
+    },
+    {
+     "term": "ACTION_REQUEST_ENABLE",
+     "definition": "The intent that shows a system dialog asking the user to turn Bluetooth on."
+    },
+    {
+     "term": "FEATURE_BLUETOOTH_LE",
+     "definition": "The PackageManager feature flag (android.hardware.bluetooth_le) indicating BLE support."
+    },
+    {
+     "term": "uses-feature",
+     "definition": "A manifest element declaring hardware your app uses. required=\"true\" makes Google Play hide the app from devices without it."
+    },
+    {
+     "term": "Offloaded filtering",
+     "definition": "Scan filtering performed in the controller hardware, which saves power and enables FIRST_MATCH/MATCH_LOST callbacks."
+    },
+    {
+     "term": "Capability check",
+     "definition": "Calls such as isLe2MPhySupported() that report what the local controller supports."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Set up Bluetooth",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/setup",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "Getting the adapter, checking support and requesting that Bluetooth be enabled."
+    },
+    {
+     "title": "BluetoothAdapter API reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothAdapter",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 20,
+     "note": "States, ACTION_REQUEST_ENABLE, the enable() deprecation note, and all capability checks."
+    },
+    {
+     "title": "Bluetooth permissions (feature declarations)",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/bt-permissions",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "The uses-feature declarations and runtime feature checks."
+    },
+    {
+     "title": "4 Tips to Make Android BLE Actually Work",
+     "url": "https://punchthrough.com/android-ble-development-tips/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 10,
+     "note": "Short, practical advice from a team that ships BLE apps, including state handling."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b06-l3-q1",
+     "type": "multi",
+     "question": "The user turns Bluetooth off while your app has two GATT connections. Which statements are true?",
+     "options": [
+      "Your old BluetoothGatt objects will reconnect automatically once Bluetooth is back",
+      "You should close the old GATT objects and reconnect after STATE_ON",
+      "Both connections drop",
+      "getBluetoothLeScanner() returns null until Bluetooth is on again"
+     ],
+     "answer": [
+      1,
+      2,
+      3
+     ],
+     "explanation": "Turning Bluetooth off tears down all links and scans. The scanner is null while off. Old BluetoothGatt objects are dead: close them and create fresh connections after STATE_ON. Don't count on them reviving."
+    },
+    {
+     "id": "b06-l3-q2",
+     "type": "single",
+     "question": "Why is BluetoothAdapter.getDefaultAdapter() deprecated in API 31?",
+     "options": [
+      "It leaked memory",
+      "It can't carry a Context, which modern permission and attribution checks need. Use BluetoothManager.getAdapter()",
+      "It returned the wrong adapter on dual-SIM phones",
+      "It only worked for Bluetooth Classic"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The docs point to context.getSystemService(BluetoothManager).getAdapter() to allow context-based attribution and overrides. It was never Classic-only."
+    },
+    {
+     "id": "b06-l3-q3",
+     "type": "single",
+     "question": "Your app streams sensor data and would benefit from 2M PHY. What's the correct approach?",
+     "options": [
+      "Use isMultipleAdvertisementSupported()",
+      "Check isLe2MPhySupported(), request 2M, and confirm the PHY actually used via onPhyUpdate/readPhy",
+      "Assume every Android 8+ phone supports 2M",
+      "2M is chosen automatically by the scanner"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Capability checks (API 26+) tell you whether the controller claims 2M support. The peer also has to agree, so request it and confirm the resulting PHY. Advertising support is a different capability."
+    },
+    {
+     "id": "b06-l3-q4",
+     "type": "single",
+     "question": "Your BLE app is useless on devices without BLE. How should you declare that?",
+     "options": [
+      "<uses-permission android:name=\"android.hardware.bluetooth_le\"/>",
+      "Check at runtime only; nothing in the manifest",
+      "<uses-feature android:name=\"android.hardware.bluetooth_le\" android:required=\"true\"/>",
+      "Set minSdk to 33"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "uses-feature with required=\"true\" lets Google Play filter the app out for devices without BLE. It's a feature, not a permission. Runtime checks are still wise for sideloads, and minSdk doesn't express hardware needs."
+    },
+    {
+     "id": "b06-l3-q5",
+     "type": "truefalse",
+     "question": "True or false: on Android 12+, launching ACTION_REQUEST_ENABLE requires BLUETOOTH_CONNECT.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "True. From API 31, the enable-request intent is guarded by BLUETOOTH_CONNECT, so request permissions first, then ask to enable Bluetooth."
+    }
+   ]
+  },
+  {
+   "id": "b06-l4",
+   "title": "Scanning on Android: BluetoothLeScanner, filters and settings",
+   "subtitle": "One call, three objects and a dozen knobs that decide what you see and how much battery you burn.",
+   "minutes": 30,
+   "objectives": [
+    "Start and stop a scan correctly with BluetoothLeScanner, ScanFilter and ScanSettings",
+    "Choose a scan mode, callback type, match mode and report delay for a given use case",
+    "Read a ScanResult: device, RSSI, ScanRecord fields, connectable flag, PHYs",
+    "Avoid the classic mistakes: unfiltered scans, endless scans, new callbacks, duplicates"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Run an unfiltered scan in an office and Android will happily give you hundreds of results a second: laptops, earbuds, every colleague's watch, the coffee machine. Run a badly configured one and you'll see nothing at all from the sensor on your desk.\n\nModule 2 explained advertising and scanning on air. Now we look at the Android API that controls them. `BluetoothLeScanner` has a small surface and a lot of subtle behaviour."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A fishing boat with nets and a schedule",
+     "text": "The **scanner** is your fishing boat. **ScanFilters** are the nets: they decide which fish you keep, and the best ones are woven into the hull (hardware filtering), so you don't even haul the rest aboard. **ScanSettings** are the schedule: how often you cast (scan mode), whether you report every fish or only new arrivals and departures (callback type), and whether you radio in each catch or send a summary every hour (report delay)."
+    },
+    {
+     "type": "heading",
+     "text": "The three objects"
+    },
+    {
+     "type": "text",
+     "text": "`adapter.bluetoothLeScanner` gives you the scanner (null if Bluetooth is off). You call `startScan(filters, settings, callback)` and later `stopScan(callback)`, and you must pass **the same callback instance** to stop it. The callback receives `onScanResult`, `onBatchScanResults` (when batching) and `onScanFailed(errorCode)`.\n\nA **ScanFilter** matches on one or more of: service UUID (with mask), service data, manufacturer data (company ID + data + mask), device name, device address, service solicitation UUID (API 29) and advertising data type (API 33). Fields *within* one filter are ANDed. Multiple filters in the list are ORed."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "A filtered, time-boxed scan",
+     "code": "private val serviceUuid = ParcelUuid.fromString(\"0000180d-0000-1000-8000-00805f9b34fb\")\n\nval filters = listOf(\n    ScanFilter.Builder().setServiceUuid(serviceUuid).build(),          // Heart Rate\n    ScanFilter.Builder().setManufacturerData(0x0059, byteArrayOf()).build() // Nordic ID\n)\nval settings = ScanSettings.Builder()\n    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)   // user is watching a list\n    .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)\n    .setReportDelay(0)                                 // deliver immediately\n    .build()\n\nval callback = object : ScanCallback() {\n    override fun onScanResult(type: Int, result: ScanResult) {\n        devices[result.device.address] = result        // de-duplicate by address\n    }\n    override fun onScanFailed(errorCode: Int) = reportScanError(errorCode)\n}\n\nscanner.startScan(filters, settings, callback)\nhandler.postDelayed({ scanner.stopScan(callback) }, 10_000)  // always time-box",
+     "caption": "The empty manufacturer data array matches any payload from that company ID. Keep a single callback instance and reuse it for stopScan()."
+    },
+    {
+     "type": "heading",
+     "text": "Scan modes and the battery"
+    },
+    {
+     "type": "text",
+     "text": "The scan mode sets the controller's **scan window** and **scan interval** (Module 2): how long it listens in each period. AOSP's defaults are roughly: `SCAN_MODE_LOW_POWER` listens 512 ms out of every 5,120 ms (10%); `SCAN_MODE_BALANCED` 1,024 ms out of 4,096 ms (25%); `SCAN_MODE_LOW_LATENCY` listens continuously (100%). `SCAN_MODE_OPPORTUNISTIC` (API 23) doesn't scan at all. It only receives results from other apps' scans. OEMs can tune these values, and newer Android versions use lower duty cycles when the screen is off."
+    },
+    {
+     "type": "barchart",
+     "title": "Scan duty cycle by mode (AOSP defaults, screen on)",
+     "caption": "Higher duty cycle = faster discovery and more battery. OPPORTUNISTIC rides on other apps' scans and costs you nothing.",
+     "bars": [
+      {
+       "label": "OPPORTUNISTIC",
+       "value": 0
+      },
+      {
+       "label": "LOW_POWER",
+       "value": 10
+      },
+      {
+       "label": "BALANCED",
+       "value": 25
+      },
+      {
+       "label": "LOW_LATENCY",
+       "value": 100
+      }
+     ],
+     "unit": "% of time listening"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Setting",
+      "Options",
+      "Use it when"
+     ],
+     "rows": [
+      [
+       "setScanMode",
+       "LOW_POWER, BALANCED, LOW_LATENCY, OPPORTUNISTIC",
+       "LOW_LATENCY only while the user watches a device list. LOW_POWER for long background scans"
+      ],
+      [
+       "setCallbackType (API 23)",
+       "ALL_MATCHES, FIRST_MATCH, MATCH_LOST, ALL_MATCHES_AUTO_BATCH (API 34)",
+       "FIRST_MATCH/MATCH_LOST for presence ('found' / 'gone'). They need hardware filter support"
+      ],
+      [
+       "setMatchMode (API 23)",
+       "AGGRESSIVE, STICKY",
+       "STICKY needs a stronger or repeated signal before reporting a match, which reduces flapping"
+      ],
+      [
+       "setNumOfMatches (API 23)",
+       "ONE, FEW, MAX advertisements",
+       "How many advertisements per filter the hardware tracks"
+      ],
+      [
+       "setReportDelay",
+       "0 or a delay in ms",
+       "> 0 turns on batching via onBatchScanResults (needs offloaded batching)"
+      ],
+      [
+       "setLegacy / setPhy (API 26)",
+       "legacy only, or any PHY",
+       "setLegacy(false) to see extended advertising and Coded PHY devices"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Hardware filters are the power secret",
+     "text": "When the controller supports **offloaded filtering** (`isOffloadedFilteringSupported()`), your ScanFilters are loaded into the chip. The application processor sleeps while the radio discards everything that doesn't match. An *unfiltered* scan forces every advertisement up through the stack into your process, which costs battery and CPU. Android also treats unfiltered scans differently when the screen is off (Lesson 5). Filter whenever you possibly can."
+    },
+    {
+     "type": "heading",
+     "text": "Reading a ScanResult"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Field",
+      "What it gives you",
+      "Gotcha"
+     ],
+     "rows": [
+      [
+       "device",
+       "A BluetoothDevice for this address, used later for connectGatt()",
+       "The address may be a rotating private address (Module 2)"
+      ],
+      [
+       "rssi",
+       "Signal strength in dBm",
+       "Noisy. Smooth it before showing 'distance'"
+      ],
+      [
+       "scanRecord",
+       "Parsed advertising data: serviceUuids, getManufacturerSpecificData(id), getServiceData(uuid), deviceName, txPowerLevel",
+       "Scan response data is merged in (Android scans actively by default)"
+      ],
+      [
+       "isConnectable (API 26)",
+       "Whether the advertisement accepts connections",
+       "Non-connectable beacons can't be connected to"
+      ],
+      [
+       "primaryPhy / secondaryPhy (API 26)",
+       "PHYs used for extended advertising",
+       "Only meaningful with setLegacy(false)"
+      ],
+      [
+       "timestampNanos",
+       "When the advert was received",
+       "Use it for 'last seen' and to time out stale devices"
+      ]
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "What happens when you call startScan()",
+     "steps": [
+      {
+       "title": "Permission check",
+       "text": "On API 31+ the framework checks BLUETOOTH_SCAN (and location if you didn't assert neverForLocation)."
+      },
+      {
+       "title": "Register a scanner",
+       "text": "The Bluetooth process gives your app a scanner slot. If none are left, you get SCAN_FAILED_APPLICATION_REGISTRATION_FAILED."
+      },
+      {
+       "title": "Merge with other apps",
+       "text": "The stack combines every active app's scans and runs the controller at the most aggressive mode anyone requested."
+      },
+      {
+       "title": "Program filters",
+       "text": "Filters are loaded into the controller if offload is supported, otherwise applied in software."
+      },
+      {
+       "title": "Deliver results",
+       "text": "Matching advertisements come back on a Binder thread in onScanResult (or in batches)."
+      },
+      {
+       "title": "Stop",
+       "text": "stopScan(callback) releases your slot. If you forget, the scan keeps running and draining the battery."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Habits of apps that scan well",
+     "text": "Filter by service UUID or manufacturer ID. Time-box every scan (Android's docs: stop as soon as you've found your device, never scan in a loop). De-duplicate by address and keep a 'last seen' timestamp. Use LOW_LATENCY only while a picker is on screen. **Stop scanning before connecting**: many stacks and controllers connect more reliably when they aren't also scanning hard."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b06-l4-c1",
+      "type": "single",
+      "question": "You build two ScanFilters: one with service UUID A, one with manufacturer ID 0x0059. Which advertisements match?",
+      "options": [
+       "None, because you can only pass one filter",
+       "Those with UUID A, or with manufacturer data from 0x0059",
+       "Only those with both UUID A and company 0x0059",
+       "All advertisements, since filters are hints"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Filters in the list are ORed. Criteria inside a single filter are ANDed. To require both, put both criteria in one ScanFilter. Filters are not hints: non-matching advertisements aren't delivered."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Pick the setting for the job",
+     "pairs": [
+      {
+       "left": "User staring at a device picker",
+       "right": "SCAN_MODE_LOW_LATENCY"
+      },
+      {
+       "left": "Know when a tag leaves range",
+       "right": "CALLBACK_TYPE_MATCH_LOST"
+      },
+      {
+       "left": "Collect beacon sightings every 30 s",
+       "right": "setReportDelay(30_000)"
+      },
+      {
+       "left": "See Coded PHY advertisers",
+       "right": "setLegacy(false)"
+      },
+      {
+       "left": "Free-ride on others' scans",
+       "right": "SCAN_MODE_OPPORTUNISTIC"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "New in Android 16 QPR2 (API 36.1)",
+     "text": "`ScanSettings.Builder` gained `setScanType()` (choose `SCAN_TYPE_PASSIVE` to skip scan requests) and `setRssiThreshold()`. Before that, apps couldn't choose between passive and active scanning, and Android scanned actively. Treat these as nice-to-haves behind a version check. Most of your users won't have them for years."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Is the scan filtered?**\" is the first question about any battery complaint. \"**Low latency only in the picker**\" is a team rule. \"**We're getting dupes**\" means you didn't de-duplicate ALL_MATCHES results. \"**Found/lost callbacks don't fire on this phone**\" usually means there's no hardware filter offload. \"**Batch scan**\" means a report delay > 0. \"**It's using the cached scan record**\" refers to the merged advertising + scan-response data in `scanRecord`."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Design the ScanSettings for three situations: (a) an onboarding screen listing nearby devices, (b) a background feature that notices when the user's own tag is near the front door, (c) a warehouse app logging every beacon for analytics.",
+     "answer": "(a) LOW_LATENCY, ALL_MATCHES, no report delay, filtered by your service UUID, time-boxed to 10–30 s, stopped as soon as the user picks a device. (b) A filter on the tag's identity (service data or manufacturer data with a mask), LOW_POWER, FIRST_MATCH/MATCH_LOST if hardware supports it, ideally via the PendingIntent API or CompanionDeviceManager presence so the app needn't stay alive (Lessons 5–6). (c) Filtered to your beacon formats, BALANCED or LOW_POWER, with setReportDelay (if batching is offloaded) to wake the CPU rarely. Request location permission here, since you're genuinely doing location work."
+    },
+    {
+     "type": "flashcards",
+     "title": "Scanning flashcards",
+     "cards": [
+      {
+       "front": "BluetoothLeScanner",
+       "back": "The API 21+ object used to start and stop BLE scans. Null when Bluetooth is off."
+      },
+      {
+       "front": "ScanFilter",
+       "back": "Criteria such as service UUID or manufacturer data. ANDed within a filter, ORed across filters."
+      },
+      {
+       "front": "SCAN_MODE_LOW_LATENCY",
+       "back": "Continuous scanning (about 100% duty). Fast and power-hungry."
+      },
+      {
+       "front": "CALLBACK_TYPE_FIRST_MATCH / MATCH_LOST",
+       "back": "Report only when a device appears or disappears. Needs hardware filtering."
+      },
+      {
+       "front": "Report delay",
+       "back": "A value > 0 batches results into onBatchScanResults to save power."
+      },
+      {
+       "front": "setLegacy(false)",
+       "back": "Includes extended advertisements (Bluetooth 5) in scan results."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "startScan(filters, settings, callback) / stopScan(callback). Reuse the same callback instance.",
+      "Filters: AND inside one filter, OR across the list. Hardware-offloaded filters save a lot of power.",
+      "Scan modes set the duty cycle: LOW_POWER ~10%, BALANCED ~25%, LOW_LATENCY ~100%, OPPORTUNISTIC 0% (AOSP defaults).",
+      "Callback types: ALL_MATCHES, FIRST_MATCH, MATCH_LOST (hardware), ALL_MATCHES_AUTO_BATCH (34). Report delay > 0 = batching.",
+      "ScanResult gives device, RSSI, a parsed ScanRecord, connectable flag and PHYs. De-duplicate by address.",
+      "Filter, time-box, de-duplicate, and stop scanning before connecting."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "BluetoothLeScanner",
+     "definition": "The Android API 21+ class used to start and stop BLE scans, obtained from BluetoothAdapter.getBluetoothLeScanner()."
+    },
+    {
+     "term": "ScanFilter",
+     "definition": "A set of criteria (service UUID, service data, manufacturer data, name, address…) an advertisement must match to be reported."
+    },
+    {
+     "term": "ScanSettings",
+     "definition": "Options for a scan: scan mode, callback type, match mode, number of matches, report delay, legacy and PHY."
+    },
+    {
+     "term": "Scan mode",
+     "definition": "An Android setting that maps to the controller's scan window and interval, trading discovery speed for battery."
+    },
+    {
+     "term": "SCAN_MODE_OPPORTUNISTIC",
+     "definition": "A mode that doesn't scan itself but receives results from scans started by other apps."
+    },
+    {
+     "term": "Callback type",
+     "definition": "Whether results are reported for every advertisement, only the first match, or when a match is lost."
+    },
+    {
+     "term": "Report delay (batch scan)",
+     "definition": "A delay > 0 that makes the controller batch results and deliver them together in onBatchScanResults."
+    },
+    {
+     "term": "ScanRecord",
+     "definition": "The parsed advertising (and scan response) data of a ScanResult: service UUIDs, manufacturer data, service data, name, TX power."
+    },
+    {
+     "term": "Hardware filter offload",
+     "definition": "Running scan filters in the Bluetooth controller so non-matching advertisements never wake the application processor."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Find BLE devices",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/ble/find-ble-devices",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "Google's basic scanning guide, including the 'stop as soon as found, never loop' advice."
+    },
+    {
+     "title": "ScanSettings API reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/le/ScanSettings",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "Every scan mode, callback type, match mode and the newer API 34/36.1 additions."
+    },
+    {
+     "title": "Making Android BLE work — part 1 (scanning)",
+     "url": "https://medium.com/@martijn.van.welie/making-android-ble-work-part-1-a736dcd53b02",
+     "kind": "article",
+     "source": "Martijn van Welie",
+     "minutes": 15,
+     "note": "A classic article on what really happens when you scan on Android, filters and OEM gotchas."
+    },
+    {
+     "title": "The Ultimate Guide to Android Bluetooth Low Energy",
+     "url": "https://punchthrough.com/android-ble-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 30,
+     "note": "Scanning section with practical filter and settings choices."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b06-l4-q1",
+     "type": "single",
+     "question": "A user leaves your device-picker screen open for 20 minutes with SCAN_MODE_LOW_LATENCY. What's the best fix?",
+     "options": [
+      "Switch to OPPORTUNISTIC permanently",
+      "Nothing. LOW_LATENCY is free with filters",
+      "Time-box the scan and stop it as soon as a device is chosen. Use LOW_LATENCY only briefly",
+      "Remove the filters to find devices faster"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "LOW_LATENCY listens about 100% of the time. Android's guidance is to stop scanning as soon as you find what you need and never scan endlessly. OPPORTUNISTIC alone finds nothing unless another app is scanning, and removing filters makes things worse."
+    },
+    {
+     "id": "b06-l4-q2",
+     "type": "single",
+     "question": "Your app relies on CALLBACK_TYPE_FIRST_MATCH and MATCH_LOST, but on one phone they never fire. What's the most likely reason?",
+     "options": [
+      "MATCH_LOST only works on iOS",
+      "The phone doesn't support hardware (offloaded) filtering, which these callback types require",
+      "The report delay is 0",
+      "You forgot BLUETOOTH_ADVERTISE"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Found/lost callback types depend on controller filter offload. Check isOffloadedFilteringSupported() and fall back to ALL_MATCHES with your own timeout logic."
+    },
+    {
+     "id": "b06-l4-q3",
+     "type": "multi",
+     "question": "Which statements about ScanFilters are correct?",
+     "options": [
+      "Criteria inside a single filter must all match (AND)",
+      "Filters can match manufacturer data with a mask",
+      "An empty filter list means 'match nothing'",
+      "Multiple filters in the list are alternatives (OR)"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "AND within a filter, OR across filters, and masks for manufacturer and service data are supported. An empty or null filter list means an *unfiltered* scan (match everything), which is exactly what you want to avoid."
+    },
+    {
+     "id": "b06-l4-q4",
+     "type": "single",
+     "question": "Your scan doesn't show a long-range sensor that advertises on Coded PHY with extended advertising. What should you check first?",
+     "options": [
+      "That ScanSettings uses setLegacy(false) (and setPhy to include Coded), and that the phone supports Coded PHY",
+      "That BLUETOOTH_CONNECT is granted",
+      "That the report delay is above 0",
+      "That the scan mode is LOW_POWER"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "By default Android scans legacy advertisements on 1M PHY. Extended or Coded advertisers need setLegacy(false) and a PHY setting (API 26+), plus controller support (isLeCodedPhySupported). CONNECT isn't needed for scanning."
+    },
+    {
+     "id": "b06-l4-q5",
+     "type": "truefalse",
+     "question": "True or false: to stop a scan you can pass a new ScanCallback instance with the same implementation.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. stopScan identifies the scan by the callback instance you started it with. A new instance stops nothing, and the original scan keeps running and draining the battery."
+    }
+   ]
+  },
+  {
+   "id": "b06-l5",
+   "title": "Scan limits and the background: throttles, screen-off, PendingIntent and foreground services",
+   "subtitle": "The rules Android enforces silently, and the supported ways to keep finding and talking to your device.",
+   "minutes": 30,
+   "objectives": [
+    "List Android's hidden scan limits: 5 starts per 30 s, long-scan downgrade, screen-off behaviour",
+    "Choose between callback scans, PendingIntent scans, CompanionDeviceManager presence and foreground services",
+    "Declare and start a connectedDevice foreground service correctly on Android 14+",
+    "Explain what Doze and OEM battery savers do to a BLE app, and where to dig deeper"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Everything works on your desk. Then the bug reports arrive. *\"Pull-to-refresh stops finding devices after a few tries.\"* *\"Overnight sync never happens.\"* *\"The app finds my tracker only while the screen is on.\"*\n\nNone of these produce a crash or, usually, an error. Android protects battery and privacy with a set of **silent limits** on scanning and background work. This lesson lists them and shows the supported ways around them."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The polite hotel guest",
+     "text": "Android treats your app like a hotel guest. Ring reception more than five times in half a minute and they stop picking up for a while (scan throttle). Leave the lights on all night and housekeeping switches them to dim (long scans downgraded). Go to sleep and they won't knock for you unless you left a precise wake-up request (PendingIntent scan) or you're on the VIP list (CompanionDeviceManager). If you want to stay up working, hang a visible sign on the door (foreground service notification)."
+    },
+    {
+     "type": "heading",
+     "text": "The silent limits"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Limit",
+      "Since",
+      "What you observe",
+      "How to live with it"
+     ],
+     "rows": [
+      [
+       "More than 5 startScan() calls in 30 s",
+       "Android 7",
+       "No results and often no error. Logcat shows the app 'is scanning too frequently'",
+       "One long scan instead of start/stop cycles; debounce UI refreshes"
+      ],
+      [
+       "Scans running longer than ~30 min",
+       "Android 7",
+       "Scan silently downgraded to opportunistic",
+       "Time-box scans; restart deliberately, within the throttle"
+      ],
+      [
+       "Unfiltered scans with the screen off",
+       "Android 8.1",
+       "Results stop until the screen turns back on",
+       "Always use at least one meaningful ScanFilter"
+      ],
+      [
+       "Background location for scanning",
+       "Android 10–11",
+       "Background scans return nothing without ACCESS_BACKGROUND_LOCATION",
+       "Use PendingIntent scans, CDM or a foreground service"
+      ],
+      [
+       "Starting foreground services from the background",
+       "Android 12",
+       "ForegroundServiceStartNotAllowedException",
+       "Start FGS while visible, or use CDM exemptions"
+      ],
+      [
+       "Foreground service types required",
+       "Android 14",
+       "Exception if no matching type and permission",
+       "Declare connectedDevice + FOREGROUND_SERVICE_CONNECTED_DEVICE"
+      ]
+     ]
+    },
+    {
+     "type": "linechart",
+     "title": "How the scan throttle bites (illustrative)",
+     "caption": "A user pulls to refresh every 4 seconds until t = 28 s, and each pull restarts the scan. Starts above the line are silently ignored: the UI says 'Scanning…' but nothing arrives. Only when older starts age out of the 30-second window does a new scan work again.",
+     "xLabel": "Time (s)",
+     "yLabel": "startScan() calls in last 30 s",
+     "series": [
+      {
+       "name": "Calls in rolling window",
+       "points": [
+        [
+         0,
+         1
+        ],
+        [
+         4,
+         2
+        ],
+        [
+         8,
+         3
+        ],
+        [
+         12,
+         4
+        ],
+        [
+         16,
+         5
+        ],
+        [
+         20,
+         6
+        ],
+        [
+         24,
+         7
+        ],
+        [
+         28,
+         8
+        ],
+        [
+         34,
+         6
+        ],
+        [
+         38,
+         5
+        ],
+        [
+         42,
+         4
+        ],
+        [
+         50,
+         2
+        ],
+        [
+         56,
+         1
+        ],
+        [
+         60,
+         0
+        ]
+       ]
+      },
+      {
+       "name": "Allowed maximum",
+       "points": [
+        [
+         0,
+         5
+        ],
+        [
+         60,
+         5
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Since API 33 there's also a `ScanCallback.SCAN_FAILED_SCANNING_TOO_FREQUENTLY` error code (6), but in practice many devices still just go quiet, so you can't rely on getting an error. Newer versions also lower scan duty cycles while the screen is off, even for filtered scans. And OEMs add their own restrictions on top: some Samsung models have been reported to stop screen-off scans even with filters. Module 8 covers OEM quirks and what is folklore."
+    },
+    {
+     "type": "heading",
+     "text": "Four ways to work in the background"
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Which background tool fits?",
+     "caption": "Pick the least powerful tool that does the job. Each step down costs more battery and user trust.",
+     "root": {
+      "label": "Background BLE need",
+      "children": [
+       {
+        "label": "Find device, app alive",
+        "children": [
+         {
+          "label": "Callback scan",
+          "sub": "filtered, LOW_POWER"
+         }
+        ]
+       },
+       {
+        "label": "Find device, app dead",
+        "children": [
+         {
+          "label": "PendingIntent scan",
+          "sub": "API 26+, system wakes you"
+         }
+        ]
+       },
+       {
+        "label": "Known companion device",
+        "children": [
+         {
+          "label": "CDM presence",
+          "sub": "CompanionDeviceService (Lesson 6)"
+         }
+        ]
+       },
+       {
+        "label": "Stay connected for long",
+        "children": [
+         {
+          "label": "Foreground service",
+          "sub": "type connectedDevice"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "A PendingIntent scan that survives process death",
+     "code": "// Ask the system to wake us when our device is seen, even if the process is dead\nval intent = Intent(context, ScanResultReceiver::class.java)\n    .setAction(\"com.example.ACTION_DEVICE_SEEN\")\nval pending = PendingIntent.getBroadcast(\n    context, 0, intent,\n    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE // system adds extras\n)\nscanner.startScan(listOf(myDeviceFilter), lowPowerSettings, pending)   // API 26+\n\nclass ScanResultReceiver : BroadcastReceiver() {\n    override fun onReceive(context: Context, intent: Intent) {\n        val error = intent.getIntExtra(BluetoothLeScanner.EXTRA_ERROR_CODE, -1)\n        if (error != -1) return reportScanError(error)\n        val results = IntentCompat.getParcelableArrayListExtra(\n            intent, BluetoothLeScanner.EXTRA_LIST_SCAN_RESULT, ScanResult::class.java\n        ).orEmpty()\n        // Keep this short: hand off to WorkManager for any real work\n        if (results.isNotEmpty()) enqueueSyncWork(context, results.first().device.address)\n    }\n}",
+     "caption": "FLAG_MUTABLE is required so the system can attach the scan results as extras. Keep the receiver short and move real work to WorkManager."
+    },
+    {
+     "type": "steps",
+     "title": "Foreground service done right (Android 14+)",
+     "steps": [
+      {
+       "title": "Declare the type",
+       "text": "In the manifest: `<service android:foregroundServiceType=\"connectedDevice\" …/>`."
+      },
+      {
+       "title": "Declare the permission",
+       "text": "`FOREGROUND_SERVICE` plus `FOREGROUND_SERVICE_CONNECTED_DEVICE`."
+      },
+      {
+       "title": "Meet the runtime prerequisite",
+       "text": "Hold at least one qualifying runtime permission, for BLE typically `BLUETOOTH_CONNECT` (or SCAN/ADVERTISE)."
+      },
+      {
+       "title": "Start it from the foreground",
+       "text": "Since Android 12 you generally can't start an FGS from the background. Start it while the user is in your app, or use an exemption such as CDM's background-start permission."
+      },
+      {
+       "title": "Call startForeground with the type",
+       "text": "Pass `FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE` and a clear, user-meaningful notification."
+      },
+      {
+       "title": "Stop when done",
+       "text": "Disconnect and stop the service when the job is finished. A permanent notification for no reason gets your app uninstalled."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Doze, standby buckets and OEM killers",
+     "text": "In **Doze** and **App Standby** your app's jobs, alarms and network access are deferred, but an established GATT connection is held by the Bluetooth process and controller, and usually survives. The bigger danger is your **process being killed**, by the system under memory pressure or by aggressive OEM battery managers (dontkillmyapp.com documents many vendors). When your process dies, its connections close. A foreground service, or CDM's companion privileges, makes that much less likely. Module 8, Lesson 5 goes deep on this."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Don't 'fix' background scanning with alarms",
+     "text": "Scheduling a scan every 15 minutes with WorkManager or AlarmManager looks attractive and is the wrong tool. Android's own guidance discourages periodic scans because they wake your app whether or not the device is nearby. The PendingIntent scan and CDM presence wake you **only when the device is actually there**. Use WorkManager for the work *after* the device is found."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b06-l5-c1",
+      "type": "single",
+      "question": "Users report that pull-to-refresh on your device list 'stops working' after a few quick pulls and then recovers on its own about half a minute later. What is happening?",
+      "options": [
+       "The controller overheats",
+       "Android's scan throttle: more than 5 startScan() calls in 30 s are silently ignored",
+       "BLUETOOTH_SCAN was revoked",
+       "The scan filter expired"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Since Android 7, starting scans more than five times in 30 seconds leads to silently dropped scans. Once older starts leave the window, results return. Keep one scan running while the screen is open and just clear the list on refresh, or debounce refreshes."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the symptom to the limit",
+     "pairs": [
+      {
+       "left": "Scan dies only when the screen is off",
+       "right": "Unfiltered scan stopped on screen-off (8.1+)"
+      },
+      {
+       "left": "Long-running scan finds less after ~30 min",
+       "right": "Downgraded to opportunistic"
+      },
+      {
+       "left": "FGS start crashes from a broadcast",
+       "right": "Background FGS start restriction (12+)"
+      },
+      {
+       "left": "FGS crashes on Android 14 at startForeground",
+       "right": "Missing connectedDevice type/permission"
+      },
+      {
+       "left": "Refresh spam returns nothing",
+       "right": "5 starts per 30 s throttle"
+      }
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Building a 'notice my tag at the door' feature",
+     "prompt": "Order the implementation steps from discovery to work.",
+     "items": [
+      "Associate or bond the tag so you can identify it reliably",
+      "Register a filtered PendingIntent scan (or CDM presence) for that tag",
+      "System wakes your BroadcastReceiver when the tag is seen",
+      "Receiver enqueues expedited WorkManager work",
+      "Worker connects, syncs, disconnects and finishes",
+      "Scan registration stays in place for next time"
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**We're getting throttled**\" means the 5-in-30 rule. \"**It's opportunistic now**\" means the long-scan downgrade. \"**Screen-off kills unfiltered scans**\" is 8.1 lore that is actually documented in AOSP. \"**PI scan**\" or \"**PendingIntent scan**\" means a system-held scan. \"**FGS type**\" and \"**connectedDevice**\" come up at every Android 14 migration. \"**Is it on dontkillmyapp?**\" asks whether the OEM is known to kill background apps."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your fitness app must sync the wristband once a day without the user opening the app, on Android 12–16. Design the approach and explain why you rejected the alternatives.",
+     "answer": "Best: associate the wristband with **CompanionDeviceManager** during onboarding (Lesson 6), and use **device presence** (startObservingDevicePresence, with the Android 16 request-based API where available) so the system binds your CompanionDeviceService when the band is near. From there, run a short sync, using an FGS of type connectedDevice if needed, which CDM's background-start permission allows. Fallback: a filtered **PendingIntent scan** that wakes a receiver, which enqueues expedited WorkManager work to connect and sync. Rejected: periodic WorkManager scans (wake the app whether or not the band is near, and are discouraged), a permanent foreground service (battery and a permanent notification for a once-a-day job), and background location (Play review, scary prompt, not needed with neverForLocation)."
+    },
+    {
+     "type": "flashcards",
+     "title": "Background flashcards",
+     "cards": [
+      {
+       "front": "Scan throttle",
+       "back": "More than 5 startScan() calls in 30 s, and further scans silently don't deliver (Android 7+)."
+      },
+      {
+       "front": "Long-scan downgrade",
+       "back": "Scans running past ~30 minutes are turned into opportunistic scans (Android 7+)."
+      },
+      {
+       "front": "Screen-off rule",
+       "back": "Unfiltered scans are paused while the screen is off (Android 8.1+)."
+      },
+      {
+       "front": "PendingIntent scan",
+       "back": "startScan(filters, settings, PendingIntent), API 26+: the system delivers results even if your process is dead."
+      },
+      {
+       "front": "connectedDevice FGS",
+       "back": "Foreground service type for Bluetooth/USB/etc. links. Mandatory declaration on Android 14+."
+      },
+      {
+       "front": "FLAG_MUTABLE",
+       "back": "Required on the scan PendingIntent so the system can add EXTRA_LIST_SCAN_RESULT."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Silent limits: 5 starts per 30 s; ~30 min scans become opportunistic; unfiltered scans pause with the screen off.",
+      "Errors are often missing. Watch logcat for 'scanning too frequently'. SCAN_FAILED_SCANNING_TOO_FREQUENTLY exists since API 33.",
+      "Background tools, least to most powerful: filtered callback scan → PendingIntent scan → CDM presence → connectedDevice FGS.",
+      "Android 12 restricts starting FGS from the background. Android 14 requires the connectedDevice type and permission.",
+      "Doze rarely kills an established link, but process death does. OEM killers are real (Module 8).",
+      "Don't poll with periodic scans. Let the system wake you when the device is actually there."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Scan throttling",
+     "definition": "Android 7+ behaviour where an app starting more than five scans in 30 seconds has further scans silently suppressed."
+    },
+    {
+     "term": "Opportunistic downgrade",
+     "definition": "Android 7+ behaviour where a scan running longer than about 30 minutes is converted into an opportunistic scan."
+    },
+    {
+     "term": "PendingIntent scan",
+     "definition": "A scan registered with startScan(..., PendingIntent) (API 26+) whose results the system delivers even if the app process isn't running."
+    },
+    {
+     "term": "Foreground service (FGS)",
+     "definition": "A service with a visible notification that tells the system your app is doing user-relevant work and shouldn't be killed lightly."
+    },
+    {
+     "term": "connectedDevice FGS type",
+     "definition": "The foreground service type for interacting with external devices over Bluetooth, USB and similar. Required on Android 14+ with its permission."
+    },
+    {
+     "term": "Doze",
+     "definition": "Android's idle mode that defers jobs, alarms and network access to save battery when the device is stationary with the screen off."
+    },
+    {
+     "term": "App Standby Buckets",
+     "definition": "Android's ranking of apps by usage that limits how often background work may run."
+    },
+    {
+     "term": "SCAN_FAILED_SCANNING_TOO_FREQUENTLY",
+     "definition": "ScanCallback error code 6 (public since API 33) for apps that start scans too often. Many devices still fail silently."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Communicate in the background",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/ble/background",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "Google's guide to finding, connecting and staying connected in the background, with PendingIntent, CDM and FGS options."
+    },
+    {
+     "title": "Troubleshooting Android BLE Scan Errors",
+     "url": "https://punchthrough.com/android-ble-scan-errors/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 12,
+     "note": "The throttle, registration failures and how they look in logcat."
+    },
+    {
+     "title": "Foreground service types",
+     "url": "https://developer.android.com/develop/background-work/services/fgs/service-types",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "The exact manifest, permission and runtime prerequisites for connectedDevice."
+    },
+    {
+     "title": "Don't kill my app!",
+     "url": "https://dontkillmyapp.com/",
+     "kind": "article",
+     "source": "dontkillmyapp.com",
+     "minutes": 10,
+     "note": "Vendor-by-vendor rankings of background app killing, with workarounds for users."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b06-l5-q1",
+     "type": "single",
+     "question": "Which background approach lets Android wake your app only when a specific BLE device is nearby, even if your process was killed?",
+     "options": [
+      "A filtered startScan() with a PendingIntent (API 26+)",
+      "Requesting ACCESS_BACKGROUND_LOCATION",
+      "A periodic WorkManager job that scans for 10 s",
+      "A callback scan started in Application.onCreate"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "A PendingIntent scan is held by the system and delivers matching results to your receiver even without a running process. Periodic jobs wake you blindly, callback scans die with your process, and background location is a permission, not a mechanism."
+    },
+    {
+     "id": "b06-l5-q2",
+     "type": "multi",
+     "question": "Your Android 14 app calls startForeground() for a BLE sync service and crashes. Which fixes might be needed?",
+     "options": [
+      "Declare android:foregroundServiceType=\"connectedDevice\" on the service",
+      "Declare the FOREGROUND_SERVICE_CONNECTED_DEVICE permission",
+      "Request ACCESS_BACKGROUND_LOCATION",
+      "Hold a qualifying runtime permission such as BLUETOOTH_CONNECT"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Android 14 requires a service type, its matching permission and a runtime prerequisite, which for Bluetooth means one of BLUETOOTH_CONNECT/SCAN/ADVERTISE. Background location isn't part of the connectedDevice requirements."
+    },
+    {
+     "id": "b06-l5-q3",
+     "type": "single",
+     "question": "On Android 8.1+, a scan works with the screen on but delivers nothing with the screen off. The scan uses an empty filter list. What's the fix?",
+     "options": [
+      "Switch to LOW_LATENCY",
+      "Request BLUETOOTH_ADVERTISE",
+      "Use a larger report delay",
+      "Add at least one meaningful ScanFilter (e.g. your service UUID)"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Since 8.1, unfiltered scans are stopped while the screen is off. Adding a real filter keeps the scan alive (with OEM caveats). Scan mode, report delay and advertise permission don't change that rule."
+    },
+    {
+     "id": "b06-l5-q4",
+     "type": "truefalse",
+     "question": "True or false: you should always expect onScanFailed(SCAN_FAILED_SCANNING_TOO_FREQUENTLY) when you hit the 5-starts-per-30-s limit.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. The constant exists (public since API 33), but many devices simply stop delivering results with only a logcat message. Design to avoid the limit rather than reacting to an error."
+    },
+    {
+     "id": "b06-l5-q5",
+     "type": "single",
+     "question": "What happens to an active GATT connection when the phone enters Doze, and what is the bigger risk?",
+     "options": [
+      "Doze converts it to a Classic connection",
+      "It's usually kept by the Bluetooth stack; the bigger risk is your app process being killed (system or OEM), which closes your connections",
+      "It's always dropped immediately; nothing else matters",
+      "Doze increases the connection interval to 4 s"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Doze restricts jobs, alarms and network, but the link lives in the Bluetooth process and controller. Process death is what usually ends a long-lived connection, which is why foreground services and CDM privileges matter."
+    }
+   ]
+  },
+  {
+   "id": "b06-l6",
+   "title": "Companion Device Manager and Android as a peripheral",
+   "subtitle": "Let the system pair and babysit your device, and turn the phone itself into a BLE peripheral.",
+   "minutes": 30,
+   "objectives": [
+    "Explain what CompanionDeviceManager does and what an association gives your app",
+    "Implement a BLE association and know the presence APIs from Android 12 to 16",
+    "Advertise from an Android phone with BluetoothLeAdvertiser and know its limits",
+    "Describe the responsibilities of an Android GATT server: services, responses, CCCDs and notifications"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Set up a Wear OS watch and you'll see a clean system sheet: *\"Choose a watch to be managed by …\"*. No location prompt, no scan permission dialog, just your device in a system-styled chooser. Behind it is **CompanionDeviceManager (CDM)**, and any app can use it for its own hardware.\n\nThe second half of this lesson flips the roles. Android phones can also *be* the peripheral: advertise, host a GATT server and accept connections. That's how you build test rigs, phone-as-a-key features and phone-to-phone experiences."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The concierge",
+     "text": "Without CDM, your app is a visitor roaming the hotel looking for a friend's room, and it needs a lot of permissions to wander the corridors. With CDM, you ask the **concierge** (the system) to find your friend. The concierge shows the guest a trusted card ('Connect to Band-42?'), and once the guest agrees, remembers the relationship. From then on the concierge vouches for you: it lets you work after hours (background privileges) and calls you when your friend walks into the lobby (device presence)."
+    },
+    {
+     "type": "heading",
+     "text": "What an association gives you"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Benefit",
+      "Since",
+      "Details"
+     ],
+     "rows": [
+      [
+       "Discovery without your own scan or location permission",
+       "API 26",
+       "The system scans and shows the chooser on your behalf"
+      ],
+      [
+       "Run and use data in the background",
+       "API 26",
+       "`REQUEST_COMPANION_RUN_IN_BACKGROUND`, `REQUEST_COMPANION_USE_DATA_IN_BACKGROUND`"
+      ],
+      [
+       "Start foreground services from the background",
+       "API 31",
+       "`REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND`"
+      ],
+      [
+       "Device presence: woken when the device is near",
+       "API 31 (new API in 36)",
+       "`startObservingDevicePresence` + `CompanionDeviceService`"
+      ],
+      [
+       "Device profiles (e.g. watch) with extra privileges",
+       "API 31+",
+       "`DEVICE_PROFILE_WATCH` and others grant profile-specific permissions after user consent"
+      ],
+      [
+       "Remove a bond for an associated device",
+       "API 36",
+       "`CompanionDeviceManager.removeBond(associationId)`"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "CDM association, end to end",
+     "caption": "Your app never shows its own scanner. The system's chooser is the UI.",
+     "items": [
+      {
+       "label": "Build request",
+       "sub": "BluetoothLeDeviceFilter + profile"
+      },
+      {
+       "label": "associate()",
+       "sub": "system scans for matches"
+      },
+      {
+       "label": "onAssociationPending",
+       "sub": "launch the system chooser"
+      },
+      {
+       "label": "User picks device",
+       "sub": "trusted system sheet"
+      },
+      {
+       "label": "onAssociationCreated",
+       "sub": "AssociationInfo: id + address"
+      },
+      {
+       "label": "Connect & bond",
+       "sub": "connectGatt, createBond"
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Associating with a BLE companion (API 33+ variant)",
+     "code": "val deviceFilter = BluetoothLeDeviceFilter.Builder()\n    .setScanFilter(ScanFilter.Builder().setServiceUuid(MY_SERVICE).build())\n    .setNamePattern(Pattern.compile(\"Band-.*\"))\n    .build()\nval request = AssociationRequest.Builder()\n    .addDeviceFilter(deviceFilter)\n    .setSingleDevice(true)          // 'Pair with Band-42?' instead of a list\n    .build()\n\nval cdm = context.getSystemService(CompanionDeviceManager::class.java)\ncdm.associate(request, context.mainExecutor, object : CompanionDeviceManager.Callback() {\n    override fun onAssociationPending(chooser: IntentSender) {\n        chooserLauncher.launch(IntentSenderRequest.Builder(chooser).build())\n    }\n    override fun onAssociationCreated(info: AssociationInfo) {\n        repository.saveAssociation(info.id, info.deviceMacAddress)   // API 33+\n    }\n    override fun onFailure(error: CharSequence?) = showPairingError(error)\n})",
+     "caption": "On API 26–32 use the older associate(request, callback, handler) and read the device from the activity result. You still need BLUETOOTH_CONNECT to open a GATT connection afterwards."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "What CDM doesn't do",
+     "text": "CDM **doesn't connect** and doesn't keep a connection open. It finds, asks and remembers. You still call `connectGatt()` with `BLUETOOTH_CONNECT`. Its filtering is less flexible than your own ScanFilters. Android's docs also note it doesn't support *non-bonded* devices that rotate their address (RPAs). For presence detection of such devices you must **bond** (`createBond()`) so the system can resolve the rotating address. Uninstalling your app or calling `disassociate()` revokes the association."
+    },
+    {
+     "type": "heading",
+     "text": "Device presence: be woken when it's near"
+    },
+    {
+     "type": "text",
+     "text": "After associating, you can ask the system to tell you when the device comes and goes. Implement a `CompanionDeviceService` (protected by `BIND_COMPANION_DEVICE_SERVICE`) and declare `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE`. On Android 12–15 you call `startObservingDevicePresence(address)` and receive `onDeviceAppeared` / `onDeviceDisappeared`. In **Android 16** those are deprecated in favour of `startObservingDevicePresence(ObservingDevicePresenceRequest)` and `onDevicePresenceEvent()`. The system binds your service while the device is in BLE range or connected, and unbinds it when the device leaves. This is the cleanest way to keep a companion app alive exactly when it's useful."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Your own scanning",
+      "points": [
+       "Full control over filters, timing and UI",
+       "Needs BLUETOOTH_SCAN (or location on old versions)",
+       "Background is hard: throttles, screen-off, process death",
+       "Works with any device, including beacons with rotating addresses",
+       "Right for: multi-device dashboards, beacons, diagnostics"
+      ]
+     },
+     "right": {
+      "title": "CompanionDeviceManager",
+      "points": [
+       "System chooser UI, one trusted consent",
+       "No scan or location permission needed for discovery",
+       "Background privileges and presence wake-ups",
+       "Bond required for presence with rotating addresses",
+       "Right for: one personal device per user (watch, band, glasses)"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Android as a peripheral"
+    },
+    {
+     "type": "text",
+     "text": "Since **API 21**, Android can advertise via `BluetoothLeAdvertiser` and host a GATT server. Not every phone can: `getBluetoothLeAdvertiser()` returns null when the controller doesn't support it (`isMultipleAdvertisementSupported()`). From **API 26**, `startAdvertisingSet()` supports Bluetooth 5 extended advertising, periodic advertising and PHY choice where the chip supports them. Advertising requires `BLUETOOTH_ADVERTISE` on Android 12+. For privacy, Android normally advertises from a **random, rotating address**, so a peer can't recognise 'that phone' by MAC. Put an identifier in your payload or use bonding instead."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Minimal legacy advertising",
+     "code": "val advertiser = adapter.bluetoothLeAdvertiser ?: return showCannotAdvertise()\nval settings = AdvertiseSettings.Builder()\n    .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)\n    .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)\n    .setConnectable(true)\n    .build()\nval data = AdvertiseData.Builder()\n    .addServiceUuid(ParcelUuid(MY_SERVICE_UUID)) // 128-bit UUID: 18 of the 31 bytes\n    .setIncludeDeviceName(false)                 // names blow the 31-byte budget\n    .build()\nadvertiser.startAdvertising(settings, data, advertiseCallback) // BLUETOOTH_ADVERTISE",
+     "caption": "Watch onStartFailure: ADVERTISE_FAILED_DATA_TOO_LARGE and ADVERTISE_FAILED_TOO_MANY_ADVERTISERS are the two you'll meet first."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "GATT server duty",
+      "API",
+      "Gotcha"
+     ],
+     "rows": [
+      [
+       "Open the server",
+       "`BluetoothManager.openGattServer(context, callback)`",
+       "Usually one server per app. close() it when done"
+      ],
+      [
+       "Add services",
+       "`addService()`",
+       "Add one at a time. Wait for `onServiceAdded` before adding the next"
+      ],
+      [
+       "Answer reads/writes",
+       "`onCharacteristicReadRequest` → `sendResponse()`",
+       "Respond to *every* request that needs a response, or the client times out"
+      ],
+      [
+       "Handle subscriptions",
+       "CCCD descriptor writes in `onDescriptorWriteRequest`",
+       "*You* track which centrals enabled notifications. The stack doesn't do it for you"
+      ],
+      [
+       "Send notifications",
+       "`notifyCharacteristicChanged(device, char, confirm, value)` (API 33 form)",
+       "Wait for `onNotificationSent` before sending the next one"
+      ],
+      [
+       "Know who's connected",
+       "`onConnectionStateChange`, `onMtuChanged`",
+       "Each central negotiates its own MTU"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Why you'd make a phone a peripheral",
+     "text": "**Test rigs**: emulate your device's GATT on a spare phone to develop the app before hardware exists (nRF Connect for Mobile can also do this without code). **Phone-as-a-key**: cars and locks often expect the phone to advertise or serve a GATT service. **Phone-to-phone**: nearby sharing, games and check-in flows. The catch is that advertising and server behaviour varies more across OEMs than the central role does, so test on many models (Module 8)."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b06-l6-c1",
+      "type": "single",
+      "question": "Your wearable rotates its resolvable private address and isn't bonded. CDM presence never reports it appearing. Why?",
+      "options": [
+       "CDM only supports Classic Bluetooth",
+       "The system can't resolve a rotating address without the bond's IRK; you need to bond with createBond()",
+       "You must scan with LOW_LATENCY at the same time",
+       "Presence requires ACCESS_BACKGROUND_LOCATION"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Android's docs state CDM presence doesn't support non-bonded devices with rotating addresses. Bonding gives the phone the device's IRK so it can recognise each new address (Module 5). Background location and parallel scans aren't the issue."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the API to the job",
+     "pairs": [
+      {
+       "left": "associate()",
+       "right": "Ask the system to find a device and get user consent"
+      },
+      {
+       "left": "CompanionDeviceService",
+       "right": "Woken when an associated device appears"
+      },
+      {
+       "left": "startAdvertisingSet()",
+       "right": "Extended advertising from the phone (API 26+)"
+      },
+      {
+       "left": "openGattServer()",
+       "right": "Host services as a peripheral"
+      },
+      {
+       "left": "sendResponse()",
+       "right": "Answer a client's read or write request"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Go through CDM**\" means using the system chooser instead of your own scanner. \"**Is the device associated?**\" checks `getMyAssociations()`. \"**Presence wakes the service**\" describes the CompanionDeviceService pattern. On the peripheral side: \"**the phone's advertising address rotates**\", \"**we forgot to sendResponse, so the client timed out**\", and \"**the server doesn't track CCCDs for you**\". Hardware teams call a phone acting as their device a \"**golden phone**\" or \"**simulator**\"."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your company ships a smart ring. Argue for or against using CDM in the Android app, and list what you'd still have to build yourself.",
+     "answer": "For: one personal device per user is CDM's sweet spot. You get a trusted system chooser, no location or scan permission for onboarding, background-start privileges and presence wake-ups that make daily syncs reliable, plus removeBond on Android 16. Against/limits: filtering is less flexible, the ring must be bonded if it uses rotating addresses, and older Android versions have fewer presence APIs. You still build: GATT connection management and an operation queue (Module 7), bonding and lost-bond recovery (Module 5), the sync protocol (Module 11), and fallbacks such as PendingIntent scans for devices or versions where presence misbehaves. Verdict: use CDM as the default onboarding path and keep your own scanner for diagnostics."
+    },
+    {
+     "type": "flashcards",
+     "title": "CDM and peripheral flashcards",
+     "cards": [
+      {
+       "front": "CompanionDeviceManager",
+       "back": "System service (API 26+) that discovers a device through a system chooser and creates an association."
+      },
+      {
+       "front": "AssociationInfo",
+       "back": "The result of an association (API 33+): an id plus device details, used for later CDM calls."
+      },
+      {
+       "front": "Device presence",
+       "back": "CDM feature that wakes your CompanionDeviceService when an associated device is near or connected."
+      },
+      {
+       "front": "BluetoothLeAdvertiser",
+       "back": "API 21+ class for advertising from the phone. startAdvertisingSet (API 26) adds BT5 features."
+      },
+      {
+       "front": "BluetoothGattServer",
+       "back": "Lets the phone host services. You must answer requests and track CCCD subscriptions yourself."
+      },
+      {
+       "front": "REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE",
+       "back": "Permission (API 31) required to observe an associated device's presence."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "CDM finds a device through a system chooser, gets consent once and remembers the association.",
+      "Associations unlock scanning without your own permission, background privileges and presence wake-ups.",
+      "Presence API: startObservingDevicePresence(address) on 12–15, request-based with onDevicePresenceEvent on 16. Bond devices that use RPAs.",
+      "CDM doesn't connect. You still need connectGatt with BLUETOOTH_CONNECT.",
+      "Android can advertise (API 21, extended from 26) with BLUETOOTH_ADVERTISE, usually from a rotating random address.",
+      "As a GATT server you must add services one by one, answer every request, track CCCDs and pace notifications."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "CompanionDeviceManager (CDM)",
+     "definition": "An Android system service (API 26+) that finds a companion device via a system chooser and records an association after user consent."
+    },
+    {
+     "term": "Association",
+     "definition": "A persistent, user-approved link between your app and a specific companion device, which grants extra privileges."
+    },
+    {
+     "term": "CompanionDeviceService",
+     "definition": "A service the system binds when an associated device is present, used for presence wake-ups."
+    },
+    {
+     "term": "Device presence",
+     "definition": "CDM's mechanism for notifying your app when an associated device comes into or leaves range."
+    },
+    {
+     "term": "Device profile",
+     "definition": "A CDM profile such as DEVICE_PROFILE_WATCH that grants profile-specific permissions after consent."
+    },
+    {
+     "term": "BluetoothLeAdvertiser",
+     "definition": "The Android class (API 21+) used to advertise from the phone. Advertising sets (API 26+) support Bluetooth 5 features."
+    },
+    {
+     "term": "BluetoothGattServer",
+     "definition": "The Android class that lets the phone host GATT services and respond to remote clients."
+    },
+    {
+     "term": "sendResponse()",
+     "definition": "The GATT server call that answers a client's read or write request. Missing it causes client timeouts."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Companion device pairing",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/companion-device-pairing",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "How to build an association request, the callbacks, and the Android 16 presence API."
+    },
+    {
+     "title": "CompanionDeviceManager API reference",
+     "url": "https://developer.android.com/reference/android/companion/CompanionDeviceManager",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "All association, presence and removeBond APIs with their API levels."
+    },
+    {
+     "title": "BluetoothLeAdvertiser API reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/le/BluetoothLeAdvertiser",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "Legacy advertising and advertising sets for Bluetooth 5 features."
+    },
+    {
+     "title": "Android connectivity samples",
+     "url": "https://github.com/android/connectivity-samples",
+     "kind": "interactive",
+     "source": "Google (GitHub)",
+     "minutes": 20,
+     "note": "Official sample code, including BLE and companion device examples."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b06-l6-q1",
+     "type": "multi",
+     "question": "Which statements about CompanionDeviceManager are true?",
+     "options": [
+      "It discovers devices without your app needing its own scan or location permission",
+      "An association can grant background-start privileges",
+      "It automatically keeps a GATT connection open",
+      "Uninstalling the app or calling disassociate() removes the association"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "CDM handles discovery and consent, and associations unlock privileges such as starting foreground services from the background. It never connects for you: you still call connectGatt. Associations are revoked on uninstall or disassociate()."
+    },
+    {
+     "id": "b06-l6-q2",
+     "type": "single",
+     "question": "On Android 16, which API replaces startObservingDevicePresence(String) and onDeviceAppeared()?",
+     "options": [
+      "A PendingIntent scan",
+      "startObservingDevicePresence(ObservingDevicePresenceRequest) with CompanionDeviceService.onDevicePresenceEvent()",
+      "registerReceiver for ACTION_ACL_CONNECTED",
+      "BluetoothAdapter.getRemoteLeDevice()"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Android 16 (API 36) deprecates the address-based API and onDeviceAppeared() in favour of the request-based API and DevicePresenceEvent callbacks. The system binds your service while the device is in range or connected."
+    },
+    {
+     "id": "b06-l6-q3",
+     "type": "single",
+     "question": "You're adding services to a BluetoothGattServer and only the first one appears to clients. What's the likely mistake?",
+     "options": [
+      "You didn't request BLUETOOTH_SCAN",
+      "The advertising interval was too short",
+      "You called addService() for all services in a loop without waiting for onServiceAdded",
+      "The GATT server only supports one service"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "addService() is asynchronous. Add the next service only after onServiceAdded for the previous one. Servers support many services, and scan permission and advertising interval don't affect service registration."
+    },
+    {
+     "id": "b06-l6-q4",
+     "type": "single",
+     "question": "Your app advertises from the phone with a 128-bit service UUID and setIncludeDeviceName(true). startAdvertising fails with ADVERTISE_FAILED_DATA_TOO_LARGE. Why?",
+     "options": [
+      "Android can only advertise 16-bit UUIDs",
+      "BLUETOOTH_CONNECT is missing",
+      "The phone doesn't support BLE",
+      "Flags + 128-bit UUID + the device name exceed the 31-byte legacy advertising payload"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "A 128-bit UUID AD structure takes 18 bytes and flags take 3, so a name of more than a few characters overflows 31 bytes. Put the name in the scan response, drop it, or use extended advertising (API 26+, if supported)."
+    },
+    {
+     "id": "b06-l6-q5",
+     "type": "truefalse",
+     "question": "True or false: when a central enables notifications on your Android GATT server, the stack automatically sends your characteristic updates to it.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. You receive the CCCD write in onDescriptorWriteRequest, must respond, track the subscription yourself, and call notifyCharacteristicChanged for each subscribed device, waiting for onNotificationSent between notifications."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Android BLE Foundations",
+  "description": "Fifteen questions across the stack, permissions, adapter, scanning, background limits and CDM.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "b06-cp-q1",
+    "type": "single",
+    "question": "Your app calls gatt.writeCharacteristic(). Which component actually builds the ATT Write Request?",
+    "options": [
+     "The native host stack, reached via Binder and the Bluetooth process",
+     "The BluetoothGatt object in your process",
+     "The Bluetooth HAL",
+     "The Compose runtime"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Your BluetoothGatt is a proxy. The Bluetooth process passes the call via JNI to the native stack, which builds ATT PDUs. The HAL only carries HCI traffic to the controller."
+   },
+   {
+    "id": "b06-cp-q2",
+    "type": "single",
+    "question": "On which thread do BluetoothGattCallback methods run by default?",
+    "options": [
+     "The Bluetooth process's main thread",
+     "The main thread",
+     "A Binder thread in your process",
+     "A coroutine dispatcher you configured globally"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Callbacks arrive on Binder threads unless you passed a Handler to connectGatt. Post work to your own dispatcher before touching UI or shared state."
+   },
+   {
+    "id": "b06-cp-q3",
+    "type": "single",
+    "question": "What does the Bluetooth Mainline module change for app developers?",
+    "options": [
+     "Controller firmware updates via Play",
+     "Host-stack fixes can ship via Google Play system updates, independent of OEM OS updates (optional from 13, updatable from 16)",
+     "Apps can bundle their own Bluetooth stack",
+     "Bluetooth permissions are removed"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "The module packages the Bluetooth APK, native stack and framework APIs as an updatable APEX. Controller firmware and the vendor HAL remain with the OEM."
+   },
+   {
+    "id": "b06-cp-q4",
+    "type": "single",
+    "question": "Which permissions does a modern sensor app (no location use) typically request at runtime on Android 12+?",
+    "options": [
+     "BLUETOOTH and BLUETOOTH_ADMIN",
+     "BLUETOOTH_SCAN (with neverForLocation) and BLUETOOTH_CONNECT",
+     "BLUETOOTH_PRIVILEGED",
+     "ACCESS_FINE_LOCATION and ACCESS_BACKGROUND_LOCATION"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "On API 31+, SCAN (to discover) and CONNECT (to connect and bond) are the runtime permissions. Location isn't needed if you assert neverForLocation. Legacy permissions are capped at API 30, and BLUETOOTH_PRIVILEGED is for system apps."
+   },
+   {
+    "id": "b06-cp-q5",
+    "type": "single",
+    "question": "A user on Android 9 granted location permission, yet your scan finds nothing and reports no error. What should you check first?",
+    "options": [
+     "Whether the phone supports Coded PHY",
+     "Whether the report delay is 0",
+     "Whether BLUETOOTH_SCAN is granted",
+     "Whether the system Location toggle is on"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "On Android 6–11, most devices return no scan results when Location services are off, even with the permission. BLUETOOTH_SCAN doesn't exist before Android 12."
+   },
+   {
+    "id": "b06-cp-q6",
+    "type": "single",
+    "question": "What's the trade-off of declaring neverForLocation on BLUETOOTH_SCAN?",
+    "options": [
+     "You can no longer connect to devices",
+     "Some BLE beacons may be filtered from scan results",
+     "It requires background location",
+     "Scans become slower"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "neverForLocation removes location requirements on Android 12+, but Android's docs warn that some beacons are filtered out. Beacon or positioning apps should request ACCESS_FINE_LOCATION instead."
+   },
+   {
+    "id": "b06-cp-q7",
+    "type": "single",
+    "question": "Your app targets API 34 and needs Bluetooth on. What should it do?",
+    "options": [
+     "Toggle airplane mode",
+     "Call BluetoothAdapter.enable()",
+     "Ask the user to reboot",
+     "Launch the ACTION_REQUEST_ENABLE intent (with BLUETOOTH_CONNECT granted) and handle the user's answer"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "enable() always returns false for apps targeting API 33+. The supported route is the system enable-request dialog, which needs BLUETOOTH_CONNECT on Android 12+."
+   },
+   {
+    "id": "b06-cp-q8",
+    "type": "single",
+    "question": "The user turns Bluetooth off and on while your app is connected. What must your app do?",
+    "options": [
+     "Restart the phone",
+     "Observe ACTION_STATE_CHANGED, close dead BluetoothGatt objects, re-fetch the scanner and reconnect after STATE_ON",
+     "Nothing. Connections resume automatically",
+     "Call enable() again"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Bluetooth off tears down every scan and connection, and the scanner is null while off. Robust apps track adapter state and rebuild after STATE_ON."
+   },
+   {
+    "id": "b06-cp-q9",
+    "type": "single",
+    "question": "Which call tells you whether the phone's controller claims to support long-range advertising/connections?",
+    "options": [
+     "isMultipleAdvertisementSupported()",
+     "isLeCodedPhySupported()",
+     "isLe2MPhySupported()",
+     "isOffloadedFilteringSupported()"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Coded PHY (S2/S8) is the long-range PHY, checked with isLeCodedPhySupported() (API 26). 2M is for speed, multiple advertisement is about the peripheral role, and offloaded filtering is about scan filters in hardware."
+   },
+   {
+    "id": "b06-cp-q10",
+    "type": "single",
+    "question": "You pass two ScanFilters: one for service UUID X and one for device name 'Lamp'. What is reported?",
+    "options": [
+     "Every device, since names can't be filtered in hardware",
+     "Nothing. Name filters are unsupported",
+     "Only devices with UUID X named 'Lamp'",
+     "Devices advertising UUID X or named 'Lamp'"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Filters in the list are ORed. Criteria within a single filter are ANDed. Put both criteria in one filter to require both."
+   },
+   {
+    "id": "b06-cp-q11",
+    "type": "single",
+    "question": "Which ScanSettings choice suits a device-picker screen the user is watching?",
+    "options": [
+     "An unfiltered BALANCED scan running all day",
+     "SCAN_MODE_LOW_POWER with MATCH_LOST",
+     "SCAN_MODE_LOW_LATENCY, filtered and time-boxed",
+     "SCAN_MODE_OPPORTUNISTIC with a 60 s report delay"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "While the user waits, fast discovery matters, so use LOW_LATENCY, but filter it and stop it as soon as the user picks a device. Opportunistic or low-power modes make the picker feel broken, and all-day unfiltered scans drain the battery."
+   },
+   {
+    "id": "b06-cp-q12",
+    "type": "multi",
+    "question": "Which of these are silent Android scan limits?",
+    "options": [
+     "Scans longer than ~30 min become opportunistic (Android 7+)",
+     "More than 5 startScan() calls in 30 s are suppressed (Android 7+)",
+     "Unfiltered scans pause while the screen is off (Android 8.1+)",
+     "Filtered scans are limited to 10 seconds"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "The throttle, the long-scan downgrade and the screen-off rule for unfiltered scans are real and often silent. There's no fixed 10-second cap on filtered scans; that's the time-box Google *recommends* you set yourself."
+   },
+   {
+    "id": "b06-cp-q13",
+    "type": "single",
+    "question": "Why does a PendingIntent scan need FLAG_MUTABLE?",
+    "options": [
+     "It's required for all broadcasts on Android 14",
+     "So the user can cancel it",
+     "Because immutable intents can't start receivers",
+     "So the system can attach scan results (EXTRA_LIST_SCAN_RESULT) to the Intent it delivers"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "The system fills in the results, callback type and error code as extras. An immutable PendingIntent can't receive those extras, so your receiver would get nothing useful."
+   },
+   {
+    "id": "b06-cp-q14",
+    "type": "single",
+    "question": "On Android 14, which declarations does a BLE sync foreground service need?",
+    "options": [
+     "foregroundServiceType=\"connectedDevice\" and the FOREGROUND_SERVICE_CONNECTED_DEVICE permission (plus a qualifying runtime permission such as BLUETOOTH_CONNECT)",
+     "foregroundServiceType=\"location\" and ACCESS_BACKGROUND_LOCATION",
+     "No type; types are optional",
+     "foregroundServiceType=\"dataSync\" only"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Android 14 requires a matching FGS type and its permission. For Bluetooth devices that's connectedDevice with FOREGROUND_SERVICE_CONNECTED_DEVICE and one of the Bluetooth runtime permissions."
+   },
+   {
+    "id": "b06-cp-q15",
+    "type": "single",
+    "question": "What does CompanionDeviceManager NOT do for you?",
+    "options": [
+     "Open and maintain the GATT connection",
+     "Wake your CompanionDeviceService when the device is near",
+     "Grant background-start privileges to associated apps",
+     "Show a system chooser and record user consent"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "CDM finds, asks, remembers and can wake you via presence. Connecting is still your job, with connectGatt() and BLUETOOTH_CONNECT."
+   }
+  ]
+ }
+}

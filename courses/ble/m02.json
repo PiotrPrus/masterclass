@@ -1,0 +1,2807 @@
+{
+ "id": "b02",
+ "number": 2,
+ "title": "Advertising & Discovery (GAP)",
+ "subtitle": "How BLE devices announce themselves and how phones find them",
+ "description": "Learn how devices advertise, what fits in an advertisement, how scanning finds them, why their addresses change, how beacons and finding networks work, and what Bluetooth 5 extended and periodic advertising add. After this module you can design an advertising payload, debug 'my device doesn't show up', and avoid the extended-advertising trap on Android.",
+ "icon": "📣",
+ "color": "#06B6D4",
+ "lessons": [
+  {
+   "id": "b02-l1",
+   "title": "Advertising: shouting into the void",
+   "subtitle": "How a BLE device announces itself: advertising events, PDU types, the advertising interval and the famous 31 bytes.",
+   "minutes": 30,
+   "objectives": [
+    "Describe an advertising event: three channels, the advertising interval and the random advDelay",
+    "Distinguish the legacy advertising PDU types: ADV_IND, ADV_DIRECT_IND, ADV_NONCONN_IND, ADV_SCAN_IND",
+    "Explain the 31-byte legacy payload limit and what fills it",
+    "Reason about the trade-off between advertising interval, discovery speed and battery life"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Every BLE story starts the same way: a device nobody is connected to yet has to say **'I'm here'**, over and over, into empty air, hoping someone listens. That's **advertising**. It's how your phone finds a heart-rate strap, how a tracker gets spotted by passing phones, and how a beacon delivers its whole message without ever connecting.\n\nGet advertising wrong and nothing else matters: the app can't find the device, the battery drains in a week, or the phone sees it only every other try."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A lighthouse with a tiny notecard",
+     "text": "An advertising device is a **lighthouse**: it flashes at a regular rhythm, and anyone who happens to be looking at the right moment sees it. Each flash can carry a **tiny notecard** of 31 bytes: a name, a service ID, a few sensor values. The lighthouse doesn't know who saw it. If someone wants more, they can walk up and ask (scan request) or come inside (connect)."
+    },
+    {
+     "type": "heading",
+     "text": "Anatomy of an advertising event"
+    },
+    {
+     "type": "text",
+     "text": "Every **advertising interval**, the device runs an **advertising event**: it transmits the same packet on channel **37**, then **38**, then **39**, one right after another. After each connectable or scannable packet it briefly **listens** in case a scanner replies with a scan request or a connection request.\n\nThe interval can be anything from **20 ms to 10.24 s** in steps of 0.625 ms. On top of it, the Link Layer adds a pseudo-random **advDelay of 0–10 ms** to every event. Why? If two devices happened to advertise at exactly the same rhythm, they'd collide forever. The random jitter makes collisions temporary."
+    },
+    {
+     "type": "diagram",
+     "kind": "cycle",
+     "title": "One advertising event, repeated forever",
+     "caption": "The radio is only on for a few milliseconds per event; the rest is sleep.",
+     "center": "Advertising",
+     "items": [
+      {
+       "label": "TX on channel 37",
+       "sub": "2402 MHz, then listen briefly"
+      },
+      {
+       "label": "TX on channel 38",
+       "sub": "2426 MHz, then listen"
+      },
+      {
+       "label": "TX on channel 39",
+       "sub": "2480 MHz, then listen"
+      },
+      {
+       "label": "Sleep",
+       "sub": "advInterval + random 0–10 ms"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "The legacy PDU types"
+    },
+    {
+     "type": "text",
+     "text": "The first byte of every advertising packet's header says what kind of advertisement it is. That type tells scanners two things: **can I connect?** and **can I ask for more data (scan request)?** Since Bluetooth 5 these are called **legacy** advertising PDUs, to distinguish them from extended advertising (Lesson 6)."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "PDU",
+      "Connectable?",
+      "Scannable?",
+      "Carries data?",
+      "Typical use"
+     ],
+     "rows": [
+      [
+       "ADV_IND",
+       "Yes",
+       "Yes",
+       "Up to 31 bytes",
+       "Most peripherals: 'connect to me'"
+      ],
+      [
+       "ADV_DIRECT_IND",
+       "Yes, only by one known central",
+       "No",
+       "No (just two addresses)",
+       "Fast reconnection to a bonded phone"
+      ],
+      [
+       "ADV_NONCONN_IND",
+       "No",
+       "No",
+       "Up to 31 bytes",
+       "Beacons, broadcasters"
+      ],
+      [
+       "ADV_SCAN_IND",
+       "No",
+       "Yes",
+       "Up to 31 bytes",
+       "Beacon with extra data in scan response"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Three more PDUs appear on the advertising channels as replies: **SCAN_REQ** (a scanner asks 'tell me more'), **SCAN_RSP** (the advertiser answers with up to 31 more bytes), and **CONNECT_IND** (a central says 'let's connect', called CONNECT_REQ before Bluetooth 5). The moment a peripheral receives a CONNECT_IND, it stops advertising and the connection begins (Module 3)."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Directed advertising in one sentence",
+     "text": "**ADV_DIRECT_IND** contains only the advertiser's address and the target central's address. In **high duty cycle** mode it fires every ≤ 3.75 ms for at most 1.28 s: a burst to say 'I'm back, reconnect to me *now*'. Phones can't send it from app code, but your firmware colleagues may use it for fast reconnection to a bonded phone."
+    },
+    {
+     "type": "heading",
+     "text": "The famous 31 bytes"
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "A legacy ADV_IND packet, layer by layer",
+     "code": "Preamble        1 byte\nAccess address  4 bytes   always 0x8E89BED6 on advertising channels\nPDU header      2 bytes   type=ADV_IND, TxAdd, RxAdd, length\nPDU payload     6-37 bytes\n  AdvA          6 bytes   advertiser's address\n  AdvData       0-31 bytes   <-- everything you control\nCRC             3 bytes\n\nThe scan response (SCAN_RSP) gives you another 31 bytes,\nbut only to scanners that actively ask for it.",
+     "caption": "All advertisers share the same fixed access address on the advertising channels; connections get a random one of their own."
+    },
+    {
+     "type": "text",
+     "text": "Thirty-one bytes is tight. The Flags field alone takes 3 of them, a single 128-bit service UUID takes 18, and a device name eats the rest fast. Lesson 2 shows how those bytes are structured (AD structures) and how to budget them. Bluetooth 5 extended advertising raised the ceiling dramatically, but at a compatibility cost (Lesson 6)."
+    },
+    {
+     "type": "heading",
+     "text": "The interval trade-off"
+    },
+    {
+     "type": "text",
+     "text": "Short intervals mean fast discovery and snappy reconnection, but every event costs energy. Long intervals save battery but make the device feel 'sluggish' or 'sometimes invisible'. Most products use a **two-phase strategy**: advertise fast right after a button press or power-up, then slow down.\n\nApple's *Accessory Design Guidelines* make this concrete: advertise at **20 ms for at least 30 seconds**, then fall back to one of a set of longer intervals such as **152.5 ms, 211.25 ms, 318.75 ms** and up to about a second. Those odd numbers were chosen to line up well with how iOS scans."
+    },
+    {
+     "type": "linechart",
+     "title": "Average current vs. advertising interval (illustrative)",
+     "caption": "Assumes roughly 15 µC per advertising event and 2 µA sleep current. Halving the interval roughly doubles the radio's share of the battery budget. Schematic, not a datasheet.",
+     "xLabel": "Advertising interval (ms)",
+     "yLabel": "Average current (µA)",
+     "series": [
+      {
+       "name": "Average current",
+       "points": [
+        [
+         20,
+         752
+        ],
+        [
+         100,
+         152
+        ],
+        [
+         250,
+         62
+        ],
+        [
+         500,
+         32
+        ],
+        [
+         1000,
+         17
+        ],
+        [
+         2000,
+         9.5
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Android as an advertiser",
+     "text": "On Android, `BluetoothLeAdvertiser` hides the raw interval behind modes: `ADVERTISE_MODE_LOW_LATENCY` (about 100 ms), `ADVERTISE_MODE_BALANCED` (about 250 ms) and `ADVERTISE_MODE_LOW_POWER` (about 1 s, the default). The newer `AdvertisingSetParameters` API (API 26) uses the same idea with `INTERVAL_LOW`, `INTERVAL_MEDIUM` and `INTERVAL_HIGH`. Module 6 Lesson 6 covers Android as a peripheral."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b02-l1-c1",
+      "type": "single",
+      "question": "A battery-powered beacon should be seen by any phone nearby, never needs connections, and wants maximum battery life. Which PDU type fits best?",
+      "options": [
+       "CONNECT_IND",
+       "ADV_NONCONN_IND",
+       "ADV_DIRECT_IND",
+       "ADV_IND"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "ADV_NONCONN_IND is non-connectable and non-scannable: the advertiser doesn't even need to listen after each packet, which saves energy. ADV_IND invites connections and scan requests (extra listening and radio time). ADV_DIRECT_IND targets one known central and carries no data. CONNECT_IND is sent by a central, not an advertiser."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Which PDU is it?",
+     "pairs": [
+      {
+       "left": "'Connect to me, and ask me for more data if you like'",
+       "right": "ADV_IND"
+      },
+      {
+       "left": "'Hey, bonded phone, reconnect now!'",
+       "right": "ADV_DIRECT_IND"
+      },
+      {
+       "left": "'Just broadcasting, don't talk to me'",
+       "right": "ADV_NONCONN_IND"
+      },
+      {
+       "left": "'No connections, but ask me for more data'",
+       "right": "ADV_SCAN_IND"
+      },
+      {
+       "left": "'Here's the extra data you asked for'",
+       "right": "SCAN_RSP"
+      }
+     ]
+    },
+    {
+     "type": "order",
+     "title": "A connectable advertisement turns into a connection",
+     "prompt": "Put the over-the-air steps in order.",
+     "items": [
+      "Peripheral sends ADV_IND on channel 37",
+      "Peripheral listens briefly on channel 37",
+      "Phone's scanner receives the packet and the app decides to connect",
+      "Phone sends CONNECT_IND right after a later ADV_IND",
+      "Peripheral stops advertising; the connection starts on data channels"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your firmware team proposes a 2-second advertising interval to hit a 2-year battery target. The app team complains the device 'takes forever to show up'. What compromise would you propose?",
+     "answer": "Use a two-phase scheme: advertise fast (for example 20–100 ms) for 30–60 seconds after a user action (button press, lid open, power-on, motion), then drop to a slow interval (1–2 s) for background presence. Optionally use a bonded-phone fast-reconnect path (directed advertising or a short fast burst). Measure the battery cost of the fast phase: if users trigger it a few times a day, it's usually a small fraction of the budget. Also make sure the phone scans with a suitable scan mode while the user is waiting (Lesson 3)."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**What's the adv interval?**' is the first question in any discovery bug. '**Is it connectable?**' means ADV_IND vs ADV_NONCONN_IND. '**We're advertising non-conn**' means beacon mode. '**Fast adv / slow adv**' refers to the two-phase scheme. '**Put it in the scan response**' means 'we're out of the 31 bytes'. '**Advertising timeout**' means the device stops advertising after some time to save power, a frequent cause of 'the app can't find it anymore'."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Advertising events repeat every advInterval (20 ms – 10.24 s) plus a random 0–10 ms advDelay, on channels 37, 38 and 39.",
+      "Legacy PDUs: ADV_IND (connectable + scannable), ADV_DIRECT_IND (targeted reconnect), ADV_NONCONN_IND (beacon), ADV_SCAN_IND (scannable only).",
+      "Replies on advertising channels: SCAN_REQ, SCAN_RSP, CONNECT_IND.",
+      "Legacy AdvData is 31 bytes, plus 31 more in the scan response for active scanners.",
+      "Faster advertising means quicker discovery and more battery drain; use fast/slow phases."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Advertising",
+     "definition": "Periodically broadcasting small packets on the advertising channels so others can discover or receive data from a device."
+    },
+    {
+     "term": "Advertising interval",
+     "definition": "Time between advertising events, 20 ms to 10.24 s, chosen by the advertiser."
+    },
+    {
+     "term": "advDelay",
+     "definition": "A pseudo-random 0–10 ms delay added to each advertising event to avoid repeated collisions."
+    },
+    {
+     "term": "Advertising event",
+     "definition": "One round of transmitting the advertising packet on each enabled advertising channel."
+    },
+    {
+     "term": "ADV_IND",
+     "definition": "Connectable, scannable, undirected advertising PDU: the default for peripherals."
+    },
+    {
+     "term": "ADV_NONCONN_IND",
+     "definition": "Non-connectable, non-scannable advertising PDU, typical for beacons."
+    },
+    {
+     "term": "ADV_DIRECT_IND",
+     "definition": "Connectable directed advertising aimed at one specific central; carries no data."
+    },
+    {
+     "term": "Scan response",
+     "definition": "Up to 31 extra bytes an advertiser sends back when a scanner sends a scan request."
+    },
+    {
+     "term": "CONNECT_IND",
+     "definition": "The PDU a central sends to a connectable advertiser to start a connection (CONNECT_REQ before Bluetooth 5)."
+    }
+   ],
+   "resources": [
+    {
+     "title": "How Bluetooth Low Energy Works: Advertisements (Part 1)",
+     "url": "https://novelbits.io/bluetooth-low-energy-advertisements-part-1/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 15,
+     "note": "Clear walkthrough of advertising events, PDU types and intervals."
+    },
+    {
+     "title": "BLE Advertising Primer",
+     "url": "https://www.argenox.com/library/bluetooth-low-energy/ble-advertising-primer/",
+     "kind": "article",
+     "source": "Argenox",
+     "minutes": 20,
+     "note": "Good packet-level detail on advertising PDUs and payloads."
+    },
+    {
+     "title": "Bluetooth LE Fundamentals, Lesson 2: Advertising",
+     "url": "https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-2-bluetooth-le-advertising/",
+     "kind": "course",
+     "source": "Nordic Developer Academy",
+     "minutes": 60,
+     "note": "Free hands-on lesson: configure advertising on a real nRF board and see it in nRF Connect."
+    },
+    {
+     "title": "Accessory Design Guidelines for Apple Devices",
+     "url": "https://developer.apple.com/accessories/Accessory-Design-Guidelines.pdf",
+     "kind": "docs",
+     "source": "Apple",
+     "minutes": 15,
+     "note": "Search for 'Advertising Interval': Apple's recommended 20 ms / 152.5 ms … intervals."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b02-l1-q1",
+     "type": "single",
+     "question": "Your device advertises every 1 s. Why does the spec add a random 0–10 ms delay to each event?",
+     "options": [
+      "To avoid two advertisers colliding repeatedly if their intervals line up",
+      "To save power",
+      "To encrypt the advertising data",
+      "To give the phone time to process the previous packet"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "advDelay de-synchronises advertisers so that a collision on one event isn't repeated forever. It doesn't save power, it isn't about phone processing time, and it has nothing to do with encryption."
+    },
+    {
+     "id": "b02-l1-q2",
+     "type": "multi",
+     "question": "Which statements about legacy advertising are true? (Select all that apply.)",
+     "options": [
+      "ADV_NONCONN_IND devices listen for connection requests after each packet",
+      "AdvData is limited to 31 bytes per packet",
+      "A scan response can add another 31 bytes for active scanners",
+      "Each advertising event uses channels 37, 38 and 39 by default"
+     ],
+     "answer": [
+      1,
+      2,
+      3
+     ],
+     "explanation": "Legacy AdvData is 31 bytes, the scan response adds 31 more, and events use all three primary channels by default. Non-connectable, non-scannable advertisers don't need to listen at all, which is part of why they're efficient."
+    },
+    {
+     "id": "b02-l1-q3",
+     "type": "single",
+     "question": "A peripheral wants its bonded phone to reconnect as fast as possible after a brief disconnect. Which advertising type is designed for that?",
+     "options": [
+      "ADV_SCAN_IND",
+      "High duty cycle ADV_DIRECT_IND",
+      "SCAN_RSP",
+      "ADV_NONCONN_IND"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "High duty cycle directed advertising fires every ≤ 3.75 ms for up to 1.28 s, aimed at a specific central. Non-connectable and scannable-only types can't be connected to, and SCAN_RSP is just a reply."
+    },
+    {
+     "id": "b02-l1-q4",
+     "type": "single",
+     "question": "Following Apple's accessory guidelines, how should a newly powered-on accessory advertise?",
+     "options": [
+      "Only after a phone sends a scan request",
+      "At 1 ms for maximum speed",
+      "At 10.24 s from the start to save battery",
+      "At 20 ms for at least 30 s, then fall back to a longer recommended interval like 152.5 ms or more"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Apple recommends 20 ms for at least 30 seconds, then a longer interval from its list (152.5 ms, 211.25 ms, 318.75 ms …). 1 ms is below the 20 ms minimum, 10.24 s would make discovery painful, and advertising can't wait for scan requests since those are replies to advertising."
+    },
+    {
+     "id": "b02-l1-q5",
+     "type": "single",
+     "question": "Halving a device's advertising interval from 200 ms to 100 ms will most likely…",
+     "options": [
+      "Make it invisible to iPhones",
+      "Halve its battery life share spent on advertising",
+      "Have no effect on battery life",
+      "Roughly double the energy spent on advertising and speed up discovery"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Twice as many advertising events means roughly twice the advertising energy, while discovery becomes faster. (Total battery life depends on how much of the budget advertising takes.) iPhones see any valid interval."
+    }
+   ]
+  },
+  {
+   "id": "b02-l2",
+   "title": "AD structures: packing 31 bytes",
+   "subtitle": "Flags, names, service UUIDs, manufacturer data, service data and TX power: how advertising payloads are built and parsed.",
+   "minutes": 30,
+   "objectives": [
+    "Decode an advertising payload as a sequence of length–type–value AD structures",
+    "Explain the purpose of Flags, Local Name, Service UUIDs, Manufacturer Specific Data, Service Data and TX Power Level",
+    "Budget the 31 bytes for a real product and decide what goes in the scan response",
+    "Read the same fields through Android's ScanRecord API"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "You're on a call with firmware. They paste a hex string: `02 01 06 03 03 0F 18 09 FF 59 00 01 64 00 2A 00 00`. 'That's our advertisement, can the app read the battery level from it?' By the end of this lesson you'll read that string like a sentence and point at the battery byte.\n\nAdvertising data isn't an arbitrary blob. It's a list of small, self-describing records called **AD structures**, defined in the SIG's **Core Specification Supplement**, with type codes listed in **Assigned Numbers**."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Labelled boxes on a conveyor belt",
+     "text": "Picture the 31 bytes as a short conveyor belt. Each item on it is a box with a **sticker saying how long it is** and **what's inside**. A scanner walks along the belt: reads the length, reads the type, takes the contents, jumps to the next box. If it doesn't recognise a type, it simply skips that box. That's why new AD types never break old scanners."
+    },
+    {
+     "type": "heading",
+     "text": "Length, type, data"
+    },
+    {
+     "type": "text",
+     "text": "Each AD structure is: **1 byte length** (covering the type and data), **1 byte AD type**, then **length − 1 bytes of data**. Structures follow each other until the payload ends. A length of zero means 'stop here' (padding).\n\nMulti-byte numbers inside AD data, like company IDs and 16-bit UUIDs, are **little-endian**: least significant byte first. Nordic's company ID 0x0059 appears on air as `59 00`."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Decoding the firmware team's advertisement",
+     "code": "02 01 06                    len=2 type=0x01 Flags = 0x06\n                             (LE General Discoverable, BR/EDR not supported)\n03 03 0F 18                  len=3 type=0x03 Complete list of 16-bit UUIDs\n                             UUID 0x180F = Battery Service\n09 FF 59 00 01 64 00 2A 00 00\n                             len=9 type=0xFF Manufacturer Specific Data\n                             company 0x0059 (Nordic Semiconductor)\n                             payload: 01 64 00 2A 00 00\n                               01       = our format version 1\n                               64       = battery 100 %\n                               00 2A 00 00 = rest of your format\n\nTotal: 3 + 4 + 10 = 17 of 31 bytes used.",
+     "caption": "The payload layout after the company ID is entirely yours to define. Document it like an API, with a version byte first."
+    },
+    {
+     "type": "heading",
+     "text": "The AD types you'll meet every week"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Type",
+      "Name",
+      "What it's for"
+     ],
+     "rows": [
+      [
+       "0x01",
+       "Flags",
+       "Discoverability and 'BR/EDR not supported'. Required in connectable, discoverable advertising"
+      ],
+      [
+       "0x02 / 0x03",
+       "16-bit Service UUIDs (incomplete / complete)",
+       "Advertise standard (SIG) services, e.g. 0x180D Heart Rate"
+      ],
+      [
+       "0x06 / 0x07",
+       "128-bit Service UUIDs (incomplete / complete)",
+       "Advertise your custom service, 16 bytes each"
+      ],
+      [
+       "0x08 / 0x09",
+       "Shortened / Complete Local Name",
+       "Human-readable name, e.g. 'Thermo-42'"
+      ],
+      [
+       "0x0A",
+       "TX Power Level",
+       "Transmit power in dBm, lets scanners estimate path loss"
+      ],
+      [
+       "0x16",
+       "Service Data (16-bit UUID)",
+       "Data tied to a service UUID, e.g. Eddystone 0xFEAA"
+      ],
+      [
+       "0x19",
+       "Appearance",
+       "Icon hint: watch, heart-rate sensor, keyboard…"
+      ],
+      [
+       "0xFF",
+       "Manufacturer Specific Data",
+       "Company ID (2 bytes) + your own bytes"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "**Flags** deserve a word. Bit 0 is *LE Limited Discoverable* (discoverable only for a short time, e.g. after a button press), bit 1 is *LE General Discoverable*, bit 2 is *BR/EDR Not Supported*. The value **0x06** (general discoverable + LE-only) is by far the most common. Non-connectable beacons may omit Flags entirely, and Flags never go in the scan response.\n\n**Service UUIDs** are the most useful field for app developers: they let you **filter scans** for 'devices that offer my service' instead of matching names (Lesson 3 and Module 6). **Manufacturer data** carries live state (battery, status, serial) without a connection. **Service data** does the same but keyed by a service UUID, which is how Eddystone and many SIG-defined broadcasts work."
+    },
+    {
+     "type": "barchart",
+     "title": "Byte budget: a typical custom peripheral",
+     "caption": "How 31 bytes disappear. A 128-bit UUID is expensive; consider moving the name to the scan response.",
+     "bars": [
+      {
+       "label": "Flags (3)",
+       "value": 3
+      },
+      {
+       "label": "128-bit service UUID (18)",
+       "value": 18
+      },
+      {
+       "label": "Manufacturer data, 6 B payload (10)",
+       "value": 10
+      }
+     ],
+     "unit": "bytes"
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "The name that doesn't fit",
+     "text": "A classic bug: firmware adds a 128-bit UUID and manufacturer data, then appends 'SmartThermostat-Pro-0042' as the name. The stack silently truncates it, drops it, or refuses to start advertising. Keep names short, use the **Shortened Local Name** type, or move the name to the **scan response**. Android's advertiser fails with `ADVERTISE_FAILED_DATA_TOO_LARGE` if you exceed the limit."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b02-l2-c1",
+      "type": "single",
+      "question": "You see the bytes `05 FF 4C 00 12 19` at the start of an advertisement's AD structure. What is it?",
+      "options": [
+       "A 16-bit service UUID 0x4C00",
+       "Flags set to 0x4C",
+       "A complete local name 'L'",
+       "Manufacturer Specific Data from company 0x004C (Apple)"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Length 0x05, type 0xFF = Manufacturer Specific Data. The first two data bytes are the company ID, little-endian: 4C 00 → 0x004C, which is Apple. The remaining bytes are Apple's own format. Flags would be type 0x01, UUIDs 0x02/0x03, a name 0x08/0x09."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Reading it on Android"
+    },
+    {
+     "type": "text",
+     "text": "You rarely parse raw bytes on Android, because `ScanResult.scanRecord` (a `ScanRecord`) has already split the payload, including the scan response if one was received. You still need to know the structure to understand what you're getting and why something is missing."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "ScanRecord: the AD structures, pre-parsed",
+     "code": "val NORDIC_ID = 0x0059\n\noverride fun onScanResult(callbackType: Int, result: ScanResult) {\n    val record = result.scanRecord ?: return\n    val name = record.deviceName                     // 0x08 / 0x09\n    val uuids = record.serviceUuids                  // 0x02..0x07\n    val txPower = record.txPowerLevel                // 0x0A, Int.MIN_VALUE if absent\n    val mfg = record.getManufacturerSpecificData(NORDIC_ID) // bytes AFTER the company ID\n    val battery = mfg?.getOrNull(1)?.toInt()?.and(0xFF)\n    Log.d(\"Scan\", \"${result.device.address} $name rssi=${result.rssi} batt=$battery uuids=$uuids\")\n    // record.bytes gives you the raw payload for debugging\n}",
+     "caption": "Note that `getManufacturerSpecificData()` strips the 2-byte company ID. Off-by-two bugs here are a rite of passage."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "iOS shows you less",
+     "text": "Core Bluetooth hands you advertising data as a dictionary (`CBAdvertisementDataManufacturerDataKey`, `…ServiceUUIDsKey`, `…LocalNameKey`, `…ServiceDataKey`), and it doesn't give you the raw bytes or the Flags. When an iPhone advertises *as a peripheral*, apps can only set the local name and service UUIDs, not manufacturer data. Plan your protocol so it works within those limits (Module 9)."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "From bytes to your UI",
+     "caption": "Where each part of the advertisement ends up.",
+     "items": [
+      {
+       "label": "Raw AdvData",
+       "sub": "up to 31 bytes on air"
+      },
+      {
+       "label": "Controller + stack",
+       "sub": "merge ADV + SCAN_RSP"
+      },
+      {
+       "label": "ScanRecord",
+       "sub": "parsed AD structures"
+      },
+      {
+       "label": "Your parser",
+       "sub": "version byte, battery, state"
+      },
+      {
+       "label": "UI / filter",
+       "sub": "list item, 'battery 100 %'"
+      }
+     ]
+    },
+    {
+     "type": "match",
+     "title": "AD type ↔ purpose",
+     "pairs": [
+      {
+       "left": "0x01 Flags",
+       "right": "Discoverable mode and 'LE only'"
+      },
+      {
+       "left": "0x03 Complete 16-bit UUIDs",
+       "right": "Advertise a SIG service like 0x180D"
+      },
+      {
+       "left": "0x09 Complete Local Name",
+       "right": "Human-readable device name"
+      },
+      {
+       "left": "0x16 Service Data",
+       "right": "Data keyed by a 16-bit service UUID"
+      },
+      {
+       "left": "0xFF Manufacturer Specific Data",
+       "right": "Company ID + vendor-defined bytes"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Design the advertisement for a BLE smart plant pot. The app must filter for your devices, show the plant's moisture and battery in the scan list without connecting, and show a friendly name. You use a custom 128-bit service UUID. Fit it in 31 bytes plus a scan response.",
+     "answer": "Main advertisement (31 bytes): Flags (3) + Complete 128-bit service UUID (18) for filtering = 21 bytes. Remaining 10: Manufacturer Specific Data with your company ID: 1 length + 1 type + 2 company ID + 6 payload bytes (version, moisture %, battery %, status flags, 2 spare). Scan response: Complete Local Name 'Fern-3A7' (2 + 8 = 10 bytes), leaving room for more later. Trade-off: the name only appears for active scanners (Android scans actively by default; iOS too in the foreground), and moving data to service data instead of manufacturer data would need a 16-bit SIG UUID you'd have to buy as a member."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**What's in the adv payload?**', '**the adv data**' or '**the AD**' all mean this byte list. '**Mfg data**' is manufacturer-specific data (0xFF). '**We're out of adv space**' means the 31 bytes are full. '**Put the UUID in the adv, the name in the scan response**' is the standard budget move. '**Little-endian company ID**' is what you'll say when someone reads 0x5900 instead of 0x0059. People also say '**the flags are wrong**' when a device is advertised as non-discoverable and some phones hide it."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "AdvData is a list of AD structures: [length][type][data], repeated; unknown types are skipped.",
+      "Most common: Flags 0x01, Service UUIDs 0x02–0x07, Local Name 0x08/0x09, TX Power 0x0A, Service Data 0x16, Manufacturer Data 0xFF.",
+      "Multi-byte numbers are little-endian; manufacturer data starts with a 2-byte SIG company ID.",
+      "Budget the bytes: a 128-bit UUID costs 18; move the name to the scan response if needed.",
+      "Android's ScanRecord parses everything (and strips the company ID); iOS gives a dictionary and fewer options."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "AD structure",
+     "definition": "One length–type–data record inside advertising or scan response data."
+    },
+    {
+     "term": "AD type",
+     "definition": "The one-byte code identifying what an AD structure contains, e.g. 0xFF manufacturer data."
+    },
+    {
+     "term": "Flags",
+     "definition": "AD type 0x01 indicating discoverable mode and whether BR/EDR is supported; typically 0x06."
+    },
+    {
+     "term": "Local Name",
+     "definition": "Device name in advertising, either shortened (0x08) or complete (0x09)."
+    },
+    {
+     "term": "Manufacturer Specific Data",
+     "definition": "AD type 0xFF: a 2-byte SIG company ID followed by vendor-defined bytes."
+    },
+    {
+     "term": "Service Data",
+     "definition": "AD type 0x16 (or 0x20/0x21 for 32/128-bit UUIDs): data associated with a service UUID."
+    },
+    {
+     "term": "TX Power Level",
+     "definition": "AD type 0x0A: the advertiser's transmit power, useful for estimating path loss."
+    },
+    {
+     "term": "Little-endian",
+     "definition": "Byte order with the least significant byte first; standard for numbers in BLE."
+    },
+    {
+     "term": "ScanRecord",
+     "definition": "Android class that parses the advertising and scan response payload of a ScanResult."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Assigned Numbers (AD types, company IDs)",
+     "url": "https://www.bluetooth.com/specifications/assigned-numbers/",
+     "kind": "docs",
+     "source": "Bluetooth SIG",
+     "minutes": 15,
+     "note": "The official list of AD type codes, 16-bit UUIDs and company identifiers."
+    },
+    {
+     "title": "How Bluetooth Low Energy Works: Advertisements (Part 1)",
+     "url": "https://novelbits.io/bluetooth-low-energy-advertisements-part-1/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 15,
+     "note": "Walks through the AD structure format with examples."
+    },
+    {
+     "title": "Bluetooth LE Fundamentals, Lesson 2: Advertising",
+     "url": "https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-2-bluetooth-le-advertising/",
+     "kind": "course",
+     "source": "Nordic Developer Academy",
+     "minutes": 60,
+     "note": "Exercise 2 has you add manufacturer specific data and watch it in nRF Connect."
+    },
+    {
+     "title": "Find BLE devices",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/ble/find-ble-devices",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "Android's scanning guide, where ScanResult and ScanRecord appear."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b02-l2-q1",
+     "type": "single",
+     "question": "Which AD structure encodes Flags = LE General Discoverable + BR/EDR Not Supported?",
+     "options": [
+      "03 03 06 00",
+      "02 01 06",
+      "02 06 01",
+      "02 0A 06"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Length 2, type 0x01 (Flags), value 0x06 (bits 1 and 2 set). '02 06 01' swaps type and value. '03 03 06 00' would be a 16-bit UUID list containing 0x0006. '02 0A 06' is a TX power level of 6 dBm."
+    },
+    {
+     "id": "b02-l2-q2",
+     "type": "single",
+     "question": "On Android, `getManufacturerSpecificData(0x0059)` returns `01 64`. The raw AD structure on air was most likely…",
+     "options": [
+      "03 FF 01 64",
+      "05 FF 59 00 01 64",
+      "05 16 59 00 01 64",
+      "05 FF 00 59 01 64"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The full structure is length 5, type 0xFF, company ID 0x0059 little-endian (59 00), then the payload 01 64. Android strips the company ID. '00 59' would be big-endian, and type 0x16 is Service Data."
+    },
+    {
+     "id": "b02-l2-q3",
+     "type": "single",
+     "question": "Your advertisement has Flags (3 bytes) and a complete 128-bit service UUID. How many bytes remain in the 31-byte legacy payload?",
+     "options": [
+      "10",
+      "28",
+      "13",
+      "15"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Flags take 3 bytes and a 128-bit UUID structure takes 18 (1 length + 1 type + 16). 31 − 21 = 10. The other answers forget the length/type overhead or the Flags."
+    },
+    {
+     "id": "b02-l2-q4",
+     "type": "single",
+     "question": "Why is advertising a service UUID usually better than matching the device name in your app?",
+     "options": [
+      "Names are only available after connecting",
+      "UUIDs are encrypted",
+      "UUIDs can be used in scan filters (often offloaded to the controller) and don't change with user renaming or localisation",
+      "Names can't be read on Android"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Service-UUID filters are robust and can be offloaded to hardware filtering, which matters for background scanning on Android. Names may be truncated, user-changed or in the scan response only. Names are readable on Android and don't require a connection; UUIDs aren't encrypted."
+    },
+    {
+     "id": "b02-l2-q5",
+     "type": "truefalse",
+     "question": "True or false: if a scanner encounters an AD type it doesn't know, the whole advertisement is invalid.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. The length byte lets the scanner skip unknown structures and continue, which is what makes the format extensible."
+    }
+   ]
+  },
+  {
+   "id": "b02-l3",
+   "title": "Scanning: listening for advertisers",
+   "subtitle": "Passive vs active scanning, scan interval and window, duty cycle and why scanning is where phone battery goes.",
+   "minutes": 30,
+   "objectives": [
+    "Explain passive and active scanning and the SCAN_REQ / SCAN_RSP exchange",
+    "Define scan interval, scan window and duty cycle, and reason about discovery latency",
+    "Map Android's scan modes to approximate duty cycles and choose one for a use case",
+    "Explain how advertiser and scanner settings combine to determine 'how fast will my device show up'"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "'The device shows up instantly on my Pixel, but takes 8 seconds on the test phone.' Before blaming the phone, ask two questions: **how often is the device advertising**, and **how often is the phone listening**? Discovery is a rendezvous between a lighthouse that flashes now and then and an observer who only looks out of the window now and then.\n\nThis lesson is about the observer's side: **scanning**."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Looking out of the window",
+     "text": "A scanner is someone who opens the window for a while (the **scan window**), closes it, and opens it again at a regular rhythm (the **scan interval**). Each time they open it, they look at **one** of the three lobby doors (advertising channels), and next time a different one. The longer and more often the window is open, the sooner they spot the lighthouse, and the more energy they spend keeping it open."
+    },
+    {
+     "type": "heading",
+     "text": "Scan interval, scan window, duty cycle"
+    },
+    {
+     "type": "text",
+     "text": "The **scan interval** is how often the scanner starts a new listening period; the **scan window** is how long it listens each time (window ≤ interval). The ratio window ÷ interval is the **scan duty cycle**. At 100% the radio receives continuously. Each new interval typically moves to the next advertising channel (37 → 38 → 39).\n\nThe radio's receive current is similar to its transmit current, so on a phone a 100% duty-cycle scan running for hours is a serious battery drain. That's why Android throttles and restricts scanning (Module 6 Lesson 5)."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Passive vs active scanning",
+     "caption": "Passive scanners only listen. Active scanners reply with SCAN_REQ and get the SCAN_RSP, all on the same advertising channel within a fraction of a millisecond.",
+     "nodes": [
+      {
+       "id": "adv",
+       "label": "Advertiser",
+       "x": 15,
+       "y": 20,
+       "sub": "ADV_IND every 100 ms"
+      },
+      {
+       "id": "passive",
+       "label": "Passive scanner",
+       "x": 80,
+       "y": 20,
+       "sub": "listens only"
+      },
+      {
+       "id": "active",
+       "label": "Active scanner",
+       "x": 80,
+       "y": 75,
+       "sub": "sends SCAN_REQ"
+      },
+      {
+       "id": "rsp",
+       "label": "SCAN_RSP",
+       "x": 15,
+       "y": 75,
+       "sub": "+31 bytes of data"
+      }
+     ],
+     "edges": [
+      {
+       "from": "adv",
+       "to": "passive",
+       "label": "ADV_IND"
+      },
+      {
+       "from": "adv",
+       "to": "active",
+       "label": "ADV_IND"
+      },
+      {
+       "from": "active",
+       "to": "adv",
+       "label": "SCAN_REQ",
+       "dashed": true
+      },
+      {
+       "from": "rsp",
+       "to": "active",
+       "label": "reply"
+      }
+     ],
+     "height": 70
+    },
+    {
+     "type": "heading",
+     "text": "Passive vs. active"
+    },
+    {
+     "type": "text",
+     "text": "A **passive** scanner only listens. It's invisible: the advertiser never knows it was seen. An **active** scanner, upon hearing a scannable advertisement (ADV_IND or ADV_SCAN_IND), immediately sends a **SCAN_REQ**, and the advertiser answers with a **SCAN_RSP** carrying up to 31 more bytes.\n\nActive scanning gets you more data (often the device name) but costs a bit more energy on both sides, and it reveals the scanner's address to the advertiser. Android scans **actively by default**, and for most of its history apps had no public way to choose passive scanning; only very recent Android releases add a passive scan type option. iOS scans actively for foreground apps."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Android ScanSettings mode",
+      "Approx. duty cycle",
+      "Historic window / interval",
+      "Use it for"
+     ],
+     "rows": [
+      [
+       "SCAN_MODE_LOW_POWER (default)",
+       "~10%",
+       "512 ms / 5120 ms",
+       "Background or long-running scans"
+      ],
+      [
+       "SCAN_MODE_BALANCED",
+       "~25%",
+       "1024 ms / 4096 ms",
+       "General foreground discovery"
+      ],
+      [
+       "SCAN_MODE_LOW_LATENCY",
+       "~100%",
+       "4096 ms / 4096 ms",
+       "User staring at a 'searching…' screen"
+      ],
+      [
+       "SCAN_MODE_OPPORTUNISTIC",
+       "0% of its own",
+       "piggybacks on other apps' scans",
+       "Free results when someone else is scanning"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "The numbers move",
+     "text": "The window/interval values above are the classic AOSP defaults. Google has tuned them across releases (including separate values when the screen is off), and OEMs can change them too. Treat the **duty cycle ratios** as the stable idea, not the exact milliseconds."
+    },
+    {
+     "type": "heading",
+     "text": "How fast will it show up?"
+    },
+    {
+     "type": "text",
+     "text": "Discovery time depends on **both** sides. With LOW_LATENCY scanning, you usually catch the device within about one advertising interval: a 100 ms advertiser shows up in a fraction of a second. With LOW_POWER scanning the scanner is deaf 90% of the time, so even a fast advertiser may wait a few seconds for the next window. A slow advertiser (1–2 s) combined with a low-power scan can take **10+ seconds**, and occasionally much longer."
+    },
+    {
+     "type": "linechart",
+     "title": "Typical time to first discovery (illustrative)",
+     "caption": "How advertiser interval and phone scan mode combine. Rough averages assuming classic AOSP scan parameters and a clean radio environment; real numbers vary by phone.",
+     "xLabel": "Advertising interval (ms)",
+     "yLabel": "Mean discovery time (s)",
+     "series": [
+      {
+       "name": "Phone LOW_LATENCY scan",
+       "points": [
+        [
+         20,
+         0.05
+        ],
+        [
+         100,
+         0.1
+        ],
+        [
+         500,
+         0.4
+        ],
+        [
+         1000,
+         0.8
+        ],
+        [
+         2000,
+         1.5
+        ]
+       ]
+      },
+      {
+       "name": "Phone LOW_POWER scan",
+       "points": [
+        [
+         20,
+         2.6
+        ],
+        [
+         100,
+         2.7
+        ],
+        [
+         500,
+         4.0
+        ],
+        [
+         1000,
+         6.5
+        ],
+        [
+         2000,
+         11
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "A foreground discovery scan on Android",
+     "code": "val filters = listOf(\n    ScanFilter.Builder()\n        .setServiceUuid(ParcelUuid(MY_SERVICE_UUID)) // only my devices\n        .build()\n)\nval settings = ScanSettings.Builder()\n    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY) // user is waiting\n    .build()\n\nscanner.startScan(filters, settings, scanCallback)\n// ...stop after ~10-30 s or when found. Never scan forever at LOW_LATENCY.",
+     "caption": "Permissions, throttling (no more than 5 scan starts per 30 s), callback types and background scanning are Module 6 topics."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Duplicates and iOS",
+     "text": "Android typically reports every advertisement it receives with `CALLBACK_TYPE_ALL_MATCHES`, so a 100 ms advertiser can produce ~10 callbacks per second. iOS, by default, **coalesces duplicates** and reports a device once; you must pass `CBCentralManagerScanOptionAllowDuplicatesKey` to see repeated packets, and that option is ignored in the background. If your app shows live sensor values from advertising, this difference matters (Module 9)."
+    },
+    {
+     "type": "steps",
+     "title": "Debugging 'my device doesn't show up'",
+     "steps": [
+      {
+       "title": "1. Is it advertising at all?",
+       "text": "Check with nRF Connect or LightBlue on another phone. Many 'app bugs' are a device that stopped advertising (timeout, already connected to another phone, or asleep)."
+      },
+      {
+       "title": "2. What's the interval?",
+       "text": "A 2 s advertiser is easy to miss with a short, low-power scan. Ask firmware, or measure the time between packets in nRF Connect."
+      },
+      {
+       "title": "3. What's the scan mode and duration?",
+       "text": "LOW_POWER for 5 seconds may simply not overlap with the advertisements. Try LOW_LATENCY while the user waits."
+      },
+      {
+       "title": "4. Are your filters right?",
+       "text": "A wrong UUID byte order or a name filter on a name that's only in the scan response filters out your own device."
+      },
+      {
+       "title": "5. Permissions and state",
+       "text": "Missing scan permissions or location services can give you an empty result with no error (Module 6)."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b02-l3-c1",
+      "type": "single",
+      "question": "Your app scans with SCAN_MODE_LOW_POWER for 4 seconds and only sometimes finds a device advertising every 1 s. What's the most likely explanation?",
+      "options": [
+       "At ~10% duty cycle the scan windows rarely coincide with the advertisements in such a short scan",
+       "Android can't see devices with intervals above 500 ms",
+       "The device is using the Coded PHY",
+       "The device needs to be bonded first"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "A low-power scan listens only ~10% of the time, and a 1 s advertiser transmits only once a second. In 4 seconds there may be zero overlap. Use a higher-duty-cycle mode while the user waits, scan longer, or ask firmware to advertise faster after a user action. Android has no interval limit, and bonding isn't needed for discovery."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Active scan, over the air",
+     "prompt": "Put the events of one active-scan exchange in order.",
+     "items": [
+      "Scanner opens its scan window on channel 38",
+      "Advertiser sends ADV_IND on channel 38",
+      "Scanner sends SCAN_REQ on the same channel",
+      "Advertiser replies with SCAN_RSP",
+      "Android delivers one ScanResult with both payloads merged"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your app needs to show the live weight from a BLE scale in the scan list, without connecting, while the user is on that screen. The scale advertises every 500 ms with the weight in manufacturer data. Which scan settings would you choose on Android, and what would you watch out for?",
+     "answer": "Use a filtered scan (service UUID or manufacturer ID) with SCAN_MODE_LOW_LATENCY only while the screen is visible, and stop it in onStop/onPause; use CALLBACK_TYPE_ALL_MATCHES so you get every update. Throttle UI updates (e.g. collect into a StateFlow and debounce) because you may get several callbacks per second. Watch out for the 5-starts-per-30-seconds throttle if the screen is opened and closed repeatedly, and for battery if you forget to stop. On iOS you'd need AllowDuplicates in the foreground for the same behaviour."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**What's the scan duty cycle?**' asks window ÷ interval. '**It's a passive scan**' means no scan requests, so no scan response data. '**We're missing the scan response**' often means the name lives there and the scanner was passive or too slow. '**Low-latency scanning kills the battery**' is true and often said. '**Discovery latency**' is how long until the device first appears. And '**the phone is opportunistic**' refers to piggy-backing on other apps' scans."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Scanners listen for a scan window every scan interval; duty cycle = window ÷ interval.",
+      "Passive scanners only listen; active scanners send SCAN_REQ and receive SCAN_RSP (up to 31 more bytes).",
+      "Android scans actively; modes LOW_POWER (~10%), BALANCED (~25%), LOW_LATENCY (~100%), OPPORTUNISTIC (piggyback).",
+      "Discovery time depends on both advertising interval and scan duty cycle.",
+      "Scan fast only while the user waits, filter by service UUID, and stop scanning when done."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Scanning",
+     "definition": "Listening on advertising channels to receive advertisements."
+    },
+    {
+     "term": "Scan interval",
+     "definition": "How often the scanner starts a new listening period."
+    },
+    {
+     "term": "Scan window",
+     "definition": "How long the scanner listens during each scan interval."
+    },
+    {
+     "term": "Scan duty cycle",
+     "definition": "Scan window divided by scan interval: the fraction of time the scanner is listening."
+    },
+    {
+     "term": "Passive scanning",
+     "definition": "Scanning that only listens and never sends scan requests."
+    },
+    {
+     "term": "Active scanning",
+     "definition": "Scanning that sends SCAN_REQ to scannable advertisers to receive their SCAN_RSP."
+    },
+    {
+     "term": "SCAN_REQ / SCAN_RSP",
+     "definition": "The request/response pair that lets an active scanner fetch up to 31 extra bytes of advertising data."
+    },
+    {
+     "term": "Discovery latency",
+     "definition": "Time from when a device starts advertising (or comes in range) until a scanner first receives it."
+    },
+    {
+     "term": "ScanSettings",
+     "definition": "Android class that configures scan mode, callback type, match mode, report delay and more."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Find BLE devices",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/ble/find-ble-devices",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "The official Android scanning guide."
+    },
+    {
+     "title": "Android BLE: The Ultimate Guide",
+     "url": "https://punchthrough.com/android-ble-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 40,
+     "note": "Read the scanning section for practical advice on scan settings and filters."
+    },
+    {
+     "title": "BLE Advertising Primer",
+     "url": "https://www.argenox.com/library/bluetooth-low-energy/ble-advertising-primer/",
+     "kind": "article",
+     "source": "Argenox",
+     "minutes": 20,
+     "note": "Covers scan requests, scan responses and the advertiser/scanner interaction."
+    },
+    {
+     "title": "How Bluetooth Low Energy Works: Advertisements (Part 1)",
+     "url": "https://novelbits.io/bluetooth-low-energy-advertisements-part-1/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 15,
+     "note": "Explains scanning parameters alongside advertising."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b02-l3-q1",
+     "type": "single",
+     "question": "A scanner uses a 30 ms window every 300 ms. What's its duty cycle?",
+     "options": [
+      "90%",
+      "10%",
+      "3%",
+      "30%"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "30 ÷ 300 = 0.1 = 10%. That's roughly what Android's LOW_POWER mode targets."
+    },
+    {
+     "id": "b02-l3-q2",
+     "type": "single",
+     "question": "Your device puts its name only in the scan response. Which scanner will never see the name?",
+     "options": [
+      "A passive scanner",
+      "iOS in the foreground",
+      "Android with SCAN_MODE_LOW_LATENCY",
+      "An active scanner"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Only active scanners send SCAN_REQ and receive SCAN_RSP. Android (any mode) and foreground iOS scan actively, so they can get it if the timing works out."
+    },
+    {
+     "id": "b02-l3-q3",
+     "type": "multi",
+     "question": "Which choices typically shorten discovery time? (Select all that apply.)",
+     "options": [
+      "Higher scan duty cycle on the phone",
+      "Using ADV_NONCONN_IND instead of ADV_IND",
+      "Shorter advertising interval on the device",
+      "Scanning for longer before giving up"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "More advertising events, more listening and more time all increase the chance of overlap. Changing to non-connectable advertising doesn't make packets more frequent (and you couldn't connect anymore)."
+    },
+    {
+     "id": "b02-l3-q4",
+     "type": "single",
+     "question": "A colleague leaves a SCAN_MODE_LOW_LATENCY scan running whenever the app is open, even on screens that don't need it. What's the main problem?",
+     "options": [
+      "It drains the phone battery because the radio listens nearly continuously",
+      "Scan results become inaccurate",
+      "It prevents other apps from connecting",
+      "It makes the device advertise faster"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Low-latency scanning keeps the receiver on almost all the time, which is a big battery cost. It doesn't change the advertiser's behaviour, doesn't block other apps' connections by itself, and accuracy isn't the issue."
+    },
+    {
+     "id": "b02-l3-q5",
+     "type": "single",
+     "question": "Why might an iOS app see a sensor's advertising update only once while an Android app sees it 10 times per second?",
+     "options": [
+      "Android uses passive scanning",
+      "iOS coalesces duplicate advertisements by default unless AllowDuplicates is set (foreground only)",
+      "iOS doesn't support manufacturer data",
+      "The sensor advertises differently to iPhones"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Core Bluetooth de-duplicates by default; the AllowDuplicates option changes that in the foreground. Android delivers each matching advertisement with CALLBACK_TYPE_ALL_MATCHES. iOS does support manufacturer data, Android scans actively, and the advertiser can't tell the phones apart."
+    }
+   ]
+  },
+  {
+   "id": "b02-l4",
+   "title": "Addresses and privacy: why the MAC keeps changing",
+   "subtitle": "Public, random static, resolvable and non-resolvable private addresses, the IRK, and what it means for your app's device list.",
+   "minutes": 30,
+   "objectives": [
+    "Name the four BLE address types and recognise them from their top two bits",
+    "Explain how a Resolvable Private Address (RPA) is generated and resolved with an IRK",
+    "Explain why a device's address changes and why that breaks naive 'remember by MAC' logic",
+    "Choose a robust strategy for identifying devices on Android (and know what iOS hides)"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "A tester files a bug: 'After 15 minutes the app shows my watch twice, with different MAC addresses.' Another: 'Our saved device can't be found after a reboot.' Nothing is wrong with the radio. The device is doing exactly what it should: **changing its address to protect the user's privacy**.\n\nIf a device kept the same address forever, anyone with a cheap scanner in a mall, an airport or a shop could track it, and therefore its owner, across days and places. BLE's privacy feature fixes that, and your app has to cooperate with it."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A license plate that changes every 15 minutes",
+     "text": "Imagine your car's plate changed every 15 minutes, so street cameras couldn't follow you. Your family still needs to recognise your car, so you give them a **secret decoder** that turns any of your plates into 'yes, that's us'. In BLE, the changing plate is the **Resolvable Private Address**, and the decoder is the **Identity Resolving Key (IRK)**, exchanged during bonding."
+    },
+    {
+     "type": "heading",
+     "text": "Four kinds of address"
+    },
+    {
+     "type": "text",
+     "text": "Every BLE address is **48 bits**, written like a MAC address (`D4:6A:91:3C:0B:7E`). The PDU header's **TxAdd** bit says whether it's **public** or **random**. Random addresses come in three flavours, distinguished by their **two most significant bits**."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Type",
+      "Top 2 bits",
+      "Changes?",
+      "Typical use"
+     ],
+     "rows": [
+      [
+       "Public",
+       "(no rule)",
+       "Never; IEEE-registered, like a Wi-Fi MAC",
+       "Older or simpler devices, many dev kits"
+      ],
+      [
+       "Random static",
+       "11",
+       "At most on power cycle / factory reset",
+       "Most BLE peripherals without privacy"
+      ],
+      [
+       "Resolvable private (RPA)",
+       "01",
+       "Periodically, typically every ~15 min",
+       "Phones, wearables, anything privacy-aware"
+      ],
+      [
+       "Non-resolvable private",
+       "00",
+       "Periodically; can't be resolved by anyone",
+       "Pure broadcasters that never reconnect"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "BLE address types",
+     "caption": "The TxAdd bit picks public vs random; the top two bits pick the random sub-type.",
+     "root": {
+      "label": "BLE device address",
+      "sub": "48 bits",
+      "children": [
+       {
+        "label": "Public",
+        "sub": "IEEE-assigned, company OUI"
+       },
+       {
+        "label": "Random",
+        "sub": "TxAdd = 1",
+        "children": [
+         {
+          "label": "Static",
+          "sub": "top bits 11"
+         },
+         {
+          "label": "Resolvable private",
+          "sub": "top bits 01, needs IRK"
+         },
+         {
+          "label": "Non-resolvable",
+          "sub": "top bits 00"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "How an RPA works"
+    },
+    {
+     "type": "text",
+     "text": "A Resolvable Private Address is two halves of 24 bits. The upper half is **prand**: 22 random bits plus the `01` marker. The lower half is a **hash** = `ah(IRK, prand)`, a function based on AES-128 keyed with the device's **Identity Resolving Key**.\n\nA phone that has **bonded** with the device received its IRK during pairing (SMP key distribution, Module 5). When it sees an unknown RPA, it computes `ah(IRK, prand)` for each IRK it knows. If the result matches the hash half, it knows exactly who this is. Since Bluetooth 4.2 the **controller** can do this resolution in hardware using a **resolving list**, which is faster and saves power."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Reading an RPA",
+     "code": "Address:    5A:13:C8 : 9F:02:B4\n            \\______/   \\______/\n             prand       hash\n\nTop byte 0x5A = 0101 1010\n            ^^ top two bits = 01  -> resolvable private address\n\nResolution (inside a bonded phone's controller):\n  for each IRK in the resolving list:\n      if ah(IRK, prand) == hash  -> it's that bonded device\n\nRandom static example: C4:..  (0xC4 = 1100 0100, top bits 11)",
+     "caption": "The same check tells you an address type at a glance: first hex digit 4–7 means RPA, C–F means random static, 0–3 non-resolvable (if TxAdd says random)."
+    },
+    {
+     "type": "steps",
+     "title": "A wearable's address over a day",
+     "steps": [
+      {
+       "title": "Pairing",
+       "text": "You pair the watch with your phone. Both exchange keys, including the IRK and their identity addresses."
+      },
+      {
+       "title": "Every ~15 minutes",
+       "text": "The watch generates a new RPA. A stranger's scanner sees a 'new' device each time and can't link them."
+      },
+      {
+       "title": "Your phone",
+       "text": "Resolves every new RPA with the stored IRK and reconnects automatically: to Android it's still the same bonded device."
+      },
+      {
+       "title": "Bluetooth 6.1+",
+       "text": "Devices may randomise the rotation timing (by default between about 8 and 15 minutes), so even the rotation rhythm stops being a fingerprint."
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "What it means for your Android app"
+    },
+    {
+     "type": "text",
+     "text": "For **unbonded** devices using RPAs, the address in `ScanResult.device.address` **will change**. If your app stores 'my device = D4:6A:…' after a scan, it will lose it within minutes. Many peripherals use a **random static** address instead (stable until reset), so the problem only shows up with some devices, which makes it extra confusing.\n\nFor **bonded** devices, Android's stack resolves the RPA, and the device appears under its identity address, so `BluetoothDevice` objects for the bond stay stable. And note your own phone's address: since **Android 6.0**, `BluetoothAdapter.getAddress()` returns the constant `02:00:00:00:00:00` to normal apps."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Fragile: identify by MAC",
+      "points": [
+       "Save the address after the first scan",
+       "Breaks when an RPA rotates (minutes)",
+       "Breaks after factory reset (new static address)",
+       "Impossible on iOS (no MAC exposed at all)"
+      ]
+     },
+     "right": {
+      "title": "Robust: identify by content or bond",
+      "points": [
+       "Bond if the product needs a persistent relationship",
+       "Or put a product ID / serial in manufacturer data (consider privacy)",
+       "Or read an ID characteristic after connecting",
+       "On iOS, use the CBPeripheral identifier per phone"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Privacy cuts both ways",
+     "text": "Putting a fixed serial number in manufacturer data makes your app's life easy, but it **defeats address privacy**: anyone can track the device by that serial. For consumer products, consider rotating or encrypted identifiers, or only revealing identity after connecting. Bluetooth 5.4 even added **Encrypted Advertising Data** for this problem. Remember COVID-19 exposure notification apps: their identifiers rotated together with the RPA, specifically to avoid this tracking."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "iOS hides the address entirely",
+     "text": "Core Bluetooth never gives apps a MAC address. Each `CBPeripheral` has an `identifier` UUID that is **stable on that phone** for that peripheral but different on every other iPhone. Cross-platform products therefore can't use the MAC as a shared device ID, which is one more reason to put a product ID in your own protocol (Module 9)."
+    },
+    {
+     "type": "match",
+     "title": "Top two bits ↔ address type",
+     "pairs": [
+      {
+       "left": "11 (random)",
+       "right": "Random static address"
+      },
+      {
+       "left": "01 (random)",
+       "right": "Resolvable private address"
+      },
+      {
+       "left": "00 (random)",
+       "right": "Non-resolvable private address"
+      },
+      {
+       "left": "TxAdd = 0",
+       "right": "Public address"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b02-l4-c1",
+      "type": "single",
+      "question": "An unbonded fitness band appears in your scan list as 6B:2F:…, and 15 minutes later as 4E:91:…, with identical advertising data. What's happening?",
+      "options": [
+       "Two different bands are nearby",
+       "The band rebooted",
+       "Android randomises addresses of other devices for privacy",
+       "It's using resolvable private addresses that rotate for privacy"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "0x6B and 0x4E both start with binary 01 → resolvable private addresses, which rotate periodically. Android doesn't rewrite other devices' addresses; a reboot would normally keep a static address; and identical advertising data plus the address type strongly suggests one device rotating its RPA."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your product is a smart lock. The app must find 'my lock' quickly among neighbours' locks of the same model, but you don't want strangers to track a lock's owner by its advertisements. How would you design identification?",
+     "answer": "Bond the phone with the lock during setup so the phone gets the lock's IRK: the stack then resolves its RPAs and the bonded device is stable. For discovery before or without a bond, advertise a rotating identifier derived from a shared secret (for example an HMAC of a time counter with a key established at setup), which only the owner's app can recognise; strangers see random-looking bytes. Avoid static serial numbers in the advertisement. On iOS, combine this with the per-phone CBPeripheral identifier. Module 5 Lesson 6 covers application-layer security for exactly this."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**It's an RPA**' explains a changing address. '**We need the IRK**' means bonding must complete with identity key distribution. '**Identity address**' is the stable public or static address revealed after bonding. '**Resolving list**' or '**LL privacy**' refers to controller-based resolution. '**Static random**' is the most common peripheral address. '**MAC randomisation**' is the generic term people use. And '**the address changed after the firmware update**' usually means a reset generated a new static address."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "BLE addresses are 48 bits: public, or random (static 11, resolvable private 01, non-resolvable 00 in the top bits).",
+      "RPA = prand + ah(IRK, prand); bonded peers resolve it with the IRK, strangers can't link rotations.",
+      "Typical rotation ~15 minutes; Bluetooth 6.1 adds randomized rotation timing.",
+      "Never identify unbonded devices by MAC alone; use bonding, your own identifiers, or connection-time IDs.",
+      "Android hides your own phone's address (02:00:00:00:00:00); iOS hides all addresses behind per-phone UUIDs."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Public address",
+     "definition": "A globally unique, IEEE-registered 48-bit device address that never changes."
+    },
+    {
+     "term": "Random static address",
+     "definition": "A random address (top bits 11) that stays fixed until power cycle or reset."
+    },
+    {
+     "term": "Resolvable Private Address (RPA)",
+     "definition": "A periodically changing address (top bits 01) that bonded peers can resolve with the IRK."
+    },
+    {
+     "term": "Non-resolvable private address",
+     "definition": "A periodically changing random address (top bits 00) that nobody can resolve."
+    },
+    {
+     "term": "IRK",
+     "definition": "Identity Resolving Key: 128-bit key, shared during bonding, used to generate and resolve RPAs."
+    },
+    {
+     "term": "Identity address",
+     "definition": "A device's stable public or random static address, shared with bonded peers."
+    },
+    {
+     "term": "Resolving list",
+     "definition": "Controller-side list of peers' IRKs used to resolve RPAs in hardware (Link Layer privacy, Bluetooth 4.2+)."
+    },
+    {
+     "term": "TxAdd",
+     "definition": "Bit in the advertising PDU header indicating whether the advertiser's address is public (0) or random (1)."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth technology protecting your privacy",
+     "url": "https://www.bluetooth.com/blog/bluetooth-technology-protecting-your-privacy/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "The SIG's explanation of LE privacy and private addresses."
+    },
+    {
+     "title": "How to Protect the Privacy of Your Bluetooth LE Device",
+     "url": "https://novelbits.io/how-to-protect-the-privacy-of-your-bluetooth-low-energy-device/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 15,
+     "note": "Address types, RPAs and IRKs explained for product developers."
+    },
+    {
+     "title": "Enhancing device privacy with randomized RPA updates",
+     "url": "https://www.bluetooth.com/blog/enhancing-device-privacy-and-energy-efficiency-with-bluetooth-randomized-rpa-updates/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "What Core 6.1 changed about RPA rotation timing."
+    },
+    {
+     "title": "Bluetooth LE Fundamentals, Lesson 2: Advertising",
+     "url": "https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-2-bluetooth-le-advertising/",
+     "kind": "course",
+     "source": "Nordic Developer Academy",
+     "minutes": 60,
+     "note": "Includes a topic on Bluetooth address types and an exercise configuring them."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b02-l4-q1",
+     "type": "single",
+     "question": "An advertiser uses a random address starting with 0xD7. What type is it?",
+     "options": [
+      "Non-resolvable private",
+      "Random static",
+      "Public",
+      "Resolvable private"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "0xD7 = 1101 0111; top two bits 11 → random static. RPAs start with 01 (0x40–0x7F), non-resolvable with 00 (0x00–0x3F). 'Public' is signalled by TxAdd = 0, not by the bits."
+    },
+    {
+     "id": "b02-l4-q2",
+     "type": "single",
+     "question": "What allows a bonded phone to recognise a device across RPA changes?",
+     "options": [
+      "The CRC of the advertising packet",
+      "The device's IRK, received during bonding",
+      "The device name",
+      "The device's LTK"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The IRK is the key used to compute and check the RPA hash. The LTK is for link encryption, the name isn't secret or unique, and the CRC is just error detection."
+    },
+    {
+     "id": "b02-l4-q3",
+     "type": "single",
+     "question": "Your app stores the address of an unbonded sensor and tries to reconnect the next day, but it's never found, though nRF Connect shows the sensor advertising. Most likely cause?",
+     "options": [
+      "The phone's own address changed",
+      "The sensor stopped advertising",
+      "The sensor's address is an RPA that has rotated",
+      "Android blocks reconnection to unbonded devices"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "A rotated RPA means the stored address no longer matches. Android doesn't block connecting to unbonded devices, the sensor is visibly advertising, and the phone's own address doesn't affect finding the sensor."
+    },
+    {
+     "id": "b02-l4-q4",
+     "type": "single",
+     "question": "What does `BluetoothAdapter.getAddress()` return to a normal app on Android 6.0 and later?",
+     "options": [
+      "An empty string",
+      "A new random address each call",
+      "The phone's real public address",
+      "The constant 02:00:00:00:00:00"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Since Android 6.0, apps without a privileged permission get the constant 02:00:00:00:00:00, for privacy."
+    },
+    {
+     "id": "b02-l4-q5",
+     "type": "multi",
+     "question": "Which statements are true? (Select all that apply.)",
+     "options": [
+      "A fixed serial number in manufacturer data can undermine address privacy",
+      "Since Bluetooth 4.2 the controller can resolve RPAs using a resolving list",
+      "Non-resolvable private addresses can be resolved with the IRK",
+      "iOS apps never see a peripheral's MAC address"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "iOS exposes only a per-phone UUID; a fixed serial lets anyone track the device regardless of RPAs; and LL privacy (4.2) put a resolving list in the controller. Non-resolvable addresses, by definition, can't be resolved."
+    }
+   ]
+  },
+  {
+   "id": "b02-l5",
+   "title": "Beacons, trackers and the truth about RSSI",
+   "subtitle": "iBeacon, Eddystone, AltBeacon, Find My-style networks, and why 'distance from RSSI' is mostly wishful thinking.",
+   "minutes": 30,
+   "objectives": [
+    "Describe the iBeacon, Eddystone and AltBeacon formats and who uses them",
+    "Explain how crowd-sourced finding networks (Apple Find My, Google Find Hub) work at a high level",
+    "Estimate distance from RSSI with the path-loss model, and explain why the estimate is unreliable",
+    "Design proximity features using zones, smoothing and calibration instead of exact metres"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "In 2013 beacons were going to change retail: walk past the cereal aisle and your phone would ping you a coupon. A decade later most of those shelf beacons are gone, but beacon technology quietly won elsewhere: **AirTags, Find Hub trackers, asset tracking in hospitals and warehouses, museum guides, and contact-tracing apps** all rely on simple broadcast advertising.\n\nThis lesson covers the beacon formats you'll meet, how crowd-sourced finding networks work, and the hard truth about turning RSSI into distance."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A lighthouse that only says its name",
+     "text": "A beacon is the simplest possible broadcaster: a lighthouse that only flashes its **ID**, never accepts visitors, and runs for years on a coin cell. All the intelligence lives in the phone, which hears the ID, looks it up, and decides what it means ('you're near exhibit 12')."
+    },
+    {
+     "type": "heading",
+     "text": "The three classic formats"
+    },
+    {
+     "type": "text",
+     "text": "**iBeacon** (Apple, 2013, iOS 7) is a manufacturer-specific data block with Apple's company ID 0x004C, carrying a **proximity UUID** (16 bytes), **major** (2 bytes), **minor** (2 bytes) and **measured power** (the expected RSSI at 1 m). UUID = organisation, major = site or store, minor = individual beacon. On iOS, iBeacons are handled by **Core Location** (region monitoring and ranging), and Core Bluetooth scans don't return them.\n\n**Eddystone** (Google, 2015) uses Service Data under the 16-bit UUID **0xFEAA** with frame types: **UID** (namespace + instance ID), **URL** (a compressed web address), **TLM** (telemetry: battery, temperature) and **EID** (rotating encrypted ID). Google shut down its Nearby Notifications service in 2018 and the spec is no longer actively developed, but you'll still find Eddystone in the field.\n\n**AltBeacon** (Radius Networks, 2014) is an open, vendor-neutral format similar to iBeacon, used mainly with the open-source Android Beacon Library."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "iBeacon advertisement layout (30 bytes)",
+     "code": "02 01 06                         Flags\n1A FF                             len=26, Manufacturer Specific Data\n   4C 00                          Apple company ID (0x004C)\n   02 15                          iBeacon type 0x02, length 0x15 (21)\n   F7 82 6D A6 4F A2 4E 98        Proximity UUID (16 bytes, big-endian)\n   80 24 BC 5B 71 E0 89 3E\n   00 01                          Major = 1   (big-endian!)\n   00 2A                          Minor = 42\n   C5                             Measured power = -59 dBm at 1 m",
+     "caption": "Note the inconsistency: the company ID is little-endian like all BLE numbers, but Apple's UUID, major and minor fields are big-endian."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Format",
+      "Owner / year",
+      "Carried in",
+      "Identity",
+      "Extras"
+     ],
+     "rows": [
+      [
+       "iBeacon",
+       "Apple, 2013",
+       "Manufacturer data (0x004C)",
+       "UUID + major + minor",
+       "Measured power at 1 m; Core Location on iOS"
+      ],
+      [
+       "Eddystone",
+       "Google, 2015",
+       "Service data (UUID 0xFEAA)",
+       "UID or rotating EID",
+       "URL frames, TLM telemetry"
+      ],
+      [
+       "AltBeacon",
+       "Radius Networks, 2014",
+       "Manufacturer data (any company ID)",
+       "20-byte beacon ID",
+       "Open specification"
+      ]
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Parsing an iBeacon on Android",
+     "code": "fun parseIBeacon(result: ScanResult): IBeacon? {\n    val d = result.scanRecord?.getManufacturerSpecificData(0x004C) ?: return null\n    if (d.size < 23 || d[0] != 0x02.toByte() || d[1] != 0x15.toByte()) return null\n    val bb = ByteBuffer.wrap(d).order(ByteOrder.BIG_ENDIAN)\n    return IBeacon(\n        uuid = UUID(bb.getLong(2), bb.getLong(10)),\n        major = bb.getShort(18).toInt() and 0xFFFF,\n        minor = bb.getShort(20).toInt() and 0xFFFF,\n        measuredPower = d[22].toInt(),        // signed, e.g. -59\n        rssi = result.rssi,\n    )\n}",
+     "caption": "For production, the open-source Android Beacon Library handles iBeacon, Eddystone and AltBeacon parsing, ranging and background detection for you."
+    },
+    {
+     "type": "heading",
+     "text": "Crowd-sourced finding networks"
+    },
+    {
+     "type": "text",
+     "text": "**Apple Find My** (2019; AirTag in 2021) and **Google's Find Hub** network (launched in 2024 as the Find My Device network, renamed Find Hub in 2025) turn hundreds of millions of phones into anonymous observers. A lost tag broadcasts a **rotating public key** in its advertisement. Any participating phone that hears it encrypts its own GPS location with that key and uploads it. Only the owner's devices hold the matching private key, so only they can decrypt where the tag was seen; the platform provider can't.\n\nBecause trackers can be misused for stalking, Apple and Google jointly specified **Detecting Unwanted Location Trackers (DULT)**, now an IETF effort, so that both iOS and Android alert people when an unknown tracker travels with them."
+    },
+    {
+     "type": "order",
+     "title": "How a lost tag gets found",
+     "prompt": "Put the offline-finding steps in order.",
+     "items": [
+      "Tag broadcasts an advertisement containing a rotating public key",
+      "A stranger's phone passes by and receives it",
+      "That phone encrypts its location with the tag's public key",
+      "The encrypted report is uploaded to the network's servers",
+      "The owner's device downloads and decrypts the report with the private key"
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "RSSI and distance: the uncomfortable truth"
+    },
+    {
+     "type": "text",
+     "text": "The textbook path-loss model says: **distance = 10 ^ ((measuredPower − RSSI) / (10 × n))**, where *measuredPower* is the RSSI at 1 m and *n* is the path-loss exponent (2 in free space, 2.5–4 indoors).\n\nTry it: measured power −59 dBm, RSSI −75 dBm. With n = 2 you get **6.3 m**; with n = 3 you get **3.4 m**. The answer nearly halves based on a guess about the room. And RSSI itself fluctuates by ±5–10 dB between packets because of **multipath** (reflections adding and cancelling), **body blocking**, antenna **orientation** and differences between **phone models**."
+    },
+    {
+     "type": "linechart",
+     "title": "Same beacon, same spot: RSSI over 30 seconds (illustrative)",
+     "caption": "A phone held still 3 m from a beacon. Raw readings jump around by ~15 dB; a moving average is calmer but still drifts. Every 6 dB of error doubles or halves the 'distance'.",
+     "xLabel": "Time (s)",
+     "yLabel": "RSSI (dBm)",
+     "series": [
+      {
+       "name": "Raw RSSI",
+       "points": [
+        [
+         0,
+         -71
+        ],
+        [
+         2,
+         -66
+        ],
+        [
+         4,
+         -78
+        ],
+        [
+         6,
+         -69
+        ],
+        [
+         8,
+         -74
+        ],
+        [
+         10,
+         -63
+        ],
+        [
+         12,
+         -77
+        ],
+        [
+         14,
+         -72
+        ],
+        [
+         16,
+         -68
+        ],
+        [
+         18,
+         -80
+        ],
+        [
+         20,
+         -70
+        ],
+        [
+         22,
+         -67
+        ],
+        [
+         24,
+         -75
+        ],
+        [
+         26,
+         -71
+        ],
+        [
+         28,
+         -65
+        ],
+        [
+         30,
+         -73
+        ]
+       ]
+      },
+      {
+       "name": "Moving average (5 samples)",
+       "points": [
+        [
+         8,
+         -72
+        ],
+        [
+         10,
+         -70
+        ],
+        [
+         12,
+         -72
+        ],
+        [
+         14,
+         -71
+        ],
+        [
+         16,
+         -71
+        ],
+        [
+         18,
+         -73
+        ],
+        [
+         20,
+         -73
+        ],
+        [
+         22,
+         -71
+        ],
+        [
+         24,
+         -72
+        ],
+        [
+         26,
+         -71
+        ],
+        [
+         28,
+         -70
+        ],
+        [
+         30,
+         -70
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "What works",
+      "points": [
+       "Zones: immediate (< ~0.5 m), near (~1–3 m), far",
+       "Smoothing: moving averages, Kalman filters",
+       "Per-phone-model calibration offsets",
+       "'Strongest beacon wins' for room-level location",
+       "Tap-to-pair: require the phone to be very close"
+      ]
+     },
+     "right": {
+      "title": "What disappoints",
+      "points": [
+       "Exact metres from a single RSSI reading",
+       "Same thresholds on every phone model",
+       "Assuming free-space propagation indoors",
+       "Ignoring where the phone is (pocket, bag, hand)",
+       "Trilateration from 3 beacons in a busy room"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Precise distance needs different physics",
+     "text": "If you truly need centimetres or decimetres, RSSI is the wrong tool. **UWB** (ultra-wideband, used by AirTag Precision Finding and some Find Hub tags) and Bluetooth **Channel Sounding** (Core 6.0) measure time and phase, not signal strength. Module 12 Lesson 4 returns to these."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b02-l5-c1",
+      "type": "single",
+      "question": "Your product manager wants the app to say 'Your keys are 2.4 m away' using RSSI from a BLE tag. What's the best response?",
+      "options": [
+       "RSSI fluctuates by several dB and depends on environment and phone model, so show proximity zones or 'getting warmer', or use UWB/Channel Sounding for real distance",
+       "Use passive scanning, which reports distance",
+       "Fine: RSSI gives distance to within 10 cm",
+       "Use the TX Power Level AD type, it removes all error"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "RSSI-based distance has large errors indoors (a 6 dB swing doubles or halves the estimate). Zones and 'warmer/colder' UX are honest; UWB or Channel Sounding give real ranging. TX power only calibrates one term of the model, and no scan mode reports distance."
+     }
+    },
+    {
+     "type": "flashcards",
+     "title": "Beacon vocabulary",
+     "cards": [
+      {
+       "front": "Proximity UUID / major / minor",
+       "back": "iBeacon identity: organisation / group / individual beacon."
+      },
+      {
+       "front": "Measured power",
+       "back": "Calibrated RSSI expected at 1 m, carried in the beacon packet."
+      },
+      {
+       "front": "Eddystone TLM",
+       "back": "Telemetry frame: battery voltage, temperature, uptime, packet count."
+      },
+      {
+       "front": "Path-loss exponent (n)",
+       "back": "How fast signal fades with distance: 2 in free space, higher indoors."
+      },
+      {
+       "front": "Offline finding",
+       "back": "Crowd-sourced location of a tag via encrypted reports from passing phones."
+      },
+      {
+       "front": "DULT",
+       "back": "Apple/Google spec for alerting people about unknown trackers travelling with them."
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "A museum wants its app to start an audio guide when a visitor stands in front of an exhibit. Exhibits are 3 m apart. How would you design this with BLE beacons?",
+     "answer": "Put a beacon at each exhibit, ideally mounted close to where visitors stand, with low TX power so neighbouring beacons are clearly weaker. In the app, use a filtered scan, smooth RSSI per beacon over a few seconds, and switch exhibit only when one beacon is consistently the strongest by a margin (hysteresis), not on a single reading. Calibrate thresholds on several phone models. Offer a manual fallback (exhibit number or QR code). Never promise 'within 50 cm'; promise 'the guide follows you'."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**It's just an iBeacon**' means a non-connectable broadcaster with UUID/major/minor. '**Ranging**' in iOS-speak means continuously estimating proximity to beacons (Core Location), while '**region monitoring**' means enter/exit events. '**Measured power**' or '**RSSI at one metre**' is the calibration constant. '**RSSI is not distance**' is a sentence every BLE engineer has said at least once. '**Offline finding**' and '**the Find My network**' refer to crowd-sourced tracker location."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "iBeacon: Apple manufacturer data with UUID, major, minor and measured power; iOS handles it via Core Location.",
+      "Eddystone: Google's service-data format (0xFEAA) with UID, URL, TLM and EID frames; no longer actively developed.",
+      "AltBeacon: open alternative format, popular on Android through the Android Beacon Library.",
+      "Find My and Find Hub use rotating public keys and end-to-end encrypted reports from passing phones; DULT fights stalking.",
+      "RSSI → distance is a rough estimate at best; use zones, smoothing and calibration, or UWB/Channel Sounding for real ranging."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Beacon",
+     "definition": "A device that only broadcasts advertisements (usually an ID) for phones to detect."
+    },
+    {
+     "term": "iBeacon",
+     "definition": "Apple's beacon format (2013): manufacturer data with proximity UUID, major, minor and measured power."
+    },
+    {
+     "term": "Eddystone",
+     "definition": "Google's open beacon format (2015) using service data UUID 0xFEAA, with UID, URL, TLM and EID frames."
+    },
+    {
+     "term": "AltBeacon",
+     "definition": "Open beacon specification from Radius Networks (2014), an alternative to iBeacon."
+    },
+    {
+     "term": "Measured power",
+     "definition": "The calibrated RSSI expected at 1 m from a beacon, used for distance estimation."
+    },
+    {
+     "term": "Path-loss exponent",
+     "definition": "The factor n in the path-loss model describing how quickly signal strength drops with distance."
+    },
+    {
+     "term": "Multipath",
+     "definition": "Radio signals arriving via several reflected paths, adding and cancelling and making RSSI fluctuate."
+    },
+    {
+     "term": "Offline finding",
+     "definition": "Locating a lost device through encrypted reports from other people's phones that heard its advertisements."
+    },
+    {
+     "term": "DULT",
+     "definition": "Detecting Unwanted Location Trackers: Apple/Google-led specification to warn people about unknown trackers."
+    }
+   ],
+   "resources": [
+    {
+     "title": "iBeacon",
+     "url": "https://developer.apple.com/ibeacon/",
+     "kind": "docs",
+     "source": "Apple",
+     "minutes": 10,
+     "note": "Apple's official iBeacon page with the getting-started guide and licensing information."
+    },
+    {
+     "title": "Eddystone specification",
+     "url": "https://github.com/google/eddystone",
+     "kind": "docs",
+     "source": "Google (GitHub)",
+     "minutes": 20,
+     "note": "The original Eddystone spec, including the UID, URL, TLM and EID frame formats."
+    },
+    {
+     "title": "AltBeacon specification",
+     "url": "https://github.com/AltBeacon/spec",
+     "kind": "docs",
+     "source": "AltBeacon (GitHub)",
+     "minutes": 10,
+     "note": "The open AltBeacon format, byte by byte."
+    },
+    {
+     "title": "Find My network",
+     "url": "https://developer.apple.com/find-my/",
+     "kind": "docs",
+     "source": "Apple",
+     "minutes": 10,
+     "note": "Overview of the Find My network and accessory program."
+    },
+    {
+     "title": "DULT Accessory Protocol (IETF draft)",
+     "url": "https://datatracker.ietf.org/doc/draft-ietf-dult-accessory-protocol/",
+     "kind": "docs",
+     "source": "IETF",
+     "minutes": 20,
+     "note": "How trackers must behave so phones can detect unwanted tracking."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b02-l5-q1",
+     "type": "single",
+     "question": "In an iBeacon deployment for a retail chain, what would 'major' typically represent?",
+     "options": [
+      "A store or site",
+      "An individual shelf beacon",
+      "The company",
+      "The transmit power"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "The common convention: UUID = organisation, major = store/site, minor = individual beacon. Transmit power is the separate measured-power byte."
+    },
+    {
+     "id": "b02-l5-q2",
+     "type": "single",
+     "question": "Your Core Bluetooth scan on iOS never reports the iBeacons that your Android app sees. Why?",
+     "options": [
+      "The beacons are using the Coded PHY",
+      "iBeacons only advertise to Android",
+      "iOS delivers iBeacon advertisements through Core Location, not Core Bluetooth scans",
+      "iOS can't receive manufacturer data"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Apple routes iBeacons through Core Location (region monitoring/ranging) and filters them from Core Bluetooth scan results. iOS does receive other manufacturer data, and beacons can't target platforms."
+    },
+    {
+     "id": "b02-l5-q3",
+     "type": "single",
+     "question": "Measured power is −59 dBm and you read −71 dBm. Using n = 2, roughly what distance does the path-loss model give?",
+     "options": [
+      "About 4 m",
+      "About 1 m",
+      "About 40 m",
+      "About 12 m"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "10^((−59 − (−71)) / 20) = 10^(12/20) = 10^0.6 ≈ 4 m. With n = 3 you'd get about 2.5 m, which illustrates how sensitive the estimate is."
+    },
+    {
+     "id": "b02-l5-q4",
+     "type": "single",
+     "question": "In crowd-sourced finding networks like Find My, why can't the network operator see where your tag is?",
+     "options": [
+      "The tag's address is public, so no encryption is needed",
+      "Finder phones encrypt the location with the tag's rotating public key, and only the owner holds the private key",
+      "Locations are only stored on the finder's phone",
+      "The tag sends its location over satellite"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Reports are end-to-end encrypted with keys derived from the tag; only the owner's devices can decrypt. Tags don't have GPS or satellite links; reports are uploaded, not kept locally; and rotating keys exist precisely to avoid a fixed public identifier."
+    },
+    {
+     "id": "b02-l5-q5",
+     "type": "multi",
+     "question": "Which techniques make RSSI-based proximity more reliable? (Select all that apply.)",
+     "options": [
+      "Using zones with hysteresis instead of exact metres",
+      "Smoothing over several readings",
+      "Per-phone-model calibration",
+      "Trusting the first reading after discovery"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Smoothing, zones with hysteresis and calibration all reduce the impact of noisy RSSI. A single first reading is the least reliable data point you'll get."
+    }
+   ]
+  },
+  {
+   "id": "b02-l6",
+   "title": "Extended and periodic advertising (Bluetooth 5+)",
+   "subtitle": "Secondary channels, 1650-byte payloads, advertising sets, periodic advertising and PAwR, and a first look at Auracast.",
+   "minutes": 30,
+   "objectives": [
+    "Explain how extended advertising moves data from the primary channels to secondary channels with ADV_EXT_IND and AUX_ADV_IND",
+    "List the benefits (bigger payloads, multiple sets, Coded PHY) and the compatibility trap for phones",
+    "Describe periodic advertising, sync, PAST and PAwR",
+    "Explain how Auracast broadcast audio uses extended and periodic advertising"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "The firmware team upgrades the SDK, switches to Bluetooth 5 extended advertising to fit more data, and ships. The next morning: 'The app can't find the device on half our test phones.' Nothing is broken; the phones are simply **not listening for extended advertising**.\n\nBluetooth 5.0 redesigned advertising. It's far more capable, but legacy scanners can't see it, and on Android you must opt in. This lesson explains the new scheme and how not to get burned by it."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A signpost pointing to a noticeboard",
+     "text": "Legacy advertising is shouting your whole message at the three crowded lobby doors. Extended advertising puts only a **small signpost** at the lobby doors: 'full notice on board 17, in 2 ms'. The actual message is pinned on a **noticeboard in a quiet side room** (a secondary channel), where there's space for much more. Scanners that know how to read signposts follow them; old scanners only see the lobby and walk past."
+    },
+    {
+     "type": "heading",
+     "text": "How extended advertising works"
+    },
+    {
+     "type": "text",
+     "text": "On the three **primary** channels the advertiser sends a short **ADV_EXT_IND**. It contains no advertising data, just a header with an **AuxPtr**: which **secondary channel** (one of data channels 0–36), which PHY, and when. The scanner jumps there and receives the **AUX_ADV_IND** with the real payload. If the data doesn't fit, **AUX_CHAIN_IND** packets follow, for up to **1650 bytes** in total.\n\nThe primary packets use LE 1M or LE Coded; the secondary packets may use 1M, **2M** or **Coded**. That's how BLE gets long-range advertising (Coded on both) or fast, compact advertising (2M on the secondary channel)."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Extended + periodic advertising chain",
+     "caption": "Primary channels only carry pointers. Data lives on secondary channels; periodic packets repeat at a fixed rhythm for synced scanners.",
+     "nodes": [
+      {
+       "id": "ext",
+       "label": "ADV_EXT_IND",
+       "x": 12,
+       "y": 25,
+       "sub": "ch 37/38/39 · AuxPtr"
+      },
+      {
+       "id": "aux",
+       "label": "AUX_ADV_IND",
+       "x": 45,
+       "y": 25,
+       "sub": "secondary ch · up to ~250 B"
+      },
+      {
+       "id": "chain",
+       "label": "AUX_CHAIN_IND",
+       "x": 80,
+       "y": 25,
+       "sub": "more data, up to 1650 B total"
+      },
+      {
+       "id": "sync",
+       "label": "AUX_SYNC_IND",
+       "x": 45,
+       "y": 80,
+       "sub": "periodic, fixed interval"
+      },
+      {
+       "id": "next",
+       "label": "AUX_SYNC_IND",
+       "x": 80,
+       "y": 80,
+       "sub": "next period, no scanning"
+      }
+     ],
+     "edges": [
+      {
+       "from": "ext",
+       "to": "aux",
+       "label": "AuxPtr"
+      },
+      {
+       "from": "aux",
+       "to": "chain",
+       "label": "AuxPtr"
+      },
+      {
+       "from": "aux",
+       "to": "sync",
+       "label": "SyncInfo",
+       "dashed": true
+      },
+      {
+       "from": "sync",
+       "to": "next",
+       "label": "every interval"
+      }
+     ],
+     "height": 70
+    },
+    {
+     "type": "table",
+     "headers": [
+      "",
+      "Legacy advertising",
+      "Extended advertising (5.0+)"
+     ],
+     "rows": [
+      [
+       "Channels",
+       "37, 38, 39 only",
+       "Pointer on 37–39, data on 0–36"
+      ],
+      [
+       "Max data",
+       "31 B (+31 B scan response)",
+       "Up to 1650 B via chaining"
+      ],
+      [
+       "PHYs",
+       "1M only",
+       "Primary 1M/Coded, secondary 1M/2M/Coded"
+      ],
+      [
+       "Simultaneous sets",
+       "One (in classic stacks)",
+       "Multiple advertising sets, each with own data/interval"
+      ],
+      [
+       "Seen by 4.x phones",
+       "Yes",
+       "No"
+      ],
+      [
+       "Android API",
+       "BluetoothLeAdvertiser.startAdvertising",
+       "startAdvertisingSet (API 26)"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Advertising sets"
+    },
+    {
+     "type": "text",
+     "text": "Extended advertising lets one device run several **advertising sets** at once, each with its own data, interval, PHY and address. A product might run a **legacy connectable set** for compatibility, an **extended set** with rich data for newer phones, and a **non-connectable beacon set**. Each set has an **Advertising SID**, so scanners can tell them apart. Controllers support only a limited number of sets, often a handful."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "The compatibility trap on Android",
+     "text": "`ScanSettings` defaults to **legacy-only** scanning: `setLegacy(true)`. An Android app that doesn't call `setLegacy(false)` (API 26+) will **not** receive extended advertisements, even on a phone whose controller supports them. Check `BluetoothAdapter.isLeExtendedAdvertisingSupported()` first, and consider asking firmware to keep a **legacy advertising set** running for older phones."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Scanning for extended advertising on Android 8.0+",
+     "code": "val settings = ScanSettings.Builder()\n    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)\n    .apply {\n        if (adapter.isLeExtendedAdvertisingSupported) {\n            setLegacy(false)                           // also report extended adv\n            setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)  // 1M and, if supported, Coded\n        }\n    }\n    .build()\n\n// In onScanResult (API 26+):\n// result.isLegacy, result.primaryPhy, result.secondaryPhy,\n// result.advertisingSid, result.periodicAdvertisingInterval",
+     "caption": "`ScanResult` gained extended-advertising fields in API 26, so you can log which PHY and set a packet came from."
+    },
+    {
+     "type": "heading",
+     "text": "Periodic advertising"
+    },
+    {
+     "type": "text",
+     "text": "**Periodic advertising** (also 5.0) sends packets at a **fixed, predictable interval** on secondary channels. A scanner finds the train once via the **SyncInfo** in an AUX_ADV_IND, then **synchronises**: it wakes exactly when the next AUX_SYNC_IND is due, without scanning. It's connectionless and one-to-many, like a radio timetable.\n\nTwo additions build on it. **PAST** (Periodic Advertising Sync Transfer, 5.1) lets a device that is already synced, typically a phone, hand the timing to another device over a connection, so a hearing aid doesn't have to burn energy scanning. **PAwR** (Periodic Advertising with Responses, 5.4) adds response slots, so one access point can talk to thousands of low-power nodes. Its first big use is **electronic shelf labels** in supermarkets."
+    },
+    {
+     "type": "steps",
+     "title": "Auracast: broadcast audio, built on advertising",
+     "steps": [
+      {
+       "title": "1. Announce",
+       "text": "An Auracast transmitter (TV, airport PA, phone) runs extended advertising containing a Broadcast Audio Announcement and a broadcast name such as 'Gate 22'."
+      },
+      {
+       "title": "2. Describe",
+       "text": "Its periodic advertising train carries the BASE: which audio streams exist, codec (LC3) settings, languages."
+      },
+      {
+       "title": "3. Stream",
+       "text": "The audio itself flows in a Broadcast Isochronous Group (BIG) of isochronous streams, timed by the periodic train."
+      },
+      {
+       "title": "4. Assist",
+       "text": "A phone acting as Broadcast Assistant scans, shows the list to the user, and uses PAST to hand the sync to the earbuds, which then receive the audio directly."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "Where Auracast fits",
+     "text": "Auracast is the SIG's brand for **LE Audio broadcast**, made possible by isochronous channels in Bluetooth 5.2 and the LE Audio specifications completed in 2022. Think of it as Wi-Fi-free 'radio stations' for earbuds and hearing aids: shared listening, silent TVs in gyms and bars, and assistive listening in public venues. Module 12 Lesson 4 covers LE Audio properly."
+    },
+    {
+     "type": "match",
+     "title": "Name the packet or feature",
+     "pairs": [
+      {
+       "left": "Pointer on channels 37–39",
+       "right": "ADV_EXT_IND"
+      },
+      {
+       "left": "Real payload on a secondary channel",
+       "right": "AUX_ADV_IND"
+      },
+      {
+       "left": "Continues a long payload",
+       "right": "AUX_CHAIN_IND"
+      },
+      {
+       "left": "Phone hands periodic sync to earbuds",
+       "right": "PAST"
+      },
+      {
+       "left": "Thousands of shelf labels with replies",
+       "right": "PAwR"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b02-l6-c1",
+      "type": "single",
+      "question": "Firmware switched to extended-only advertising with a 200-byte payload. Your Android app (targeting API 34) scans with default ScanSettings and no longer finds the device on any phone. What's the most direct fix in the app?",
+      "options": [
+       "Use SCAN_MODE_LOW_LATENCY",
+       "Call setLegacy(false) (where extended advertising is supported) so extended advertisements are reported",
+       "Request a larger MTU",
+       "Bond with the device first"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Default ScanSettings report only legacy advertisements. Setting `setLegacy(false)` on supported phones fixes it; for phones without extended support, firmware should also keep a legacy set. Scan mode affects timing, not packet type; MTU and bonding are connection concepts and irrelevant to discovery."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Joining an Auracast broadcast",
+     "prompt": "Put the steps in order, from the earbuds' point of view.",
+     "items": [
+      "Transmitter advertises a Broadcast Audio Announcement via extended advertising",
+      "Phone (Broadcast Assistant) scans and lists available broadcasts",
+      "User picks 'Gate 22' on the phone",
+      "Phone hands the periodic advertising sync to the earbuds via PAST",
+      "Earbuds read the BASE and synchronise to the BIG audio streams"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your product's firmware team wants to adopt extended advertising to fit 120 bytes of status data. Your users include people with older Android phones and iPhones. What advertising plan would you propose?",
+     "answer": "Run two advertising sets: a legacy connectable set with Flags, the service UUID and a compact status subset, so every phone can discover and connect; and an extended set with the full 120-byte status for capable phones. In the Android app, scan with setLegacy(false) when isLeExtendedAdvertisingSupported() is true, and fall back to reading the full status over GATT after connecting on older phones. Verify iOS behaviour on real devices too, since apps can't control extended scanning there. Measure the battery cost of two sets with your firmware colleagues."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**Ext adv**', '**AE**' (Advertising Extensions) and '**BT5 adv**' all mean extended advertising. '**Aux packets**' are the secondary-channel ones. '**Adv sets**' or '**the SID**' refer to multiple advertising sets. '**PA**' is periodic advertising, '**PA sync**' is synchronising to it, and '**PAST**' is the sync hand-off. '**PAwR**' (say 'pah-war') is the shelf-label feature. In LE Audio meetings you'll hear '**BIG**', '**BIS**', '**BASE**' and '**broadcast assistant**'."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Extended advertising (5.0): ADV_EXT_IND pointers on 37–39, AUX_ADV_IND data on secondary channels, AUX_CHAIN_IND for up to 1650 bytes.",
+      "Benefits: bigger payloads, multiple advertising sets, 2M and Coded PHYs for advertising.",
+      "Trap: legacy scanners can't see it; Android needs setLegacy(false) on API 26+, and firmware should keep a legacy set for old phones.",
+      "Periodic advertising sends at fixed intervals to synced scanners; PAST (5.1) hands sync over; PAwR (5.4) adds responses.",
+      "Auracast broadcast audio is announced with extended advertising, described in periodic advertising, and streamed in a BIG."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Extended advertising",
+     "definition": "Bluetooth 5.0 advertising that puts pointers on primary channels and the data on secondary channels."
+    },
+    {
+     "term": "Primary / secondary channels",
+     "definition": "Primary: the 3 advertising channels 37–39. Secondary: data channels 0–36 used for extended advertising payloads."
+    },
+    {
+     "term": "ADV_EXT_IND",
+     "definition": "Extended advertising PDU on primary channels, pointing (AuxPtr) to the auxiliary packet."
+    },
+    {
+     "term": "AUX_ADV_IND",
+     "definition": "Auxiliary advertising PDU on a secondary channel carrying the actual advertising data."
+    },
+    {
+     "term": "Advertising set",
+     "definition": "One independent advertising configuration (data, interval, PHY, address); devices can run several at once."
+    },
+    {
+     "term": "Periodic advertising",
+     "definition": "Advertising at a fixed interval that scanners can synchronise to without scanning."
+    },
+    {
+     "term": "PAST",
+     "definition": "Periodic Advertising Sync Transfer (5.1): passing periodic-advertising sync info to another device over a connection."
+    },
+    {
+     "term": "PAwR",
+     "definition": "Periodic Advertising with Responses (5.4): periodic advertising with response slots for bidirectional, connectionless communication."
+    },
+    {
+     "term": "Auracast",
+     "definition": "SIG brand for LE Audio broadcast: one source streaming audio to an unlimited number of receivers."
+    },
+    {
+     "term": "BIG / BIS",
+     "definition": "Broadcast Isochronous Group / Stream: the isochronous channels that carry broadcast audio."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth 5 Advertisements: Everything You Need to Know",
+     "url": "https://novelbits.io/bluetooth-5-advertisements/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 20,
+     "note": "A thorough walkthrough of extended and periodic advertising."
+    },
+    {
+     "title": "Bluetooth Core 5.0 feature overview",
+     "url": "https://www.bluetooth.com/bluetooth-resources/bluetooth-core-5-0-go-faster-go-further/",
+     "kind": "paper",
+     "source": "Bluetooth SIG",
+     "minutes": 25,
+     "note": "The SIG's description of advertising extensions."
+    },
+    {
+     "title": "What you need to know about Periodic Advertising Sync Transfer",
+     "url": "https://www.bluetooth.com/blog/periodic-advertising-sync-transfer/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "PAST explained, with the hearing-aid use case."
+    },
+    {
+     "title": "Periodic Advertising with Responses (PAwR)",
+     "url": "https://www.bluetooth.com/bluetooth-resources/periodic-advertising-with-responses-pawr/",
+     "kind": "paper",
+     "source": "Bluetooth SIG",
+     "minutes": 20,
+     "note": "How PAwR works and why it suits electronic shelf labels."
+    },
+    {
+     "title": "Auracast broadcast audio",
+     "url": "https://www.bluetooth.com/auracast/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "The SIG's introduction to Auracast and its use cases."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b02-l6-q1",
+     "type": "single",
+     "question": "What does ADV_EXT_IND on a primary channel mainly carry?",
+     "options": [
+      "Audio data for Auracast",
+      "A connection request",
+      "A pointer (AuxPtr) to the auxiliary packet on a secondary channel",
+      "The full 1650-byte payload"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "ADV_EXT_IND is a small pointer packet; the data goes in AUX_ADV_IND (and AUX_CHAIN_IND) on secondary channels. Audio travels in isochronous streams, and connection requests come from the central."
+    },
+    {
+     "id": "b02-l6-q2",
+     "type": "multi",
+     "question": "Which statements about extended advertising are true? (Select all that apply.)",
+     "options": [
+      "The secondary packets can use the 2M or Coded PHY",
+      "A device can run several advertising sets simultaneously",
+      "It allows up to 1650 bytes of advertising data via chaining",
+      "A Bluetooth 4.2 phone can receive it if the app requests it"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Chaining allows up to 1650 bytes, multiple sets are a headline feature, and secondary packets may use 2M or Coded. A 4.2 controller simply doesn't understand extended advertising, whatever the app asks."
+    },
+    {
+     "id": "b02-l6-q3",
+     "type": "single",
+     "question": "A phone is synced to a periodic advertising train and transfers the timing to a hearing aid over a connection. What's that feature called?",
+     "options": [
+      "PAST",
+      "DLE",
+      "EATT",
+      "PAwR"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "That's Periodic Advertising Sync Transfer (5.1). PAwR adds response slots to periodic advertising; EATT is parallel ATT bearers; DLE is Link Layer packet length."
+    },
+    {
+     "id": "b02-l6-q4",
+     "type": "single",
+     "question": "Why do electronic shelf label systems like PAwR?",
+     "options": [
+      "It removes the need for any timing",
+      "It uses Wi-Fi channels",
+      "It gives each label a full-speed connection",
+      "One access point can schedule commands and receive responses from thousands of labels without maintaining connections"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "PAwR combines a periodic schedule with response slots: connectionless, low-power, massively one-to-many with replies. No per-label connections, it's Bluetooth not Wi-Fi, and timing is the whole point."
+    },
+    {
+     "id": "b02-l6-q5",
+     "type": "single",
+     "question": "In Auracast, where is the BASE (description of the audio streams) carried?",
+     "options": [
+      "In the legacy scan response",
+      "In the CONNECT_IND",
+      "In a GATT characteristic on each earbud",
+      "In the periodic advertising train"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "The BASE lives in periodic advertising; the extended advertisement announces the broadcast, and the audio flows in a BIG. Broadcasts are connectionless, so there's no CONNECT_IND, and the BASE isn't a GATT value."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Advertising & Discovery (GAP)",
+  "description": "15 questions across advertising PDUs, AD structures, scanning, addresses, beacons and extended advertising.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "b02-cp-q1",
+    "type": "single",
+    "question": "Which legacy PDU should a connectable peripheral that also offers a scan response use?",
+    "options": [
+     "ADV_DIRECT_IND",
+     "ADV_SCAN_IND",
+     "ADV_NONCONN_IND",
+     "ADV_IND"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "ADV_IND is connectable and scannable. ADV_SCAN_IND is scannable but not connectable, ADV_NONCONN_IND is neither, and ADV_DIRECT_IND is connectable only by one target and not scannable."
+   },
+   {
+    "id": "b02-cp-q2",
+    "type": "single",
+    "question": "What range can the advertising interval take?",
+    "options": [
+     "Exactly 100 ms",
+     "7.5 ms to 4 s",
+     "1 ms to 1 s",
+     "20 ms to 10.24 s (plus 0–10 ms random advDelay)"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Advertising intervals run from 20 ms to 10.24 s in 0.625 ms steps, with a pseudo-random 0–10 ms advDelay added per event. 7.5 ms–4 s is the classic connection interval range (Module 3)."
+   },
+   {
+    "id": "b02-cp-q3",
+    "type": "single",
+    "question": "Your accessory needs to be found quickly by iPhones but also last a year on a coin cell. What does Apple's guidance suggest?",
+    "options": [
+     "Advertise at 20 ms for at least 30 s after power-up/user action, then switch to a longer recommended interval like 152.5 ms or more",
+     "Advertise at 10.24 s all the time",
+     "Use directed advertising permanently",
+     "Only advertise when the iPhone sends a scan request"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Apple's Accessory Design Guidelines recommend a fast 20 ms phase for at least 30 s, then one of a set of longer intervals. A permanently slow interval hurts discovery; scan requests are replies to advertising; directed advertising is for short reconnection bursts."
+   },
+   {
+    "id": "b02-cp-q4",
+    "type": "single",
+    "question": "Decode `03 03 0D 18`.",
+    "options": [
+     "Manufacturer data from company 0x180D",
+     "Flags = 0x180D",
+     "Local name 'HR'",
+     "Complete list of 16-bit service UUIDs containing 0x180D (Heart Rate)"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Length 3, type 0x03 = complete list of 16-bit UUIDs, value 0D 18 little-endian = 0x180D, the Heart Rate service. Flags is type 0x01, manufacturer data 0xFF, names 0x08/0x09."
+   },
+   {
+    "id": "b02-cp-q5",
+    "type": "multi",
+    "question": "Which statements about manufacturer specific data are true? (Select all that apply.)",
+    "options": [
+     "iOS apps advertising as a peripheral can freely set it",
+     "Its content format is defined by the Bluetooth SIG",
+     "Android's getManufacturerSpecificData(id) returns the bytes after the company ID",
+     "It starts with a 2-byte SIG company identifier, little-endian"
+    ],
+    "answer": [
+     2,
+     3
+    ],
+    "explanation": "The company ID comes first (little-endian) and Android strips it in getManufacturerSpecificData. The payload format is defined by the company, not the SIG, and iOS apps advertising via CBPeripheralManager can only set the local name and service UUIDs."
+   },
+   {
+    "id": "b02-cp-q6",
+    "type": "single",
+    "question": "Your device's name is only in the scan response. On which scanner will the name be missing?",
+    "options": [
+     "An active scanner in nRF Connect",
+     "iOS in the foreground",
+     "Android with default scan settings",
+     "A passive scanner"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Only active scanners send SCAN_REQ and get the SCAN_RSP. Android scans actively by default, nRF Connect too, and foreground iOS also performs active scanning."
+   },
+   {
+    "id": "b02-cp-q7",
+    "type": "single",
+    "question": "A user waits on a 'Searching for your device…' screen. Which Android scan mode fits, and what else should you do?",
+    "options": [
+     "No scan; connect by MAC",
+     "SCAN_MODE_OPPORTUNISTIC, forever",
+     "SCAN_MODE_LOW_LATENCY with a service UUID filter, stopped after a timeout or when found",
+     "SCAN_MODE_LOW_POWER with no filter"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "While the user waits, a high-duty-cycle filtered scan finds the device fastest; stop it when done to protect the battery. Opportunistic produces nothing unless another app scans; low-power is slow; connecting by MAC fails if you don't know it (or it's an RPA)."
+   },
+   {
+    "id": "b02-cp-q8",
+    "type": "single",
+    "question": "What determines how quickly a phone first discovers an advertising device?",
+    "options": [
+     "The combination of advertising interval, scan interval/window and scan duration",
+     "Only the advertising interval",
+     "Only the phone's scan mode",
+     "The ATT MTU"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Discovery is a rendezvous: both the advertiser's rhythm and the scanner's listening pattern (and for how long it scans) matter. MTU only matters after connecting."
+   },
+   {
+    "id": "b02-cp-q9",
+    "type": "single",
+    "question": "A random address begins with 0x7A. What type is it, and what does that imply for your app?",
+    "options": [
+     "Non-resolvable: it can be resolved with the IRK",
+     "Resolvable private address: it will rotate, so don't store it as the device's identity unless bonded",
+     "Random static: it's stable until reset",
+     "Public: registered with the IEEE"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "0x7A = 0111 1010, top bits 01 → RPA. It rotates periodically; bonded peers resolve it with the IRK. Static addresses start with binary 11, non-resolvable with 00, and public addresses are flagged by TxAdd = 0."
+   },
+   {
+    "id": "b02-cp-q10",
+    "type": "single",
+    "question": "What exactly does the IRK let a bonded phone do?",
+    "options": [
+     "Recognise the peer's changing resolvable private addresses",
+     "Decrypt advertising data",
+     "Choose the advertising channel",
+     "Encrypt the connection"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "The Identity Resolving Key is used to compute and verify RPA hashes. Link encryption uses the LTK; Encrypted Advertising Data (5.4) uses its own key material; channels are fixed by the spec."
+   },
+   {
+    "id": "b02-cp-q11",
+    "type": "single",
+    "question": "Your cross-platform app needs a device identity shared between the Android and iOS apps (e.g. in your cloud account). Which approach works?",
+    "options": [
+     "Use the CBPeripheral identifier on both platforms",
+     "Use the MAC address on both platforms",
+     "Use the RSSI fingerprint",
+     "Read a product ID from advertising data or a GATT characteristic"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "iOS never exposes MACs, and CBPeripheral identifiers are per-phone. A product ID inside your own protocol works everywhere (mind the privacy implications for advertising). RSSI isn't an identity."
+   },
+   {
+    "id": "b02-cp-q12",
+    "type": "single",
+    "question": "Which is the correct pairing of beacon format and container?",
+    "options": [
+     "AltBeacon → Apple manufacturer data only",
+     "Eddystone → service data 0xFEAA; iBeacon → Apple manufacturer data 0x004C",
+     "Eddystone → Flags field",
+     "iBeacon → service data 0xFEAA"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Eddystone uses service data under UUID 0xFEAA; iBeacon uses manufacturer data with Apple's company ID 0x004C. AltBeacon uses manufacturer data with any company ID."
+   },
+   {
+    "id": "b02-cp-q13",
+    "type": "single",
+    "question": "A colleague estimates 'the tag is 3.2 m away' from a single RSSI reading. Why is that misleading?",
+    "options": [
+     "RSSI only works with the Coded PHY",
+     "Distance can only be calculated from TX Power Level",
+     "RSSI fluctuates several dB from multipath, body blocking, orientation and phone model, and the path-loss exponent is a guess",
+     "RSSI is always accurate to 10 cm"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Single RSSI readings are noisy, and the model's exponent n changes the result dramatically. Use zones and smoothing, or real ranging technology (UWB, Channel Sounding). PHY and TX power don't remove those errors."
+   },
+   {
+    "id": "b02-cp-q14",
+    "type": "multi",
+    "question": "After a firmware update to extended-only advertising, your Android app can't see the device. Which changes help? (Select all that apply.)",
+    "options": [
+     "Use setPhy(PHY_LE_ALL_SUPPORTED) to also catch Coded-PHY advertising",
+     "Ask firmware to keep a legacy advertising set for older phones",
+     "Increase the ATT MTU before scanning",
+     "setLegacy(false) in ScanSettings when isLeExtendedAdvertisingSupported() is true"
+    ],
+    "answer": [
+     0,
+     1,
+     3
+    ],
+    "explanation": "Opting in to extended results, keeping a legacy set for compatibility, and scanning all supported PHYs all help. MTU is negotiated after connecting and has nothing to do with discovery."
+   },
+   {
+    "id": "b02-cp-q15",
+    "type": "single",
+    "question": "Which statement about periodic advertising and Auracast is correct?",
+    "options": [
+     "Periodic advertising was introduced in Bluetooth 6.0",
+     "Auracast requires a connection between transmitter and each earbud",
+     "PAST transfers audio data between earbuds",
+     "Periodic advertising lets synced receivers wake at a fixed rhythm without scanning, and Auracast carries its stream description (BASE) there"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Periodic advertising (5.0) is a fixed-interval train that synced receivers follow; Auracast describes its streams in it and sends audio in a BIG. Broadcasts are connectionless, and PAST transfers sync information, not audio."
+   }
+  ]
+ }
+}

@@ -1,0 +1,2914 @@
+{
+ "id": "b11",
+ "number": 11,
+ "title": "Talking to Hardware",
+ "subtitle": "Firmware, protocols, DFU, onboarding and the road to production",
+ "description": "See BLE from the device side: the chips, stacks and constraints your firmware colleagues live with. Design a robust app–device protocol, move big data, ship safe firmware updates and onboarding, and understand what it takes to certify and manufacture a BLE product.",
+ "icon": "🔌",
+ "color": "#EAB308",
+ "lessons": [
+  {
+   "id": "b11-l1",
+   "title": "The Firmware Side: Chips, Stacks and Worries",
+   "subtitle": "Meet the other half of every BLE product: the SoC, the RTOS and the person who has 256 KB of RAM to share with your feature request.",
+   "minutes": 30,
+   "objectives": [
+    "Name the major BLE SoC families (Nordic nRF52/nRF53/nRF54, Espressif ESP32, TI CC23xx/CC26xx, Silicon Labs EFR32) and what each is known for",
+    "Explain how a BLE stack is split on the device: controller, host, RTOS and application, and where Zephyr, NimBLE and FreeRTOS fit",
+    "Describe the constraints your firmware colleague lives with: RAM, flash, current, timing and buffers",
+    "Ask the right questions in your first meeting with a firmware team"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Your first sync with the firmware team goes like this. You ask, \"Can we just send the whole history in one notification?\" Someone sighs and says, \"We have 256 KB of RAM, the controller wants a chunk of it, and the ACL buffer count is four.\" Everyone else nods. You nod too, but you didn't follow a word.\n\nThis module is about the other end of the radio link. In Modules 1–10 you learned BLE from the phone's side. Now you'll learn to think like the people who build the device, because most hard BLE bugs sit **between** the two teams."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The phone is a city, the device is a camping stove",
+     "text": "Your Android app runs on a phone with 8–16 GB of RAM, a big battery charged every night and a garbage collector cleaning up after you. The device on the other end is more like a camping stove. It has a small tank (a coin cell or tiny Li-Po), one burner (a single Cortex-M core) and no room for anything that isn't essential.\n\nEvery feature you ask for is measured in **bytes of RAM, kilobytes of flash and microamps of current**. If you learn to think in those units, firmware engineers will start inviting you to design meetings."
+    },
+    {
+     "type": "heading",
+     "text": "The silicon: a BLE SoC in one picture"
+    },
+    {
+     "type": "text",
+     "text": "Most BLE products are built around a **SoC** (system-on-chip). One die holds the 2.4 GHz radio, one or more ARM Cortex-M (or RISC-V) cores, flash, RAM and peripherals such as SPI, I2C, ADC and GPIO. Your device's sensors, display and motor drivers hang off those peripherals.\n\nMany teams don't put the bare SoC on their board. They buy a **module** instead, which is the SoC plus crystal, antenna and shielding, often already radio-certified (Module 1, lesson 6). That choice will matter again in lesson 6 when we talk about certification."
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Inside a typical BLE SoC",
+     "caption": "What one chip, a few millimetres across, has to hold",
+     "items": [
+      {
+       "label": "Application",
+       "sub": "your product logic, sensors, protocol"
+      },
+      {
+       "label": "BLE Host",
+       "sub": "GATT, ATT, SMP, GAP, L2CAP"
+      },
+      {
+       "label": "BLE Controller",
+       "sub": "Link Layer + radio scheduling"
+      },
+      {
+       "label": "RTOS / kernel",
+       "sub": "threads, timers, power management"
+      },
+      {
+       "label": "Hardware",
+       "sub": "Cortex-M core, radio, flash, RAM"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "The chip families you'll hear about"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Vendor",
+      "Families",
+      "Known for"
+     ],
+     "rows": [
+      [
+       "Nordic Semiconductor",
+       "nRF52832/52840, nRF5340, nRF54L15, nRF54H20",
+       "The default BLE choice for wearables and medical. Huge community (DevZone, DevAcademy). nRF Connect SDK built on Zephyr."
+      ],
+      [
+       "Espressif",
+       "ESP32, ESP32-C3/C6, ESP32-S3, ESP32-H2",
+       "Cheap Wi-Fi + BLE combos. Ideal when the device also needs Wi-Fi. ESP-IDF on FreeRTOS, NimBLE or Bluedroid host."
+      ],
+      [
+       "Texas Instruments",
+       "CC2340, CC26xx (e.g. CC2642/CC2652)",
+       "Low-cost and industrial BLE. SimpleLink SDK, BLE5-Stack."
+      ],
+      [
+       "Silicon Labs",
+       "EFR32BG22/BG24/BG27 (xG2x)",
+       "Very low power, strong multiprotocol (Thread, Zigbee). Simplicity Studio."
+      ],
+      [
+       "Infineon",
+       "AIROC (e.g. CYW20829)",
+       "Came from Cypress/Broadcom. Common in audio and industrial products."
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Why the chip matters to *you*",
+     "text": "The chip decides what the device can do on the air: 2M PHY, Coded PHY, extended advertising, LE Audio, Channel Sounding, how many simultaneous connections it supports, and how big its buffers can be. When the app team asks for MTU 517 and 2M PHY, the first question is whether the silicon and SDK support it. Most current Nordic, Silicon Labs and TI parts support BLE 5.x features. The original ESP32 is an older design whose BLE controller is 4.2-class, while the C3, C6, S3 and H2 support BLE 5."
+    },
+    {
+     "type": "heading",
+     "text": "The software: SDKs, RTOS and hosts"
+    },
+    {
+     "type": "text",
+     "text": "Firmware engineers rarely write the BLE stack themselves. They pick an SDK from the chip vendor, and that SDK brings an RTOS and a **host stack**. The **controller** (link layer, radio timing) is usually a binary blob from the vendor, because getting microsecond radio timing right is hard."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Ecosystem",
+      "RTOS",
+      "Host",
+      "Controller"
+     ],
+     "rows": [
+      [
+       "Nordic nRF Connect SDK (current)",
+       "Zephyr RTOS",
+       "Zephyr Bluetooth host",
+       "SoftDevice Controller (Nordic)"
+      ],
+      [
+       "Nordic nRF5 SDK (legacy, maintenance mode)",
+       "bare metal / optional FreeRTOS",
+       "SoftDevice (host + controller in one binary)",
+       "SoftDevice"
+      ],
+      [
+       "Espressif ESP-IDF",
+       "FreeRTOS",
+       "NimBLE (BLE-only, smaller) or Bluedroid (Classic + BLE)",
+       "Espressif controller"
+      ],
+      [
+       "TI SimpleLink",
+       "TI-RTOS / FreeRTOS",
+       "BLE5-Stack",
+       "TI controller"
+      ],
+      [
+       "Silicon Labs Simplicity SDK",
+       "bare metal or FreeRTOS/Micrium",
+       "Silicon Labs Bluetooth stack",
+       "Silicon Labs controller"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "Where NimBLE comes from",
+     "text": "**NimBLE** started in the Apache Mynewt project as an open-source BLE host and controller. Espressif adopted its host as the lightweight option in ESP-IDF, because Bluedroid (the same family of code that once powered Android's stack, Module 6) is larger and also carries Bluetooth Classic. If your ESP32 device only needs BLE, NimBLE typically saves tens of kilobytes of RAM and flash."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Where your bytes go on the device",
+     "caption": "A GATT write from your app travels through every layer before the application sees it",
+     "items": [
+      {
+       "label": "Radio + Link Layer",
+       "sub": "controller, packets, ACKs"
+      },
+      {
+       "label": "HCI (internal)",
+       "sub": "host ↔ controller boundary"
+      },
+      {
+       "label": "L2CAP + ATT",
+       "sub": "reassembly, handles"
+      },
+      {
+       "label": "GATT callback",
+       "sub": "write handler runs"
+      },
+      {
+       "label": "App thread",
+       "sub": "queue, parse, act"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "What your firmware colleague worries about"
+    },
+    {
+     "type": "text",
+     "text": "Here's the list that is in their head when they review your feature request. Learn it and you'll predict their objections before they raise them."
+    },
+    {
+     "type": "steps",
+     "title": "The firmware engineer's five worries",
+     "steps": [
+      {
+       "title": "1. RAM",
+       "text": "Every connection, every buffer, every big characteristic value costs RAM. Bigger MTU and DLE mean bigger buffers. Two connections instead of one can mean doubling some pools. Config options like `CONFIG_BT_MAX_CONN` or `CONFIG_BT_BUF_ACL_RX_SIZE` in Zephyr are RAM decisions."
+      },
+      {
+       "title": "2. Flash",
+       "text": "The image has to fit, and for safe OTA (lesson 4) it usually has to fit **twice**: one slot running and one slot receiving the update. A 600 KB image on a 1 MB chip is a problem."
+      },
+      {
+       "title": "3. Current",
+       "text": "The radio draws a few milliamps while active and the chip should sleep at around a microamp most of the time. Every wake-up you cause, such as a short connection interval, frequent notifications or polling, shortens battery life."
+      },
+      {
+       "title": "4. Timing",
+       "text": "The controller owns the radio and has hard real-time deadlines. Long work inside a BLE callback blocks the stack. Firmware moves work to threads or work queues, which is why responses may arrive \"later\" than you expect."
+      },
+      {
+       "title": "5. Field risk",
+       "text": "The device can't be reinstalled from the Play Store. A bug that bricks it means a returned product. Firmware people are conservative for good reasons."
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "A Zephyr prj.conf excerpt your firmware colleague might show you",
+     "code": "# Bluetooth roles and limits\nCONFIG_BT=y\nCONFIG_BT_PERIPHERAL=y\nCONFIG_BT_MAX_CONN=1\n\n# Bigger MTU and Data Length Extension (Module 3)\nCONFIG_BT_L2CAP_TX_MTU=247\nCONFIG_BT_BUF_ACL_RX_SIZE=251\nCONFIG_BT_BUF_ACL_TX_SIZE=251\nCONFIG_BT_CTLR_DATA_LENGTH_MAX=251\n\n# Preferred connection parameters (units of 1.25 ms)\nCONFIG_BT_PERIPHERAL_PREF_MIN_INT=24\nCONFIG_BT_PERIPHERAL_PREF_MAX_INT=40",
+     "caption": "Every line is a RAM, power or compatibility trade-off. Ask to see this file: it tells you what the device will negotiate."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b11-l1-c1",
+      "type": "single",
+      "question": "You ask the firmware team to raise the ATT MTU to 498 and support three simultaneous phone connections. Which concern will they most likely raise first?",
+      "options": [
+       "The Android app can't request an MTU above 247",
+       "RAM: bigger buffers multiplied by more connections may not fit next to the application",
+       "Flash: the larger MTU doubles the image size",
+       "The Bluetooth SIG forbids MTUs above 247"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Buffer pools scale with both MTU/data length and the number of connections, and RAM is the scarcest resource on a BLE SoC. MTU doesn't meaningfully change the flash image. Android can request up to 517 (Module 7), and the spec allows ATT MTUs well above 247."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Speaking the same language"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "How app engineers describe a bug",
+      "points": [
+       "\"The device stopped responding.\"",
+       "\"Notifications are slow.\"",
+       "\"It disconnects randomly.\"",
+       "\"It worked on my Pixel.\""
+      ]
+     },
+     "right": {
+      "title": "What firmware engineers need to hear",
+      "points": [
+       "\"Writes to char X get no response after ~20 s; supervision timeout is 4 s; HCI log attached.\"",
+       "\"One notification per 30 ms connection event; MTU 23; DLE off.\"",
+       "\"Disconnect reason 0x08 every ~90 s near the desk; RSSI -88 dBm.\"",
+       "\"Fails on Samsung S23 (Android 15) and passes on Pixel 8 (Android 16), same firmware 1.4.2.\""
+      ]
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "You join a new hardware project. Write down five questions to ask the firmware lead in your first meeting, aimed at preventing integration pain later.",
+     "answer": "Good questions: (1) Which SoC, SDK and SDK version, and which host stack? (2) What connection parameters, MTU, DLE and PHY will the device prefer or accept? (3) How many simultaneous connections, and what happens when a second phone connects? (4) What is the GATT table, and is the Service Changed characteristic implemented for when it changes? (5) What is the OTA/DFU mechanism, and is there a rollback? Bonus: how is the device identified (MAC, serial in advertising, manufacturer data)? What is the battery budget? Where do firmware logs go (UART, RTT, retained RAM)?"
+    },
+    {
+     "type": "flashcards",
+     "title": "Firmware vocabulary",
+     "cards": [
+      {
+       "front": "SoC",
+       "back": "System-on-chip: radio, CPU core(s), flash, RAM and peripherals on one die."
+      },
+      {
+       "front": "Module",
+       "back": "A SoC on a small certified board with crystal and antenna. Faster to market, higher unit cost."
+      },
+      {
+       "front": "SoftDevice Controller",
+       "back": "Nordic's link-layer controller used in the nRF Connect SDK, paired with the Zephyr host."
+      },
+      {
+       "front": "NimBLE",
+       "back": "Lightweight open-source BLE host (from Apache Mynewt) offered in ESP-IDF."
+      },
+      {
+       "front": "Kconfig / prj.conf",
+       "back": "Zephyr's build-time configuration system. BLE limits and buffer sizes live here."
+      },
+      {
+       "front": "RTT / UART log",
+       "back": "How firmware prints logs: Segger RTT through the debugger, or a serial port."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"We're on NCS 2.9, SoftDevice Controller, single connection.\" · \"That blows our RAM budget.\" · \"Don't do work in the BT RX thread, push it to the system workqueue.\" · \"We're NimBLE, not Bluedroid.\" · \"It's a module, so we inherit the FCC grant.\" · \"Can you get me an HCI log *and* the RTT output from the same run?\" When firmware says \"the stack\", they usually mean the vendor's BLE host + controller, not your Android stack."
+    },
+    {
+     "type": "heading",
+     "text": "Recap"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "A BLE device is a SoC (radio + Cortex-M/RISC-V + flash + RAM), often bought as a pre-certified module.",
+      "Main families: Nordic nRF52/53/54 (nRF Connect SDK on Zephyr), Espressif ESP32 (ESP-IDF, FreeRTOS, NimBLE/Bluedroid), TI CC23xx/CC26xx, Silicon Labs EFR32, Infineon AIROC.",
+      "The controller is usually a vendor binary. The host (GATT/ATT/SMP/L2CAP) is part of the SDK. The application sits on an RTOS.",
+      "Firmware worries in order: RAM, flash (×2 for OTA), current, real-time timing, field risk.",
+      "Report bugs with numbers: firmware version, phone model and OS, connection parameters, MTU, disconnect reason, logs from both sides."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "SoC (system-on-chip)",
+     "definition": "A single chip with the radio, processor core(s), memory and peripherals. The heart of a BLE device."
+    },
+    {
+     "term": "Module",
+     "definition": "A SoC mounted on a small board with antenna, crystal and shielding, usually pre-certified for radio regulations."
+    },
+    {
+     "term": "nRF Connect SDK (NCS)",
+     "definition": "Nordic's current SDK, built on the Zephyr RTOS, with Nordic's SoftDevice Controller and the Zephyr Bluetooth host."
+    },
+    {
+     "term": "Zephyr RTOS",
+     "definition": "An open-source real-time OS (Linux Foundation project) with its own Bluetooth host stack, used by Nordic and others."
+    },
+    {
+     "term": "ESP-IDF",
+     "definition": "Espressif's official framework for ESP32 chips, based on FreeRTOS, with NimBLE or Bluedroid as BLE host."
+    },
+    {
+     "term": "NimBLE",
+     "definition": "A compact open-source BLE host (originally from Apache Mynewt), popular on ESP32 for BLE-only products."
+    },
+    {
+     "term": "Controller / Host split",
+     "definition": "The controller handles the radio and link layer in real time. The host implements L2CAP, ATT, GATT, SMP and GAP."
+    },
+    {
+     "term": "Kconfig",
+     "definition": "Zephyr's build-time configuration. BLE limits like max connections and buffer sizes are set here."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth Low Energy Fundamentals (Nordic Developer Academy)",
+     "url": "https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-3-bluetooth-le-connections/",
+     "kind": "course",
+     "source": "Nordic Semiconductor",
+     "minutes": 120,
+     "note": "Free hands-on course from the firmware side with nRF Connect SDK. Doing even two lessons changes how you talk to firmware engineers."
+    },
+    {
+     "title": "Zephyr Bluetooth documentation",
+     "url": "https://docs.zephyrproject.org/latest/connectivity/bluetooth/index.html",
+     "kind": "docs",
+     "source": "Zephyr Project",
+     "minutes": 30,
+     "note": "The host stack many products run. Skim the architecture and the GATT API to see the device's view of your requests."
+    },
+    {
+     "title": "ESP-IDF Bluetooth LE overview",
+     "url": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/ble/overview.html",
+     "kind": "docs",
+     "source": "Espressif",
+     "minutes": 20,
+     "note": "How Espressif layers controller, host (NimBLE/Bluedroid) and application on the ESP32 family."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b11-l1-q1",
+     "type": "single",
+     "question": "A product needs Wi-Fi to upload data to the cloud and BLE for onboarding from a phone. Cost matters. Which SoC family would most firmware teams look at first?",
+     "options": [
+      "Nordic nRF52840",
+      "Espressif ESP32 (e.g. ESP32-C3 or C6)",
+      "TI CC2340",
+      "Silicon Labs EFR32BG22"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Espressif's ESP32 chips combine Wi-Fi and BLE at low cost, which is exactly this use case. The nRF52840, CC2340 and BG22 are excellent BLE (and 802.15.4) parts but have no Wi-Fi radio, so you would need a second chip."
+    },
+    {
+     "id": "b11-l1-q2",
+     "type": "single",
+     "question": "Your ESP32 firmware colleague says they switched from Bluedroid to NimBLE. What is the most likely reason?",
+     "options": [
+      "NimBLE supports Bluetooth Classic audio",
+      "NimBLE is smaller and leaves more RAM and flash for a BLE-only product",
+      "Android only talks to NimBLE devices",
+      "NimBLE replaces the radio controller and doubles throughput"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "NimBLE is a BLE-only host with a smaller footprint. Bluedroid also carries Classic support and is bigger. The phone can't tell which host the device runs, and NimBLE is a host, not the controller or radio."
+    },
+    {
+     "id": "b11-l1-q3",
+     "type": "multi",
+     "question": "Which of these app requests have a real RAM or power cost on the device? (Select all that apply.)",
+     "options": [
+      "Raising MTU and data length to 247/251",
+      "Supporting three simultaneous connections",
+      "Lowering the connection interval from 100 ms to 7.5 ms permanently",
+      "Changing the app's Compose theme"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Bigger MTU/DLE means bigger buffers, more connections means more connection contexts and buffer pools, and a short connection interval wakes the radio much more often, which costs current. The app's UI theme doesn't affect the device."
+    },
+    {
+     "id": "b11-l1-q4",
+     "type": "truefalse",
+     "question": "On most BLE SoCs the link-layer controller is a vendor-supplied component, and firmware teams rarely write it themselves.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "True. Radio timing is hard real-time and must be qualified, so vendors ship the controller (Nordic SoftDevice Controller, Espressif's controller, etc.). Firmware teams configure it and build on the host APIs."
+    },
+    {
+     "id": "b11-l1-q5",
+     "type": "single",
+     "question": "A firmware engineer says: \"Our image is 620 KB and the chip has 1 MB flash, so OTA is going to be tight.\" Why?",
+     "options": [
+      "OTA requires the image to be compressed to under 50 %",
+      "Safe OTA usually keeps the running image and the new image in separate slots, so roughly twice the image size is needed",
+      "The bootloader must be larger than the application",
+      "BLE can only transfer 512 KB per connection"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Dual-slot updates (MCUboot, ESP-IDF OTA partitions) keep the old image until the new one is verified, so you need space for both plus the bootloader. There is no 50 % compression rule, bootloaders are small, and BLE has no per-connection transfer limit."
+    }
+   ]
+  },
+  {
+   "id": "b11-l2",
+   "title": "Designing the App–Device Protocol",
+   "subtitle": "Commands, responses, sequence numbers and status codes: the contract that outlives every app release.",
+   "minutes": 30,
+   "objectives": [
+    "Design a request/response envelope with opcode, sequence number, length and status",
+    "Choose between fixed binary structs, TLV, protobuf and CBOR for payloads, and justify the choice",
+    "Handle retries, timeouts, idempotency and unsolicited events without corrupting state",
+    "Read a real protocol (MCUmgr SMP) and recognise the same design ideas"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "In Module 4 (lesson 6) you learned to layer your own protocol on top of GATT characteristics: framing, chunking, endianness. That was the *mechanics*. This lesson is about the **contract**: the language your app and the device speak for the next five years.\n\nHere's why it matters. Firmware in the field updates slowly. Some users will run 2026 firmware with your 2029 app. A protocol that is hard to extend becomes a museum of `if (fwVersion < 1.3)` branches."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A protocol is a restaurant ordering system",
+     "text": "The waiter (your app) writes an order ticket: **table number** (sequence number), **what's ordered** (opcode), **details** (payload). The kitchen (the device) sends back a ticket with the *same* table number and a status: served, out of stock, or kitchen closed.\n\nWithout table numbers, two orders in flight get mixed up. Without status codes, \"no reply\" could mean anything. And when the menu changes, old tickets still need to make sense."
+    },
+    {
+     "type": "heading",
+     "text": "Two styles: many characteristics vs one pipe"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Characteristic-per-feature",
+      "points": [
+       "One characteristic for battery, one for config, one for each command",
+       "Easy to explore in nRF Connect",
+       "GATT does the routing for you",
+       "Grows messy: dozens of UUIDs, each with its own permissions and caching",
+       "Hard to version as a whole"
+      ]
+     },
+     "right": {
+      "title": "Command channel (\"one pipe\")",
+      "points": [
+       "One write characteristic (RX) and one notify characteristic (TX)",
+       "Your own envelope: opcode, sequence, length, payload",
+       "Easy to add commands without touching the GATT table",
+       "Needs your own parser, framing and error handling",
+       "Used by MCUmgr SMP, Nordic UART Service, most real products"
+      ]
+     }
+    },
+    {
+     "type": "text",
+     "text": "Most mature products **mix** the two. Use standard SIG services where they exist (Battery, Device Information, Heart Rate, from Module 4). Then add one custom service with a command channel for everything product-specific. The GATT table stays small and stable, and the protocol inside the pipe evolves."
+    },
+    {
+     "type": "heading",
+     "text": "Anatomy of a good envelope"
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "A typical command-channel frame (little-endian, 6-byte header)",
+     "code": "offset  size  field\n0       1     version      (protocol major version, e.g. 0x01)\n1       1     opcode       (0x10 = GET_CONFIG, 0x11 = SET_CONFIG, ...)\n2       1     flags        (bit0 = response, bit1 = event, bit2 = more fragments)\n3       1     seq          (request id, echoed in the response)\n4       2     length       (payload length in bytes)\n6       n     payload      (TLV / protobuf / CBOR)\n[6+n    4     crc32        (optional, when transport is not reliable)]",
+     "caption": "An illustrative design, not a standard. Every field earns its place: version for evolution, seq for matching, flags for events and fragmentation, length for reassembly."
+    },
+    {
+     "type": "steps",
+     "title": "What each field buys you",
+     "steps": [
+      {
+       "title": "Version",
+       "text": "Lets the device reject or adapt to frames it doesn't understand. Pair it with a GET_CAPABILITIES command so the app can ask what the firmware supports instead of guessing from the version string."
+      },
+      {
+       "title": "Opcode",
+       "text": "The verb. Keep a registry (a shared .md or .proto file in git), never reuse a retired number."
+      },
+      {
+       "title": "Flags",
+       "text": "Tell responses from requests and **unsolicited events** (\"button pressed\", \"battery low\"). Events must never be mistaken for the answer to your pending request."
+      },
+      {
+       "title": "Sequence number",
+       "text": "Correlates response to request. With retries it also lets the device detect duplicates: \"I already applied seq 42, here's the same answer again.\""
+      },
+      {
+       "title": "Length",
+       "text": "Needed for reassembly when one message spans several notifications (Module 4 lesson 6), and as a sanity check."
+      },
+      {
+       "title": "Status",
+       "text": "Every response carries a status: OK, INVALID_ARG, BUSY, NOT_SUPPORTED, AUTH_REQUIRED, INTERNAL. \"No response\" should only ever mean the link is broken."
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Payload encodings compared"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Encoding",
+      "How it looks",
+      "Strengths",
+      "Watch out for"
+     ],
+     "rows": [
+      [
+       "Fixed binary struct",
+       "bytes at fixed offsets",
+       "Smallest, trivial in C",
+       "Any change breaks old parsers unless you version carefully"
+      ],
+      [
+       "TLV (type-length-value)",
+       "[type][len][value]…",
+       "Skippable unknown fields, tiny parsers",
+       "Hand-written on both sides, easy to drift"
+      ],
+      [
+       "Protocol Buffers",
+       "schema (.proto) + varints",
+       "Generated code (nanopb on device, Kotlin/Swift on phone), forward/backward compatible",
+       "Codegen in the firmware build; nanopb needs max sizes for static allocation"
+      ],
+      [
+       "CBOR (RFC 8949)",
+       "binary JSON-like maps",
+       "Self-describing, no codegen needed, used by MCUmgr SMP and Matter-adjacent tools",
+       "Bigger than protobuf if you use string keys; agree on integer keys"
+      ]
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Encoding the envelope on Android",
+     "code": "data class Frame(val opcode: Int, val seq: Int, val flags: Int = 0, val payload: ByteArray)\n\nfun Frame.encode(): ByteArray =\n    ByteBuffer.allocate(6 + payload.size)\n        .order(ByteOrder.LITTLE_ENDIAN)\n        .put(1)                        // protocol version\n        .put(opcode.toByte())\n        .put(flags.toByte())\n        .put(seq.toByte())\n        .putShort(payload.size.toShort())\n        .put(payload)\n        .array()\n\n// Matching responses: one CompletableDeferred per in-flight seq\nval pending = ConcurrentHashMap<Int, CompletableDeferred<Frame>>()",
+     "caption": "Keep encoding pure and unit-tested on the JVM. The BLE layer just moves bytes."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b11-l2-c1",
+      "type": "single",
+      "question": "Your app sends SET_CONFIG with seq 17. While waiting, a notification arrives with opcode BATTERY_LOW and the event flag set. What should your protocol layer do?",
+      "options": [
+       "Treat it as the response to seq 17 and complete the request",
+       "Route it to the event stream and keep waiting for the response with seq 17",
+       "Fail the pending request because an unexpected frame arrived",
+       "Disconnect, because the device broke the request/response order"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Events are unsolicited and identified by the flag, so they go to a separate stream (e.g. a SharedFlow) while the request stays pending until a response with matching seq arrives or it times out. Mixing them is a classic source of \"random\" config bugs."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Retries, timeouts and idempotency"
+    },
+    {
+     "type": "text",
+     "text": "BLE links drop. Your app will sometimes send a command, lose the connection, reconnect and wonder: *did it happen?* Design for that from day one.\n\n**Idempotent** commands can safely run twice: \"set brightness to 60 %\" is idempotent, \"increase brightness by 10 %\" is not. Prefer absolute commands. For non-idempotent ones (\"dispense one dose\", \"unlock\"), include a **unique request id** that the device remembers, so a retry returns the original result instead of acting twice."
+    },
+    {
+     "type": "diagram",
+     "kind": "cycle",
+     "title": "A request's life in the protocol layer",
+     "caption": "Every arrow is a place where a timeout or a disconnect can happen",
+     "items": [
+      {
+       "label": "Encode + seq",
+       "sub": "assign seq, store deferred"
+      },
+      {
+       "label": "Write",
+       "sub": "GATT write, via your op queue"
+      },
+      {
+       "label": "Wait",
+       "sub": "timeout e.g. 3–5 s"
+      },
+      {
+       "label": "Response",
+       "sub": "match seq, check status"
+      },
+      {
+       "label": "Complete",
+       "sub": "or retry if idempotent"
+      }
+     ],
+     "center": "Request"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Use **one timeout per protocol request**, separate from the GATT operation timeout in your queue (Module 7). A GATT write can succeed while the device takes 2 s to answer.",
+      "Let the device say **BUSY** instead of silently dropping commands. The app backs off and retries.",
+      "Never let sequence numbers be ambiguous after reconnect: reset both sides on connect, or use a session id.",
+      "Log every frame (direction, opcode, seq, status, length) at debug level. Module 10 lesson 6 showed why."
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "A real-world example: MCUmgr SMP"
+    },
+    {
+     "type": "text",
+     "text": "The **Simple Management Protocol** (SMP) used by MCUmgr in Zephyr and nRF Connect SDK is a well-designed command channel you can study for free. (Careful: this SMP is unrelated to the Bluetooth *Security Manager Protocol* from Module 5.) Over BLE it uses one service (UUID `8D53DC1D-1DB7-4CD3-868B-8A527460AA84`) with one characteristic for both directions: you write requests and receive responses as notifications."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "SMP frame header (8 bytes, big-endian)",
+     "code": "byte 0   Res(3b) | Ver(2b) | OP(3b)   read/write request or response\nbyte 1   Flags                       (none defined yet, 0)\nbyte 2-3 Data Length                 length of CBOR payload\nbyte 4-5 Group ID                    0 = OS, 1 = image, 8 = file system, 64+ = yours\nbyte 6   Sequence Num                response echoes the request's\nbyte 7   Command ID                  command within the group\nbyte 8+  CBOR payload                e.g. {\"off\": 0, \"data\": h'...'}",
+     "caption": "Version, opcode, length, groups for namespacing, a sequence number, and a self-describing payload. Groups 64 and above are reserved for application-specific commands."
+    },
+    {
+     "type": "match",
+     "title": "Match the design problem to the protocol feature",
+     "pairs": [
+      {
+       "left": "Old firmware receives a command it doesn't know",
+       "right": "Status NOT_SUPPORTED + capabilities query"
+      },
+      {
+       "left": "A response arrives for a request sent before a reconnect",
+       "right": "Session id / reset seq on connect"
+      },
+      {
+       "left": "A retry might unlock the door twice",
+       "right": "Unique request id remembered by the device"
+      },
+      {
+       "left": "One message is longer than the MTU",
+       "right": "Length field + fragment flag"
+      },
+      {
+       "left": "The device wants to report a button press",
+       "right": "Event flag on an unsolicited frame"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your product manager asks for a new feature: \"the app can schedule up to 20 alarms on the device\". Sketch the commands you would add to the protocol and how you'd handle older firmware that doesn't support alarms.",
+     "answer": "One reasonable sketch: GET_CAPABILITIES returns a feature bitmap or list (e.g. alarms: max 20). Add ALARM_LIST (returns all alarms with ids), ALARM_SET (absolute: id, time, days, enabled, idempotent) and ALARM_DELETE (by id, idempotent: deleting a missing id returns OK or NOT_FOUND). The device emits an ALARM_FIRED event. Payloads in protobuf or CBOR with optional fields. On old firmware the capabilities response lacks the alarm feature (or ALARM_LIST returns NOT_SUPPORTED), so the app hides the UI and maybe suggests a firmware update. Avoid \"add alarm\" without an id, because retries could create duplicates."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Put it in the command channel, don't add another characteristic.\" · \"What's the opcode for that?\" · \"Is that command idempotent?\" · \"Bump the protocol minor, it's backward compatible.\" · \"We use nanopb on the device.\" · \"It's CBOR, like SMP.\" · \"We got a response with a stale seq after reconnect.\" · \"The device NACKed with BUSY.\" People often say \"NUS\" for the Nordic UART Service, a simple two-characteristic pipe many prototypes start with."
+    },
+    {
+     "type": "heading",
+     "text": "Recap"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Use standard SIG services where they exist, plus one custom command channel (write + notify) for product features.",
+      "A good envelope has version, opcode, flags (response/event/fragment), sequence number, length, and a status in every response.",
+      "Choose payload encoding deliberately: fixed structs (tiny, brittle), TLV (simple, extensible), protobuf/nanopb (schema + codegen), CBOR (self-describing).",
+      "Design for retries: prefer absolute (idempotent) commands, add request ids for the rest, separate protocol timeouts from GATT timeouts.",
+      "MCUmgr SMP is a free, real example: 8-byte big-endian header, groups, sequence number, CBOR payload."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Command channel",
+     "definition": "A custom pair of characteristics (one written by the app, one notified by the device) carrying your own framed protocol."
+    },
+    {
+     "term": "Opcode",
+     "definition": "A number that identifies the command or message type inside your protocol."
+    },
+    {
+     "term": "Sequence number",
+     "definition": "A counter in each request, echoed in the response, so the app can match answers to questions and detect duplicates."
+    },
+    {
+     "term": "Idempotent",
+     "definition": "An operation that gives the same result if executed once or many times, so retries are safe."
+    },
+    {
+     "term": "TLV",
+     "definition": "Type-Length-Value: a simple encoding where each field carries its type and length, letting parsers skip unknown fields."
+    },
+    {
+     "term": "Protocol Buffers / nanopb",
+     "definition": "Google's schema-based binary encoding. nanopb is a small C implementation suited to microcontrollers."
+    },
+    {
+     "term": "CBOR",
+     "definition": "Concise Binary Object Representation (RFC 8949): a compact, self-describing binary format similar to JSON."
+    },
+    {
+     "term": "MCUmgr SMP",
+     "definition": "Simple Management Protocol used by Zephyr/nRF Connect SDK for device management and firmware updates. Not the Bluetooth Security Manager Protocol."
+    }
+   ],
+   "resources": [
+    {
+     "title": "SMP Protocol Specification",
+     "url": "https://docs.zephyrproject.org/latest/services/device_mgmt/smp_protocol.html",
+     "kind": "docs",
+     "source": "Zephyr Project",
+     "minutes": 20,
+     "note": "A real, compact command protocol: header layout, groups, sequence numbers and error handling."
+    },
+    {
+     "title": "Protocol Buffers encoding guide",
+     "url": "https://protobuf.dev/programming-guides/encoding/",
+     "kind": "docs",
+     "source": "Google",
+     "minutes": 20,
+     "note": "How varints, field numbers and wire types make protobuf small and forward compatible."
+    },
+    {
+     "title": "nanopb",
+     "url": "https://jpa.kapsi.fi/nanopb/",
+     "kind": "docs",
+     "source": "Petteri Aimonen",
+     "minutes": 10,
+     "note": "The protobuf implementation most microcontroller teams use. Shows the constraints firmware works under."
+    },
+    {
+     "title": "RFC 8949: CBOR",
+     "url": "https://www.rfc-editor.org/rfc/rfc8949",
+     "kind": "docs",
+     "source": "IETF",
+     "minutes": 15,
+     "note": "Read the introduction and design goals to see why CBOR is popular for constrained devices."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b11-l2-q1",
+     "type": "single",
+     "question": "After a reconnect, the user taps \"Dispense dose\" again because the first attempt seemed to fail. The device actually dispensed the first time. What protocol design prevents a double dose?",
+     "options": [
+      "A longer GATT write timeout",
+      "A unique request id that the device remembers, so a repeated request returns the original result",
+      "Using write-without-response so the device can't reply twice",
+      "Increasing the MTU so the command fits in one packet"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Non-idempotent commands need deduplication: the device stores recent request ids and answers a retry with the original outcome. Timeouts, write type and MTU don't tell the device that the second command is a duplicate."
+    },
+    {
+     "id": "b11-l2-q2",
+     "type": "single",
+     "question": "Your team wants to change payloads often and have generated parsers on Kotlin, Swift and C, with good backward compatibility. Which encoding fits best?",
+     "options": [
+      "Fixed binary structs",
+      "Hand-written TLV",
+      "Protocol Buffers with nanopb on the device",
+      "ASCII strings with comma separators"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Protobuf gives a single schema, code generation on all three platforms (nanopb for C), and rules for adding fields compatibly. Fixed structs break on change, hand-written TLV drifts between platforms, and ASCII CSV wastes bytes and has no schema."
+    },
+    {
+     "id": "b11-l2-q3",
+     "type": "multi",
+     "question": "Which fields belong in a robust command-channel envelope? (Select all that apply.)",
+     "options": [
+      "Protocol version",
+      "Sequence number",
+      "A status code in responses",
+      "The phone's Bluetooth MAC address"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Version, sequence number and status code make the protocol evolvable, matchable and debuggable. The phone's MAC address is not needed (the link already identifies the peer) and is randomized/hidden on modern phones anyway (Modules 2 and 9)."
+    },
+    {
+     "id": "b11-l2-q4",
+     "type": "truefalse",
+     "question": "In MCUmgr, \"SMP\" means the same thing as the Bluetooth Security Manager Protocol used for pairing.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. MCUmgr's SMP is the Simple Management Protocol, an application-layer protocol for device management and DFU. The Bluetooth Security Manager Protocol handles pairing and keys (Module 5). Same acronym, different things."
+    },
+    {
+     "id": "b11-l2-q5",
+     "type": "single",
+     "question": "Firmware 2.0 adds a new command. Old app versions in the field will never send it, and the new app must still work with firmware 1.x. What's the cleanest approach?",
+     "options": [
+      "Parse the firmware version string in the app and hard-code which commands exist",
+      "Add a GET_CAPABILITIES command (or rely on NOT_SUPPORTED status) so the app discovers support at runtime",
+      "Change the service UUID for firmware 2.0",
+      "Force every user to update firmware before using the app"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Capability discovery (plus a clean NOT_SUPPORTED status) scales over years and many versions. Version-string tables get brittle, changing the service UUID breaks old apps and caches, and forced updates are bad UX and sometimes impossible."
+    }
+   ]
+  },
+  {
+   "id": "b11-l3",
+   "title": "Big Data over BLE",
+   "subtitle": "Logs, audio snippets, sensor dumps and images: how to move megabytes through a pipe designed for bytes.",
+   "minutes": 30,
+   "objectives": [
+    "Estimate how long a bulk transfer will take, and identify the bottleneck",
+    "Design a chunked transfer with offsets, windows, CRC and resume",
+    "Apply flow control correctly for write-without-response and notifications on Android and iOS",
+    "Explain L2CAP connection-oriented channels (CoC) and when they beat GATT"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "The product team wants to sync a day of 50 Hz accelerometer data, roughly **2 MB**, every time the user opens the app. Can BLE do it? Yes. Will a naive \"read characteristic in a loop\" do it? Only if your users enjoy watching a progress bar for ten minutes.\n\nModule 3 (lesson 4) gave you the throughput math. This lesson turns it into a **transfer design**."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Moving house with a hatchback",
+     "text": "BLE is a small car. You can move a whole flat with it, but only if you pack the boot full every trip (big MTU and DLE), drive several trips per hour (short connection interval, many packets per event), don't wait for a phone call after every box (write without response or notifications), and keep a checklist so you can resume if you get interrupted (offsets and CRC)."
+    },
+    {
+     "type": "heading",
+     "text": "Step 1: do the math before writing code"
+    },
+    {
+     "type": "text",
+     "text": "Ask three questions. How big is the payload per packet (ATT MTU − 3)? How many packets fit in one connection event? How long is the connection interval?\n\nWith MTU 247 and DLE 251, each notification carries 244 bytes of your data. If the phone and device manage 4 packets in a 15 ms event, that's about 244 × 4 / 0.015 ≈ **65 KB/s**. 2 MB then takes about half a minute. With MTU 23 (20 bytes per packet) and one packet per 50 ms event, the same transfer takes about **1.5 hours**."
+    },
+    {
+     "type": "barchart",
+     "title": "Time to transfer 2 MB (illustrative)",
+     "caption": "Rough estimates from the packet math. Real phones vary by model, OS version and radio conditions.",
+     "bars": [
+      {
+       "label": "MTU 23, 1 pkt / 50 ms",
+       "value": 5243
+      },
+      {
+       "label": "MTU 247, 1 pkt / 30 ms",
+       "value": 258
+      },
+      {
+       "label": "MTU 247, 4 pkt / 15 ms",
+       "value": 32
+      },
+      {
+       "label": "2M PHY, 247, 6 pkt / 15 ms",
+       "value": 21
+      }
+     ],
+     "unit": "s"
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Phones decide more than you think",
+     "text": "The **central** (phone) controls the connection interval and how many packets it allows per event. Android's \"high\" connection priority typically gives 11.25–15 ms intervals, but some OEMs cap packets per event. iOS commonly settles around 30 ms, and Apple's accessory guidelines treat 15 ms as the floor. Measure on real devices (Module 8) before you promise a number."
+    },
+    {
+     "type": "heading",
+     "text": "Step 2: choose the direction and the operation"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Direction",
+      "Use",
+      "Why"
+     ],
+     "rows": [
+      [
+       "Device → phone (logs, recordings)",
+       "Notifications",
+       "No ACK per packet at ATT level, many per event. Indications wait for a confirmation each time, which kills throughput."
+      ],
+      [
+       "Phone → device (firmware, files)",
+       "Write without response (write command)",
+       "Many per event. Write request waits for a response each time."
+      ],
+      [
+       "Either, large and continuous",
+       "L2CAP CoC",
+       "Stream-oriented, credit-based flow control, no ATT overhead per packet"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Step 3: chunk, window, verify, resume"
+    },
+    {
+     "type": "text",
+     "text": "A bulk transfer needs its own small protocol on top of your command channel (lesson 2). Notifications and write commands have no application-level acknowledgement, so you add one: not per packet, but per **window**."
+    },
+    {
+     "type": "steps",
+     "title": "A robust chunked transfer",
+     "steps": [
+      {
+       "title": "1. Announce",
+       "text": "App: GET_FILE(id). Device: OK, size = 2 097 152, crc32 = 0x9A3C…, chunk = 240."
+      },
+      {
+       "title": "2. Stream a window",
+       "text": "Device notifies chunks with a 4-byte offset header: [offset][data…], e.g. 32 chunks ≈ 7.7 KB."
+      },
+      {
+       "title": "3. Acknowledge",
+       "text": "App writes ACK(next_expected_offset). If a chunk is missing (it rarely is, the link layer retransmits), the app requests from that offset."
+      },
+      {
+       "title": "4. Repeat",
+       "text": "The device keeps at most one window in flight. That bounds its RAM and gives natural flow control."
+      },
+      {
+       "title": "5. Verify",
+       "text": "When done, the app computes CRC32 (or SHA-256 for firmware) and compares with the announced value."
+      },
+      {
+       "title": "6. Resume",
+       "text": "If the link drops, reconnect and ask GET_FILE(id, from_offset). The user never restarts from zero."
+      }
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Windowed transfer between app and device",
+     "caption": "Chunks flow freely inside a window. ACKs pace the windows and allow resume after a disconnect.",
+     "height": 55,
+     "nodes": [
+      {
+       "id": "app",
+       "label": "Android app",
+       "sub": "collects chunks by offset",
+       "x": 10,
+       "y": 30
+      },
+      {
+       "id": "dev",
+       "label": "Device",
+       "sub": "reads flash, sends window",
+       "x": 85,
+       "y": 30
+      },
+      {
+       "id": "st",
+       "label": "Transfer state",
+       "sub": "offset, crc, window",
+       "x": 48,
+       "y": 80
+      }
+     ],
+     "edges": [
+      {
+       "from": "app",
+       "to": "dev",
+       "label": "GET_FILE / ACK(offset)"
+      },
+      {
+       "from": "dev",
+       "to": "app",
+       "label": "notify [offset|data] ×N"
+      },
+      {
+       "from": "app",
+       "to": "st",
+       "label": "persist progress",
+       "dashed": true
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Flow control on the phone: don't flood the stack"
+    },
+    {
+     "type": "text",
+     "text": "Write without response doesn't mean \"write as fast as the loop can spin\". Each platform has a buffer, and you must wait for room.\n\n**Android:** issue the next write only after `onCharacteristicWrite` fires for the previous one. For write-without-response, Android calls it once the stack has accepted the packet. On API 33+, `writeCharacteristic(...)` returns a status code. If you get `ERROR_GATT_WRITE_REQUEST_BUSY`, back off and retry. **iOS:** check `canSendWriteWithoutResponse` and wait for `peripheralIsReady(toSendWriteWithoutResponse:)` (Module 9)."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Paced write-without-response loop (sketch)",
+     "code": "suspend fun BleConnection.sendBulk(data: ByteArray, chunk: Int) {\n    var offset = 0\n    while (offset < data.size) {\n        val end = minOf(offset + chunk, data.size)\n        val frame = offsetHeader(offset) + data.copyOfRange(offset, end)\n        // Suspends until onCharacteristicWrite confirms the stack took it,\n        // and retries on ERROR_GATT_WRITE_REQUEST_BUSY (API 33+).\n        writeNoResponse(dataChar, frame)\n        offset = end\n        if (offset % WINDOW_BYTES == 0) awaitAck(expected = offset)\n    }\n}",
+     "caption": "`BleConnection`, `writeNoResponse` and `awaitAck` are your own abstractions from Module 10. The point is the shape: paced writes plus window ACKs."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b11-l3-c1",
+      "type": "single",
+      "question": "Your firmware engineer streams logs to the phone using indications and complains that throughput is only about 1 packet per connection event. What's the fix?",
+      "options": [
+       "Switch to notifications, and add an application-level window ACK if delivery must be confirmed",
+       "Increase the supervision timeout",
+       "Use write requests from the phone instead",
+       "Lower the MTU so packets are smaller"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Each indication waits for the client's confirmation before the next one can be sent, so you typically get one per event. Notifications can fill an event. You keep reliability with your own windowed ACK. Supervision timeout and smaller MTUs don't help throughput, and write requests have the same one-at-a-time problem."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "L2CAP connection-oriented channels (CoC)"
+    },
+    {
+     "type": "text",
+     "text": "Below ATT sits L2CAP (Module 1). Since Bluetooth 4.1, LE can open **connection-oriented channels**: a byte stream between two apps, identified by a **PSM** (protocol/service multiplexer) number, with **credit-based flow control**. Each side grants the other credits, one per packet it can buffer. When credits run out, the sender waits. No GATT, no handles, no 3-byte ATT header on every packet.\n\nOn **Android 10 (API 29)+** you call `BluetoothDevice.createL2capChannel(psm)` (or `createInsecureL2capChannel`) and get a `BluetoothSocket` with input and output streams. To be the server, use `BluetoothAdapter.listenUsingL2capChannel()`. On **iOS 11+**, `CBPeripheral.openL2CAPChannel(_:)` gives you a `CBL2CAPChannel` with streams."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "GATT bulk transfer",
+      "points": [
+       "Works on every phone and BLE 4.x device",
+       "Your own chunking and window ACKs",
+       "Discoverable in nRF Connect, easy to debug",
+       "3-byte ATT header per packet"
+      ]
+     },
+     "right": {
+      "title": "L2CAP CoC",
+      "points": [
+       "Android 10+, iOS 11+, and device stack support needed",
+       "Built-in credit flow control and segmentation",
+       "Stream API: read/write bytes like a socket",
+       "PSM must be agreed, often published in a GATT characteristic",
+       "OEM implementations less battle-tested; keep a GATT fallback"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "How teams usually ship CoC",
+     "text": "Publish the dynamic PSM in a readable GATT characteristic, open the channel from the app, and fall back to GATT chunking if `createL2capChannel` throws or the device is old. Big file transfers and audio-like streams benefit most. Small commands stay on GATT."
+    },
+    {
+     "type": "heading",
+     "text": "Throughput tuning checklist"
+    },
+    {
+     "type": "order",
+     "title": "Tune a slow bulk transfer",
+     "prompt": "Put the tuning steps in the order you'd usually apply them, from biggest win to fine-tuning.",
+     "items": [
+      "Use notifications / write-without-response, not indications / write requests",
+      "Request MTU 247+ and make sure DLE (251) is enabled on the device",
+      "Ask for a short connection interval while transferring (CONNECTION_PRIORITY_HIGH)",
+      "Use 2M PHY if both sides support it",
+      "Tune window size and device buffer counts so events stay full",
+      "Relax the parameters again when the transfer ends to save battery"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "A smart scale stores 30 days of measurements (about 40 KB) and the sync takes 25 s on some phones. List what you'd measure, and in which order, before changing any code.",
+     "answer": "Capture an HCI snoop log on a slow phone and a fast one (Module 12 lesson 2). Check: (1) negotiated ATT MTU (23 vs 247), (2) whether DLE is in use (LL_LENGTH_REQ/RSP, packets above 27 bytes), (3) connection interval after connection and during sync, (4) packets per connection event, (5) operation type: indications or read requests in a loop instead of notifications, (6) gaps caused by the app (waiting on UI, per-chunk acknowledgements) or by the device (flash reads). 40 KB should take about a second with good parameters, so 25 s points to MTU 23, a long interval or one-packet-per-event operations."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"We're stuck at 20 bytes per packet, the MTU exchange never happened.\" · \"Is DLE on? I only see 27-byte PDUs in the sniffer.\" · \"Use WNR and window ACKs.\" · \"We ran out of credits on the CoC.\" · \"What's the PSM?\" · \"Get me packets per event on the S24.\" · \"Throughput is fine on Pixel, halved on that OEM, they cap it.\" WNR = write without response. \"Credits\" always means L2CAP flow control."
+    },
+    {
+     "type": "heading",
+     "text": "Recap"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Do the math first: payload per packet × packets per event ÷ connection interval.",
+      "Device → phone: notifications. Phone → device: write without response. Avoid indications and write requests for bulk.",
+      "Add your own chunking: offsets, windowed ACKs, CRC/hash verification, resume from offset.",
+      "Pace writes: wait for onCharacteristicWrite on Android (handle BUSY on API 33+), canSendWriteWithoutResponse on iOS.",
+      "L2CAP CoC (Android 10+, iOS 11+) gives a credit-based byte stream. Publish the PSM via GATT and keep a fallback."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Chunking",
+     "definition": "Splitting a large payload into packets that fit the MTU, usually with an offset or index per chunk."
+    },
+    {
+     "term": "Window / windowed ACK",
+     "definition": "Sending N chunks before waiting for one acknowledgement, balancing throughput and reliability."
+    },
+    {
+     "term": "Resume",
+     "definition": "Continuing an interrupted transfer from the last confirmed offset instead of starting over."
+    },
+    {
+     "term": "L2CAP CoC",
+     "definition": "LE connection-oriented channel: a credit-based, stream-like L2CAP channel between two devices, bypassing ATT/GATT."
+    },
+    {
+     "term": "PSM",
+     "definition": "Protocol/Service Multiplexer: the number that identifies which L2CAP channel service to connect to."
+    },
+    {
+     "term": "Credit-based flow control",
+     "definition": "Each side grants credits for packets it can accept. A sender with zero credits must wait."
+    },
+    {
+     "term": "ERROR_GATT_WRITE_REQUEST_BUSY",
+     "definition": "Android 13+ status from writeCharacteristic meaning the stack can't accept another write right now. Back off and retry."
+    }
+   ],
+   "resources": [
+    {
+     "title": "A Practical Guide to BLE Throughput",
+     "url": "https://interrupt.memfault.com/blog/ble-throughput-primer",
+     "kind": "article",
+     "source": "Memfault Interrupt",
+     "minutes": 20,
+     "note": "Clear walk-through of the factors that limit throughput, with firmware-side measurements."
+    },
+    {
+     "title": "Maximizing BLE Throughput on iOS and Android",
+     "url": "https://punchthrough.com/maximizing-ble-throughput-on-ios-and-android/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "Phone-side realities: what each platform negotiates and how to get the most from it."
+    },
+    {
+     "title": "BluetoothDevice.createL2capChannel",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothDevice#createL2capChannel(int)",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "The Android API for LE CoC (API 29+), plus the insecure variant."
+    },
+    {
+     "title": "CBL2CAPChannel",
+     "url": "https://developer.apple.com/documentation/corebluetooth/cbl2capchannel",
+     "kind": "docs",
+     "source": "Apple",
+     "minutes": 5,
+     "note": "The iOS counterpart, for when you build both apps."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b11-l3-q1",
+     "type": "single",
+     "question": "With ATT MTU 247 and DLE, how many bytes of application data fit in one notification?",
+     "options": [
+      "247",
+      "244",
+      "251",
+      "20"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The ATT notification header takes 3 bytes (opcode + handle), so MTU 247 leaves 244 bytes of value. 251 is the link-layer payload size with DLE (which also carries the 4-byte L2CAP header), and 20 is the default with MTU 23."
+    },
+    {
+     "id": "b11-l3-q2",
+     "type": "single",
+     "question": "Your bulk upload uses write-without-response in a tight loop, and on some Android phones the transfer silently loses chunks. What's the most likely cause?",
+     "options": [
+      "Write-without-response is unreliable over the air",
+      "The app isn't waiting for onCharacteristicWrite (or handling BUSY) before the next write, so the stack drops or rejects writes",
+      "The MTU is too large",
+      "The device needs indications enabled"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Over the air, the link layer acknowledges and retransmits packets. Losses come from the app overrunning the local stack's buffers. Pace writes on the callback, and on API 33+ check the returned status for ERROR_GATT_WRITE_REQUEST_BUSY. MTU and indications are unrelated."
+    },
+    {
+     "id": "b11-l3-q3",
+     "type": "multi",
+     "question": "Which statements about L2CAP CoC are correct? (Select all that apply.)",
+     "options": [
+      "It uses credit-based flow control",
+      "Android exposes it from API 29 via createL2capChannel",
+      "It requires Bluetooth Classic",
+      "Channels are identified by a PSM"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "LE CoC uses credits, is exposed on Android 10+ through BluetoothDevice.createL2capChannel and BluetoothAdapter.listenUsingL2capChannel, and is addressed by PSM. It is an LE feature (since Bluetooth 4.1) and doesn't need Classic."
+    },
+    {
+     "id": "b11-l3-q4",
+     "type": "single",
+     "question": "A transfer of a 1 MB log fails at 80 % when the user walks away. What should happen when they come back?",
+     "options": [
+      "Restart from zero to be safe",
+      "Reconnect and resume from the last acknowledged offset, then verify the whole file with a CRC or hash",
+      "Ask the user to factory-reset the device",
+      "Switch to indications for the rest of the file"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Resumable transfers keep the acknowledged offset, continue from there, and check integrity at the end. Restarting wastes time and battery. A factory reset is unrelated, and indications only slow things down."
+    },
+    {
+     "id": "b11-l3-q5",
+     "type": "truefalse",
+     "question": "Using indications instead of notifications is a good way to increase throughput because every packet is confirmed.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. Confirmation is exactly what slows indications down: only one can be outstanding, so you usually get one per connection event. For bulk data, use notifications plus your own windowed ACK."
+    }
+   ]
+  },
+  {
+   "id": "b11-l4",
+   "title": "Firmware Updates over the Air",
+   "subtitle": "The feature that lets you fix every other bug, and the one that can turn a product into a paperweight.",
+   "minutes": 30,
+   "objectives": [
+    "Explain how a dual-slot bootloader (MCUboot, ESP-IDF OTA partitions) makes updates safe",
+    "Compare Nordic Secure DFU (nRF5 SDK), MCUmgr/SMP with MCUboot, and ESP-IDF OTA",
+    "Walk through the test → reboot → confirm → rollback flow",
+    "List the bricking risks and the app-side practices that prevent them"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Every BLE product ships with bugs. Some are in your app, which you fix with a Play Store release. The rest are in the firmware, and there's only one way to reach them: **DFU** (device firmware update), usually done over BLE from your app.\n\nGet it right and the device improves for years. Get it wrong and a 90-second process at 30 % battery in a basement turns a device into a return."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Changing a plane's engine mid-flight, safely",
+     "text": "You can't stop the plane. So you mount the new engine on the *other* wing, spin it up, test it, and only then commit to it. If it coughs, you switch back to the old one.\n\nThat's the dual-slot design: the running image keeps working while the new one is written into a second slot. The bootloader only commits after the new image proves itself."
+    },
+    {
+     "type": "heading",
+     "text": "The building blocks"
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Flash layout of a typical dual-slot device",
+     "caption": "MCUboot naming. ESP-IDF calls the slots ota_0 / ota_1 plus an otadata partition.",
+     "items": [
+      {
+       "label": "Bootloader",
+       "sub": "MCUboot / ESP 2nd-stage, rarely updated"
+      },
+      {
+       "label": "Primary slot",
+       "sub": "the image that runs"
+      },
+      {
+       "label": "Secondary slot",
+       "sub": "the new image is written here"
+      },
+      {
+       "label": "Scratch / status",
+       "sub": "swap progress, survives power loss"
+      },
+      {
+       "label": "Settings / storage",
+       "sub": "bonds, config, logs"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "The **bootloader** runs first after every reset. It checks the slots, verifies the image **signature** (e.g. ECDSA P-256 or Ed25519 with MCUboot's `imgtool`), decides what to boot, and in swap mode moves images between slots. Swap progress is recorded in flash, so a power cut halfway through resumes on the next boot instead of bricking."
+    },
+    {
+     "type": "heading",
+     "text": "Three ecosystems you'll meet"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Ecosystem",
+      "On the device",
+      "On the phone",
+      "Notes"
+     ],
+     "rows": [
+      [
+       "Nordic nRF5 SDK Secure DFU (legacy)",
+       "Secure bootloader, DFU service 0xFE59, often \"buttonless\" entry",
+       "Nordic Android-DFU-Library / iOS DFU library, .zip package with signed init packet",
+       "Device reboots into a bootloader that may advertise under another name and address. Common on older nRF52 products."
+      ],
+      [
+       "MCUmgr / SMP + MCUboot (nRF Connect SDK, Zephyr)",
+       "MCUboot + SMP server (image group 1)",
+       "nRF Connect Device Manager libraries (Android/iOS)",
+       "Upload while the app runs normally, then test, reset, confirm. The current Nordic path."
+      ],
+      [
+       "ESP-IDF OTA",
+       "ota_0 / ota_1 / otadata partitions, optional app rollback",
+       "Your own BLE transfer protocol, or Espressif's BLE OTA examples",
+       "ESP-IDF OTA APIs are transport-agnostic. Many ESP32 products update over Wi-Fi and use BLE only for onboarding."
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "The safe update flow, step by step"
+    },
+    {
+     "type": "steps",
+     "title": "MCUmgr + MCUboot update",
+     "steps": [
+      {
+       "title": "1. Check",
+       "text": "App reads the current image state and version (SMP image group, \"state\" command). Is the update newer? Is it built for this hardware revision? Is battery above your threshold (e.g. 30 %)?"
+      },
+      {
+       "title": "2. Upload",
+       "text": "App sends the signed image in chunks to the secondary slot (`image upload`, with offsets: lesson 3 again). Resumable after a disconnect."
+      },
+      {
+       "title": "3. Mark for test",
+       "text": "App sends `test` with the image hash. The bootloader will try it on the next boot only once."
+      },
+      {
+       "title": "4. Reset",
+       "text": "App sends `reset`. The device reboots. MCUboot verifies the signature and swaps the images."
+      },
+      {
+       "title": "5. Self-test",
+       "text": "New firmware starts, checks itself: BLE up, sensors OK, the app can reconnect and talk to it."
+      },
+      {
+       "title": "6. Confirm or revert",
+       "text": "Firmware (or the app via SMP `confirm`) marks the image permanent. If it isn't confirmed before the next reset, MCUboot swaps the old image back."
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "SMP image state response, shown as JSON (it's CBOR on the wire)",
+     "code": "{\n  \"images\": [\n    { \"slot\": 0, \"version\": \"1.4.2\", \"hash\": \"9c1e…\",\n      \"bootable\": true, \"pending\": false, \"confirmed\": true,  \"active\": true  },\n    { \"slot\": 1, \"version\": \"1.5.0\", \"hash\": \"47ab…\",\n      \"bootable\": true, \"pending\": true,  \"confirmed\": false, \"active\": false }\n  ]\n}",
+     "caption": "After upload + test, slot 1 is pending. After the reboot, 1.5.0 is active but unconfirmed until someone confirms it."
+    },
+    {
+     "type": "order",
+     "title": "Put the MCUboot update in order",
+     "prompt": "Arrange the steps of a safe test-and-confirm update.",
+     "items": [
+      "Read image state and battery level",
+      "Upload the signed image to the secondary slot",
+      "Mark the new image for test",
+      "Reset the device",
+      "Bootloader verifies the signature and swaps",
+      "New firmware self-tests and the app reconnects",
+      "Confirm the image (or let it revert)"
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "How devices get bricked (and how not to)"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Risk",
+      "What happens",
+      "Prevention"
+     ],
+     "rows": [
+      [
+       "Power loss mid-swap",
+       "Half-copied image",
+       "Power-fail-safe swap with status in flash (MCUboot), battery threshold before starting"
+      ],
+      [
+       "New image boots but BLE is broken",
+       "You can't send the fix",
+       "Test/confirm: only confirm after the device proves BLE works. Auto-revert otherwise."
+      ],
+      [
+       "Wrong image for the hardware",
+       "Boots on the wrong pins, sensors dead",
+       "Hardware id in the image metadata, checked by the app and the device"
+      ],
+      [
+       "Unsigned or tampered image",
+       "Attacker firmware (Module 5 lesson 6)",
+       "Signature verification in the bootloader, keys never in the app"
+      ],
+      [
+       "Downgrade to a vulnerable version",
+       "Old bug comes back",
+       "Version checks and anti-rollback counters"
+      ],
+      [
+       "Bootloader update fails",
+       "Nothing boots",
+       "Update the bootloader rarely, only with a dual-bootloader scheme or not at all"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "The GATT table changed after the update",
+     "text": "New firmware often adds characteristics. Android may still use its **cached** attribute table for a bonded device (Module 7 lesson 2), so writes go to the wrong handles. The device should implement the **Service Changed** characteristic and indicate it after an update. The app should rediscover services after a DFU, and as a last resort use the hidden `refresh()` call. Many \"after update the app is broken\" tickets are this."
+    },
+    {
+     "type": "heading",
+     "text": "The app's side of the deal"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Run DFU inside a **foreground service** with type `connectedDevice` (Module 6 lesson 5) so Android doesn't kill it when the screen turns off.",
+      "Ask for `CONNECTION_PRIORITY_HIGH` and a big MTU during upload, then release them.",
+      "Show honest progress and an estimated time. Tell the user to keep the phone close and not close the app.",
+      "Make it resumable: persist the image id and offset, and resume after reconnecting.",
+      "Roll out in stages: 1 % → 10 % → 100 %, watching telemetry (Module 10 lesson 6) for failed or reverted updates."
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b11-l4-c1",
+      "type": "single",
+      "question": "After an update, the new firmware boots but its BLE advertising is broken because of a config bug. With MCUboot in test mode and nobody confirming the image, what happens?",
+      "options": [
+       "The device is bricked until it's re-flashed with a debugger",
+       "On the next reset (e.g. watchdog), MCUboot reverts to the previous, confirmed image",
+       "The phone automatically re-sends the old image",
+       "MCUboot keeps the new image because the signature was valid"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "A test image that is never confirmed is reverted on the next boot. That's why firmware should confirm only after a self-test that includes BLE, and often uses a watchdog to force the reset. The signature only proves authenticity, not that the image works."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the term to its meaning",
+     "pairs": [
+      {
+       "left": "DFU",
+       "right": "Device firmware update, the general name for the process"
+      },
+      {
+       "left": "MCUboot",
+       "right": "Open-source secure bootloader with slots, swap and rollback"
+      },
+      {
+       "left": "Buttonless DFU",
+       "right": "Entering the nRF5 bootloader by a BLE command, not a button"
+      },
+      {
+       "left": "Confirm",
+       "right": "Marking a tested image permanent so it won't revert"
+      },
+      {
+       "left": "otadata",
+       "right": "ESP-IDF partition recording which OTA slot to boot"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your product sells 50 000 units. Design the rollout plan for firmware 2.0, which changes the GATT table. What do you check before, during and after?",
+     "answer": "Before: test on the device test matrix (Module 8), including DFU from every firmware version still in the field, interrupted uploads, low battery, and reverts. Make sure 2.0 indicates Service Changed and the app rediscovers services. Ship an app version that understands both GATT layouts before the firmware rollout. During: staged rollout (1 %, 10 %, 50 %, 100 %) controlled by a server flag. Watch the DFU success rate, revert rate, time to complete, and disconnect reasons by phone model. After: track devices stuck on old versions and offer retries. Keep the old image signed and ready, and have a kill switch for the rollout."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"Push it via SMP.\" · \"Is the image confirmed or still in test?\" · \"It reverted, check the MCUboot log.\" · \"We're overwrite-only, no swap, so no rollback.\" · \"Buttonless DFU, then it comes back as DfuTarg.\" · \"Sign it with imgtool.\" · \"Service Changed isn't indicated after DFU, so Android keeps the old handles.\" · \"Mark app valid, cancel rollback\" (ESP-IDF). On the newest Nordic nRF54H parts you may also hear about **SUIT** manifests, an IETF-based update format."
+    },
+    {
+     "type": "heading",
+     "text": "Recap"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Dual-slot updates keep the old image until the new one is verified. Bootloaders (MCUboot, ESP-IDF OTA) check signatures and can revert.",
+      "Nordic legacy: Secure DFU with the Android/iOS DFU libraries. Nordic current: MCUmgr/SMP + MCUboot with nRF Connect Device Manager. ESP32: OTA partitions with your own transport.",
+      "Flow: check → upload → test → reset → self-test → confirm (or auto-revert).",
+      "Top bricking risks: power loss, broken BLE in the new image, wrong hardware, unsigned images, failed bootloader updates.",
+      "App side: foreground service, fast parameters, resumable uploads, service rediscovery after update, staged rollouts with telemetry."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "DFU",
+     "definition": "Device Firmware Update: replacing the firmware on a device, often over BLE from a phone."
+    },
+    {
+     "term": "OTA",
+     "definition": "Over-the-air: any update delivered wirelessly (BLE, Wi-Fi, cellular)."
+    },
+    {
+     "term": "MCUboot",
+     "definition": "An open-source secure bootloader for microcontrollers, used by Zephyr and the nRF Connect SDK."
+    },
+    {
+     "term": "Primary / secondary slot",
+     "definition": "Flash areas for the running image and the incoming image in a dual-slot update."
+    },
+    {
+     "term": "Test / confirm",
+     "definition": "MCUboot states: a test image runs once and reverts unless confirmed as permanent."
+    },
+    {
+     "term": "Rollback",
+     "definition": "Returning to the previous image when the new one fails to confirm."
+    },
+    {
+     "term": "Image signing",
+     "definition": "Cryptographically signing firmware so the bootloader only runs images from the manufacturer."
+    },
+    {
+     "term": "Buttonless DFU",
+     "definition": "Nordic nRF5 SDK feature: the app tells the running firmware to reboot into the DFU bootloader."
+    },
+    {
+     "term": "Service Changed",
+     "definition": "GATT characteristic (0x2A05) the device indicates when its attribute table changes, telling clients to rediscover."
+    }
+   ],
+   "resources": [
+    {
+     "title": "MCUmgr documentation",
+     "url": "https://docs.zephyrproject.org/latest/services/device_mgmt/mcumgr.html",
+     "kind": "docs",
+     "source": "Zephyr Project",
+     "minutes": 20,
+     "note": "Device management and DFU in Zephyr: groups, transports and the image management flow."
+    },
+    {
+     "title": "MCUboot design",
+     "url": "https://docs.mcuboot.com/design.html",
+     "kind": "docs",
+     "source": "MCUboot project",
+     "minutes": 25,
+     "note": "How slots, swap modes, image trailers and rollback actually work."
+    },
+    {
+     "title": "Android nRF Connect Device Manager",
+     "url": "https://github.com/NordicSemiconductor/Android-nRF-Connect-Device-Manager",
+     "kind": "docs",
+     "source": "Nordic Semiconductor",
+     "minutes": 15,
+     "note": "The Android library for SMP/MCUmgr DFU. The README shows the upload, test and confirm modes."
+    },
+    {
+     "title": "Android DFU Library",
+     "url": "https://github.com/NordicSemiconductor/Android-DFU-Library",
+     "kind": "docs",
+     "source": "Nordic Semiconductor",
+     "minutes": 10,
+     "note": "The library for Legacy and Secure DFU on nRF5 SDK devices, still common in the field."
+    },
+    {
+     "title": "ESP-IDF Over The Air Updates",
+     "url": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/ota.html",
+     "kind": "docs",
+     "source": "Espressif",
+     "minutes": 20,
+     "note": "OTA partitions, otadata and app rollback on ESP32."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b11-l4-q1",
+     "type": "single",
+     "question": "Why does MCUboot first boot a new image in \"test\" mode instead of making it permanent right away?",
+     "options": [
+      "To save flash wear",
+      "So the device automatically reverts if the new image fails to confirm itself",
+      "Because signatures can only be checked in test mode",
+      "To let the phone download the image twice"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Test mode gives the new image exactly one chance. If firmware (or the app) doesn't confirm it, the next boot reverts to the known-good image. Signatures are always checked, and test mode has nothing to do with flash wear or downloading twice."
+    },
+    {
+     "id": "b11-l4-q2",
+     "type": "single",
+     "question": "After a firmware update that added two characteristics, bonded Android users report that writes \"go to the wrong place\". What's the most likely cause?",
+     "options": [
+      "The new firmware has a smaller MTU",
+      "Android is using a cached GATT table because the device didn't indicate Service Changed",
+      "Bonding keys were erased by the update",
+      "The app needs BLUETOOTH_ADVERTISE permission"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "For bonded devices Android may reuse the cached attribute table, so handles shift silently. Indicate Service Changed after updates and rediscover services in the app. MTU and lost bonds produce different symptoms, and permissions don't affect handles."
+    },
+    {
+     "id": "b11-l4-q3",
+     "type": "multi",
+     "question": "Which practices reduce the risk of bricking during BLE DFU? (Select all that apply.)",
+     "options": [
+      "Refuse to start below a battery threshold",
+      "Confirm the image only after a self-test that includes BLE",
+      "Verify an image signature in the bootloader",
+      "Update the bootloader in every release"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "A battery threshold, self-test before confirm and signature checks all prevent dead devices. Updating the bootloader often does the opposite: it's the one component with no fallback, so it should change rarely."
+    },
+    {
+     "id": "b11-l4-q4",
+     "type": "single",
+     "question": "An nRF52 product built on the nRF5 SDK reboots into a bootloader called \"DfuTarg\" during updates. Which Android library is designed for this?",
+     "options": [
+      "Nordic Android-DFU-Library",
+      "nRF Connect Device Manager (SMP)",
+      "ESP BLE Provisioning",
+      "Kable"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "The Android-DFU-Library handles Nordic Legacy and Secure DFU used by nRF5 SDK bootloaders, including buttonless entry. nRF Connect Device Manager is for MCUmgr/SMP (nRF Connect SDK), ESP provisioning is for Wi-Fi setup, and Kable is a general BLE library."
+    },
+    {
+     "id": "b11-l4-q5",
+     "type": "truefalse",
+     "question": "Running the DFU in an Android foreground service of type connectedDevice helps keep the upload alive when the user turns off the screen.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "True. A foreground service with the right type (Module 6) keeps the process alive and allowed to use Bluetooth while the screen is off. Background-only work is likely to be killed by Doze or OEM battery managers (Module 8)."
+    }
+   ]
+  },
+  {
+   "id": "b11-l5",
+   "title": "Provisioning and Onboarding",
+   "subtitle": "The first five minutes with a device decide your app-store rating: Wi-Fi setup, Matter commissioning, ownership and factory reset.",
+   "minutes": 30,
+   "objectives": [
+    "Explain how Wi-Fi provisioning over BLE works, using ESP-IDF's provisioning as the example",
+    "Describe the Matter commissioning flow over BLE: discovery, PASE, attestation, credentials, handover",
+    "Design device ownership: proof of possession, claiming, transfer and factory reset",
+    "Pick the right phone-side onboarding tools (CDM, AccessorySetupKit, ecosystem SDKs)"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "A user unboxes your smart plug, opens the app and taps \"Add device\". You now have a few minutes to: find the right device among the neighbours' ones, prove the user owns it, get the home Wi-Fi password onto it securely, tie it to their account, and get out of BLE's way.\n\nBLE is the perfect **onboarding channel** for this. It works before the device has any network, it's short range, and every phone has it. After onboarding, many devices never use BLE again."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Onboarding is handing over house keys",
+     "text": "A new tenant arrives. You check their ID (proof of possession), give them the keys in person, not by shouting them across the street (encrypted session), write their name in the register (account claiming), and when they move out you change the locks (factory reset).\n\nEvery onboarding bug maps to skipping one of these steps."
+    },
+    {
+     "type": "heading",
+     "text": "Pattern 1: Wi-Fi provisioning over BLE"
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Wi-Fi provisioning over BLE",
+     "caption": "BLE carries the secrets once. After that the device lives on Wi-Fi.",
+     "height": 60,
+     "nodes": [
+      {
+       "id": "app",
+       "label": "Phone app",
+       "sub": "scans QR, connects BLE",
+       "x": 10,
+       "y": 25
+      },
+      {
+       "id": "dev",
+       "label": "Device",
+       "sub": "advertises PROV_xxxx",
+       "x": 50,
+       "y": 25
+      },
+      {
+       "id": "ap",
+       "label": "Home Wi-Fi AP",
+       "sub": "SSID + WPA2/WPA3",
+       "x": 90,
+       "y": 25
+      },
+      {
+       "id": "cloud",
+       "label": "Cloud",
+       "sub": "claims device",
+       "x": 50,
+       "y": 85
+      }
+     ],
+     "edges": [
+      {
+       "from": "app",
+       "to": "dev",
+       "label": "secure session + creds"
+      },
+      {
+       "from": "dev",
+       "to": "ap",
+       "label": "joins network"
+      },
+      {
+       "from": "dev",
+       "to": "cloud",
+       "label": "registers"
+      },
+      {
+       "from": "app",
+       "to": "cloud",
+       "label": "binds to account",
+       "dashed": true
+      }
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "ESP-IDF style provisioning, step by step",
+     "steps": [
+      {
+       "title": "1. Discover",
+       "text": "The unprovisioned device advertises with a known name prefix (e.g. PROV_3A9F) or service UUID. The app scans, ideally filtered by the name from the QR code."
+      },
+      {
+       "title": "2. Secure session",
+       "text": "Over GATT endpoints (e.g. `prov-session`), the app and device run a key exchange. Security 1 uses Curve25519 plus a **proof-of-possession** (PoP) code printed on the device. Security 2 uses **SRP6a** with a username and password and AES-GCM."
+      },
+      {
+       "title": "3. Scan Wi-Fi",
+       "text": "The app asks the device to scan (`prov-scan`). The device lists SSIDs it can actually hear, which beats asking the user to type."
+      },
+      {
+       "title": "4. Send credentials",
+       "text": "The app sends SSID and password over the encrypted session (`prov-config`)."
+      },
+      {
+       "title": "5. Apply and report",
+       "text": "The device tries to connect and reports: connected, wrong password, or AP not found. The app shows a real error, not a spinner."
+      },
+      {
+       "title": "6. Hand over",
+       "text": "The device registers with the cloud. The app binds it to the user's account, then BLE provisioning shuts down to free RAM (about 110 KB on ESP32)."
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "A typical ESP provisioning QR payload",
+     "code": "{\"ver\":\"v1\",\"name\":\"PROV_3A9F21\",\"pop\":\"abcd1234\",\"transport\":\"ble\"}",
+     "caption": "The QR code tells the app which device to connect to and the PoP secret, so the user never types either."
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "A component that moved",
+     "text": "ESP-IDF 5.x shipped this as the `wifi_provisioning` component on top of `protocomm`. In ESP-IDF 6.0 it moved out of the core into the separate **network_provisioning** component (which also supports Thread), and the old security 0/1 schemes are now disabled by default. Security 2 (SRP6a) is the recommended choice. Espressif publishes open-source Android and iOS provisioning libraries and an \"ESP BLE Provisioning\" reference app."
+    },
+    {
+     "type": "heading",
+     "text": "Pattern 2: Matter commissioning over BLE"
+    },
+    {
+     "type": "text",
+     "text": "**Matter** (from the Connectivity Standards Alliance) is the smart-home standard backed by Apple, Google, Amazon and Samsung. Matter devices run over Wi-Fi, Thread or Ethernet, but use **BLE for commissioning**: the first secure contact. The phone acts as the *commissioner*, usually through the ecosystem (Google Home via Play services, Apple Home, Alexa, SmartThings) rather than your own code."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Matter commissioning over BLE",
+     "caption": "Simplified. BLE is only used until the device is on the operational network.",
+     "items": [
+      {
+       "label": "Scan QR",
+       "sub": "MT:… payload: VID, PID, passcode"
+      },
+      {
+       "label": "BLE discovery",
+       "sub": "service 0xFFF6 + discriminator"
+      },
+      {
+       "label": "PASE",
+       "sub": "SPAKE2+ with setup passcode"
+      },
+      {
+       "label": "Attestation",
+       "sub": "DAC → PAI → PAA, checked"
+      },
+      {
+       "label": "Credentials",
+       "sub": "NOC + Wi-Fi or Thread creds"
+      },
+      {
+       "label": "CASE over IP",
+       "sub": "BLE closed, device on network"
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "The **discriminator** (12 bits) in the advertisement lets the commissioner pick the right device among several.",
+      "The **setup passcode** in the QR or manual code feeds **PASE**, a password-authenticated key exchange (SPAKE2+), so a neighbour can't hijack the session without the code.",
+      "**Device attestation** proves the device is a certified product from a real vendor: its Device Attestation Certificate chains up to a root (PAA) that the commissioner trusts.",
+      "The commissioner issues a **Node Operational Certificate** for its *fabric*, gives the device network credentials, and continues over IP with **CASE** sessions. Multi-admin lets other ecosystems join later."
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b11-l5-c1",
+      "type": "single",
+      "question": "During Matter commissioning, what is BLE actually used for?",
+      "options": [
+       "All smart-home traffic for the device's lifetime",
+       "The initial secure contact: discovery, PASE, attestation and handing over operational and network credentials",
+       "Only for firmware updates",
+       "Only to read the device's battery level"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Matter uses BLE as the commissioning channel. Once the device has its operational certificate and network credentials, it communicates over IP (Wi-Fi/Thread/Ethernet) using CASE, and BLE commissioning stops."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Ownership: who is allowed to control this device?"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Question",
+      "Weak answer",
+      "Strong answer"
+     ],
+     "rows": [
+      [
+       "How do we know the user has the device?",
+       "Anyone in BLE range can connect",
+       "Proof of possession: QR/label secret, button press, NFC tap, display code"
+      ],
+      [
+       "How is the device tied to the account?",
+       "App stores the MAC address",
+       "Cloud claim with a per-device secret or certificate injected at manufacturing"
+      ],
+      [
+       "What's the device secret based on?",
+       "Derived from the MAC or serial",
+       "Random per device, generated or injected at the factory (lesson 6)"
+      ],
+      [
+       "What happens on resale?",
+       "New owner can't add it, old owner still can",
+       "Factory reset wipes keys, bonds and credentials; cloud unbind on both ends"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Never derive secrets from what the device broadcasts",
+     "text": "If a key can be computed from the BLE address, serial or name in the advertisement, anyone nearby can compute it too. Module 12 lesson 5 looks at a real smart-lock case where exactly this happened."
+    },
+    {
+     "type": "heading",
+     "text": "Factory reset done right"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Erase: bonds (LTKs, IRKs), Wi-Fi/Thread credentials, user keys, fabric certificates, claimed-owner id.",
+      "Change identity: generate a new IRK / random static address, so phones don't try stale bonds (which shows up as auth errors, Module 5 lesson 5).",
+      "Tell the cloud: a reset device should re-claim, and the old owner's binding is removed.",
+      "On the phone: remove the stale bond (users may need \"Forget device\" in Settings) and the CDM association, so the next setup is clean.",
+      "Make it physical: long button press or a pin hole, so nobody resets it from across the room."
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Phone-side onboarding tools"
+    },
+    {
+     "type": "match",
+     "title": "Match the tool to what it does",
+     "pairs": [
+      {
+       "left": "Companion Device Manager",
+       "right": "Android system dialog that associates your app with one device, no location permission needed"
+      },
+      {
+       "left": "AccessorySetupKit",
+       "right": "iOS 18 framework for a system pairing sheet that grants access to just that accessory"
+      },
+      {
+       "left": "ESP provisioning library",
+       "right": "Open-source Android/iOS code for ESP-IDF Wi-Fi provisioning"
+      },
+      {
+       "left": "Ecosystem commissioning API",
+       "right": "Hands Matter commissioning to Google Home or Apple Home"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Design the onboarding for a BLE + Wi-Fi pet feeder. The user is not technical, and the feeder has one button and an LED. Sketch the steps from unboxing to \"feeding scheduled\", and where it could fail.",
+     "answer": "Example: (1) User scans the QR code on the feeder's base (name + PoP). (2) App uses CDM on Android (AccessorySetupKit on iOS) filtered by that name, so only this feeder shows up. (3) BLE connect, secure session with PoP (Security 2 / SRP6a). (4) Device scans Wi-Fi and the app shows SSIDs with signal strength. The user picks one and types the password. (5) Device reports success or a specific error (wrong password, 5 GHz-only network, AP not found) and the LED mirrors it. (6) Device claims itself in the cloud and the app binds it. (7) Schedule set over the cloud, BLE off. Failure points: phone Bluetooth off or permissions denied, wrong device picked, 5 GHz-only SSIDs if the chip is 2.4 GHz-only, captive portals, router MAC filtering, cloud timeouts. Each one needs a specific message and a retry path, plus a long-press factory reset."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"It's stuck in provisioning mode.\" · \"What's the PoP?\" · \"We're on Sec2.\" · \"Commissioning failed at attestation, the DAC isn't from a production PAA.\" · \"Open a commissioning window so Alexa can join.\" · \"Which fabric is it on?\" · \"It's claimed by another account, ask support to unbind.\" · \"Factory reset didn't clear the bond, Android still tries to encrypt.\" People say \"onboarding\", \"provisioning\" and \"commissioning\" almost interchangeably; in Matter, \"commissioning\" is the official term."
+    },
+    {
+     "type": "heading",
+     "text": "Recap"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "BLE is the ideal onboarding channel: no network needed, short range, every phone has it.",
+      "Wi-Fi provisioning: discover, secure session with proof of possession, scan, send credentials, report the result, hand over. ESP-IDF 6 uses network_provisioning; prefer Security 2.",
+      "Matter commissioning: QR → BLE discovery (0xFFF6, discriminator) → PASE → attestation → NOC + network credentials → CASE over IP.",
+      "Ownership needs proof of possession, per-device secrets (never derived from the MAC), cloud claiming and a real factory reset.",
+      "Use the platform: CDM on Android, AccessorySetupKit on iOS 18+, and ecosystem SDKs for Matter."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Provisioning",
+     "definition": "Giving a new device what it needs to work: network credentials, identity, account binding."
+    },
+    {
+     "term": "Proof of possession (PoP)",
+     "definition": "A secret only someone holding the device can know (e.g. printed on a label), used to authenticate onboarding."
+    },
+    {
+     "term": "SRP6a",
+     "definition": "Secure Remote Password protocol: password-authenticated key exchange used by ESP-IDF provisioning Security 2."
+    },
+    {
+     "term": "Matter commissioning",
+     "definition": "The process of adding a Matter device to a fabric, done over BLE for new Wi-Fi/Thread devices."
+    },
+    {
+     "term": "PASE",
+     "definition": "Passcode-Authenticated Session Establishment: Matter's SPAKE2+-based session using the setup passcode."
+    },
+    {
+     "term": "Device Attestation Certificate (DAC)",
+     "definition": "A per-device certificate proving a Matter device is a genuine certified product."
+    },
+    {
+     "term": "Fabric",
+     "definition": "A Matter security domain (e.g. one Google Home or Apple Home instance) with its own operational certificates."
+    },
+    {
+     "term": "Claiming",
+     "definition": "Binding a device to a user's cloud account, ideally verified with a per-device secret."
+    },
+    {
+     "term": "Factory reset",
+     "definition": "Erasing all user-specific state (keys, bonds, credentials, ownership) to return the device to its unboxed state."
+    }
+   ],
+   "resources": [
+    {
+     "title": "ESP-IDF Unified Provisioning",
+     "url": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/provisioning/provisioning.html",
+     "kind": "docs",
+     "source": "Espressif",
+     "minutes": 20,
+     "note": "How protocomm, transports and security schemes fit together (current docs point to network_provisioning)."
+    },
+    {
+     "title": "esp-idf-provisioning-android",
+     "url": "https://github.com/espressif/esp-idf-provisioning-android",
+     "kind": "docs",
+     "source": "Espressif",
+     "minutes": 10,
+     "note": "Open-source Android library and reference app for BLE provisioning. Read it to see a real implementation."
+    },
+    {
+     "title": "Matter commissionable and operational discovery",
+     "url": "https://developers.home.google.com/matter/primer/commissionable-and-operational-discovery",
+     "kind": "docs",
+     "source": "Google Home Developers",
+     "minutes": 15,
+     "note": "How commissioners find Matter devices over BLE and then over IP."
+    },
+    {
+     "title": "Matter overview",
+     "url": "https://csa-iot.org/all-solutions/matter/",
+     "kind": "article",
+     "source": "Connectivity Standards Alliance",
+     "minutes": 10,
+     "note": "The standard's owner: who is behind Matter and what it covers."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b11-l5-q1",
+     "type": "single",
+     "question": "Why does ESP-IDF provisioning Security 1 use a proof-of-possession (PoP) code?",
+     "options": [
+      "To compress the Wi-Fi password",
+      "So only someone with physical access to the device (e.g. the printed code) can set up the encrypted session",
+      "Because BLE can't encrypt without it",
+      "To select the 2.4 GHz band"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The PoP authenticates the key exchange, so a nearby attacker can't provision or intercept the device without the code. It doesn't compress data or select bands, and BLE could encrypt without it (just without proving who is on the other side)."
+    },
+    {
+     "id": "b11-l5-q2",
+     "type": "single",
+     "question": "A Matter commissioner sees three devices advertising the Matter service 0xFFF6 nearby. How does it pick the one the user scanned?",
+     "options": [
+      "By the strongest RSSI",
+      "By the discriminator in the advertisement matching the one in the QR code",
+      "By connecting to each and asking for its name",
+      "By its MAC address printed on the box"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The QR/manual code contains the discriminator, which also appears in the BLE advertisement's service data. RSSI is unreliable, connecting to all is slow, and Matter doesn't rely on MAC addresses."
+    },
+    {
+     "id": "b11-l5-q3",
+     "type": "multi",
+     "question": "Which should a proper factory reset do? (Select all that apply.)",
+     "options": [
+      "Erase bonds and Wi-Fi/Thread credentials",
+      "Remove the user/fabric ownership data",
+      "Change the device's BLE identity (e.g. new IRK)",
+      "Erase the signed firmware image"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "A reset returns the device to its unboxed state: no bonds, no credentials, no owner, and a fresh identity so phones don't reuse stale bonds. The firmware itself stays; erasing it would brick the device."
+    },
+    {
+     "id": "b11-l5-q4",
+     "type": "truefalse",
+     "question": "Deriving the device's unlock key from its BLE MAC address is acceptable if the algorithm is kept secret.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. The MAC is broadcast to everyone nearby, and \"secret algorithms\" get reverse-engineered from apps and firmware. Keys must come from per-device random secrets (Kerckhoffs's principle). Module 12 lesson 5 shows a real case."
+    },
+    {
+     "id": "b11-l5-q5",
+     "type": "single",
+     "question": "Your Android app onboards one specific accessory and you want to avoid asking for broad Bluetooth scanning permissions in the flow. Which Android feature fits?",
+     "options": [
+      "Companion Device Manager association with a device filter",
+      "A PendingIntent scan",
+      "BluetoothLeAdvertiser",
+      "Wi-Fi Direct"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "CDM shows a system dialog filtered to matching devices and gives your app access to the chosen one (Module 6 lesson 6). PendingIntent scans still need scan permission, the advertiser is for the peripheral role, and Wi-Fi Direct is a different technology."
+    }
+   ]
+  },
+  {
+   "id": "b11-l6",
+   "title": "Productising: Certification, Antennas and the Factory",
+   "subtitle": "Your prototype works on the desk. Now it has to pass the lab, survive a plastic case, be built ten thousand times and live in real homes.",
+   "minutes": 30,
+   "objectives": [
+    "Distinguish Bluetooth SIG qualification from radio regulatory certification (FCC, ISED, CE/RED and others)",
+    "Explain how pre-certified modules and qualified designs cut time and cost",
+    "Describe how antennas, enclosures and bodies change range, and how teams measure it",
+    "Outline a BLE end-of-line manufacturing test and the field issues that follow launch"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "The prototype on the desk connects in two seconds from three metres. Then industrial design puts it in a pretty aluminium shell, marketing wants it on a wrist, the factory needs to test 2 000 a day, and legal asks whether you're allowed to sell it in the EU.\n\nThis lesson is the bridge from **\"it works\"** to **\"it ships\"**. As the app engineer you won't run these processes, but they will shape your bug tracker for years."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Getting a car on the road",
+     "text": "The engine works on the test bench. To sell the car you also need type approval (regulators: is it safe and legal?), the brand licence (Bluetooth SIG: may you use the name and logo?), a factory that builds it right every time (manufacturing tests), and a plan for recalls (field issues). No customer sees any of this, but skipping any of it stops the launch."
+    },
+    {
+     "type": "heading",
+     "text": "Two different stamps: SIG qualification vs radio certification"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Bluetooth SIG qualification",
+      "points": [
+       "Proves the product conforms to the Bluetooth specifications",
+       "Required to use the Bluetooth name and logos (trademark licence)",
+       "Done in the SIG's Qualification Workspace",
+       "Fee per new design (Product Qualification Fee, depends on membership level)",
+       "Can reuse already-qualified designs, e.g. your module's or stack's"
+      ]
+     },
+     "right": {
+      "title": "Regulatory radio certification",
+      "points": [
+       "Proves the radio is legal and safe in a country",
+       "US FCC (Part 15), Canada ISED, EU CE under the Radio Equipment Directive, UK UKCA, Japan MIC, Korea KC…",
+       "Done by accredited test labs",
+       "Covers RF emissions, sometimes RF exposure (SAR), EMC, safety",
+       "EU RED cybersecurity requirements (EN 18031) apply since 1 August 2025"
+      ]
+     }
+    },
+    {
+     "type": "text",
+     "text": "They are independent. A device can be FCC-certified and still not allowed to say \"Bluetooth\" on the box, or SIG-qualified and still illegal to sell in Europe. Budget time for both: a few weeks to a few months, depending on how much you reuse."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Why everyone loves pre-certified modules",
+     "text": "A **module** from Nordic partners, u-blox, Laird/Ezurio, Espressif and others usually comes with a modular radio grant (e.g. an FCC ID) and a qualified Bluetooth design. If you follow the module's integration rules (approved antenna, layout, no changes to the RF section), you inherit most of the intentional-radiator testing. You still test the finished product for unintentional emissions and you put \"Contains FCC ID: …\" on the label. That's why small teams start with modules and move to a bare SoC only at high volume."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "What a BLE product typically needs before launch",
+     "caption": "Simplified. Exact requirements depend on the product, markets and features.",
+     "root": {
+      "label": "Launch-ready BLE product",
+      "children": [
+       {
+        "label": "Bluetooth SIG",
+        "sub": "qualification + listing",
+        "children": [
+         {
+          "label": "Membership",
+          "sub": "Adopter is free"
+         },
+         {
+          "label": "Reuse designs",
+          "sub": "module / stack"
+         },
+         {
+          "label": "Fee per design"
+         }
+        ]
+       },
+       {
+        "label": "Radio regulators",
+        "sub": "per market",
+        "children": [
+         {
+          "label": "FCC / ISED",
+          "sub": "US, Canada"
+         },
+         {
+          "label": "CE / RED",
+          "sub": "EU, incl. EN 18031"
+         },
+         {
+          "label": "Others",
+          "sub": "UKCA, MIC, KC…"
+         }
+        ]
+       },
+       {
+        "label": "Your own checks",
+        "children": [
+         {
+          "label": "Range + antenna",
+          "sub": "in the real enclosure"
+         },
+         {
+          "label": "Factory test",
+          "sub": "every unit"
+         },
+         {
+          "label": "Security",
+          "sub": "threat model, updates"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Antennas, enclosures and bodies"
+    },
+    {
+     "type": "text",
+     "text": "2.4 GHz has a wavelength of about 12.5 cm. Small antennas (PCB trace inverted-F, meander, chip antennas) are tuned for their exact surroundings: ground plane size, nearby battery, display, screws, plastic thickness. Put the board in its enclosure and the antenna **detunes**. Put the device on a wrist or in a pocket and the human body (mostly water) absorbs 2.4 GHz energy.\n\nRF engineers fix this with a **matching network** (a few tiny capacitors and inductors) tuned with a vector network analyser in the final enclosure, and measure the whole product in an anechoic chamber (TRP for transmit, TIS for receive)."
+    },
+    {
+     "type": "barchart",
+     "title": "Typical extra signal loss by placement (illustrative)",
+     "caption": "Rough ranges from field experience. Your design will differ: measure it. Every 6 dB lost roughly halves free-space range.",
+     "bars": [
+      {
+       "label": "Bare board, free air",
+       "value": 0
+      },
+      {
+       "label": "Plastic enclosure",
+       "value": 2
+      },
+      {
+       "label": "On a wrist",
+       "value": 10
+      },
+      {
+       "label": "Phone in back pocket",
+       "value": 15
+      },
+      {
+       "label": "Inside a metal case, no window",
+       "value": 30
+      }
+     ],
+     "unit": "dB"
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Metal and water are the enemy",
+     "text": "A metal enclosure without an RF window or slot can make BLE nearly unusable. Batteries and displays right next to the antenna also hurt. If your app sees good RSSI in the lab and constant 0x08 timeouts in the field (Module 3 lesson 5), ask how the antenna was tuned and whether it was measured in the final enclosure, on a body."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b11-l6-c1",
+      "type": "single",
+      "question": "A wearable passes all lab tests, but users report frequent disconnects when the phone is in a back pocket. What's the most useful first question for the hardware team?",
+      "options": [
+       "Did you measure range with the device on a wrist and the phone on the far side of a body?",
+       "Did you enable LE Secure Connections?",
+       "Is the GATT table cached?",
+       "Is the advertising interval below 100 ms?"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Body loss at 2.4 GHz is large, and lab tests often use free air. Measuring the real use case (on-body, phone behind the body) is the first step. Security, caching and advertising interval don't explain connection loss in that position."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "The factory: testing every single unit"
+    },
+    {
+     "type": "steps",
+     "title": "A typical BLE end-of-line test",
+     "steps": [
+      {
+       "title": "1. Program",
+       "text": "Flash bootloader + firmware over SWD/JTAG or UART. Write a unique serial number."
+      },
+      {
+       "title": "2. Provision secrets",
+       "text": "Inject per-device keys/certificates (e.g. Matter DAC, cloud credentials). Never one shared key for all units."
+      },
+      {
+       "title": "3. RF test",
+       "text": "Put the radio in **Direct Test Mode** (DTM, defined in the Core spec) and use a tester to check TX power, frequency offset and receive packet error rate on a few channels. This catches bad crystals and bad solder on the antenna path."
+      },
+      {
+       "title": "4. Functional test",
+       "text": "Sensors, buttons, LEDs, battery charging, and **sleep current**. A device sleeping at 80 µA instead of 3 µA has an assembly defect and will die early."
+      },
+      {
+       "title": "5. Link test",
+       "text": "A golden central connects over BLE, reads the serial and checks RSSI against a threshold at a fixed distance."
+      },
+      {
+       "title": "6. Lock and label",
+       "text": "Lock the debug port (e.g. APPROTECT on Nordic, secure boot and flash encryption on ESP32), print the QR/serial label, log the results."
+      }
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Order the launch path",
+     "prompt": "Put these stages of taking a BLE product to market in a sensible order.",
+     "items": [
+      "Choose SoC or pre-certified module",
+      "Prototype firmware and app on dev kits",
+      "Design the PCB, antenna and enclosure, tune in the real enclosure",
+      "Pre-scan for emissions, then formal regulatory testing",
+      "Complete Bluetooth SIG qualification",
+      "Pilot production run with end-of-line tests",
+      "Launch with telemetry and staged firmware updates"
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "After launch: the field is a different planet"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Field issue",
+      "Typical root cause",
+      "Who usually fixes it"
+     ],
+     "rows": [
+      [
+       "Disconnects only in cold weather",
+       "Battery voltage sags during radio TX peaks → brown-out reset",
+       "Hardware/firmware: brown-out thresholds, bigger capacitor, battery choice"
+      ],
+      [
+       "Some units drop links far more than others",
+       "Sleep-clock (32 kHz crystal) accuracy worse than configured, or bad antenna solder",
+       "Factory: crystal spec and RF test limits. Firmware: correct sleep-clock accuracy setting"
+      ],
+      [
+       "Everything broke after a phone OS update",
+       "New Android/iOS behaviour (permissions, background, stack changes)",
+       "App team: test on betas, device matrix (Module 8)"
+      ],
+      [
+       "Range complaints in one region",
+       "Different phone models or crowded 2.4 GHz environments",
+       "Telemetry first, then parameters/antenna"
+      ],
+      [
+       "Returns marked \"won't pair\"",
+       "Stale bonds after reset, or users not finding the device",
+       "App UX + support playbook (Module 10 lesson 6)"
+      ]
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Productising vocabulary",
+     "cards": [
+      {
+       "front": "QDID / qualified design",
+       "back": "A design already qualified with the Bluetooth SIG that your product can reference to reduce testing."
+      },
+      {
+       "front": "Modular approval",
+       "back": "Regulatory grant for a radio module that integrators can reuse if they follow its rules."
+      },
+      {
+       "front": "RED",
+       "back": "EU Radio Equipment Directive 2014/53/EU. CE marking for radio products, now including cybersecurity requirements."
+      },
+      {
+       "front": "DTM",
+       "back": "Direct Test Mode: a standard way to drive the radio for RF tests in the lab and factory."
+      },
+      {
+       "front": "TRP / TIS",
+       "back": "Total Radiated Power / Total Isotropic Sensitivity: whole-device radio performance measured in a chamber."
+      },
+      {
+       "front": "Golden unit",
+       "back": "A known-good reference device used to compare production units against."
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your company wants to switch from a pre-certified module to the bare SoC to save $1.20 per unit. As the app lead, what risks would you raise, and what would you ask for?",
+     "answer": "Risks: new regulatory testing (FCC/CE/ISED…) and SIG qualification for the new design, which costs time and money that $1.20 × volume must justify. Antenna design and tuning become your team's job; a mistake shows up as range and disconnect complaints in your app's reviews. New factory RF test and calibration (crystal trimming). Possible differences in sleep-clock accuracy and power. Ask for: range measurements in the final enclosure on-body, a pilot run with field telemetry comparison against the module version, a DTM-based RF test in production, and a schedule that includes certification lead times. Make sure firmware keeps the same GATT/protocol so the app doesn't have to change."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"We're on a pre-certified module, so we only need 15B.\" · \"Is it listed with the SIG yet?\" · \"Reference the module's QDID.\" · \"RED cyber is in force, we need EN 18031.\" · \"The antenna's detuned in the housing, it's sitting at 2.3 GHz.\" · \"Run DTM on channel 0, 19 and 39.\" · \"Sleep current is out of spec on line 2.\" · \"Is APPROTECT enabled on production units?\" QDID = Qualified Design ID, still widely used in conversation even though the SIG's tools and terms have changed."
+    },
+    {
+     "type": "heading",
+     "text": "Recap"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "SIG qualification (Bluetooth trademark, spec conformance) and regulatory radio certification (FCC, ISED, CE/RED, …) are separate and both required.",
+      "Pre-certified modules and qualified designs save months. Bare SoCs save unit cost at volume.",
+      "Antennas detune in enclosures and bodies absorb 2.4 GHz: measure in the final product, on-body, and tune the matching network.",
+      "End-of-line: program, inject unique secrets, RF test via DTM, functional + sleep-current test, link test, lock debug, label.",
+      "Field issues (cold brown-outs, sleep-clock accuracy, OS updates, stale bonds) need telemetry and close app–firmware cooperation."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Bluetooth qualification",
+     "definition": "The Bluetooth SIG process proving a product conforms to the specs, required to use the Bluetooth trademarks."
+    },
+    {
+     "term": "Qualification Workspace",
+     "definition": "The Bluetooth SIG's online tool for completing the qualification process and listing products."
+    },
+    {
+     "term": "Regulatory certification",
+     "definition": "Government approval that a radio product meets emission, safety and other rules in a market (FCC, ISED, CE…)."
+    },
+    {
+     "term": "Radio Equipment Directive (RED)",
+     "definition": "EU directive 2014/53/EU governing radio products. Its cybersecurity requirements apply from 1 August 2025."
+    },
+    {
+     "term": "Modular approval",
+     "definition": "A regulatory grant for a radio module that host products can reuse if they follow the module's conditions."
+    },
+    {
+     "term": "Matching network",
+     "definition": "Small capacitors/inductors between radio and antenna, tuned so the antenna resonates at 2.4 GHz in the real product."
+    },
+    {
+     "term": "Direct Test Mode (DTM)",
+     "definition": "A standardised mode for controlling the BLE radio during RF testing and production."
+    },
+    {
+     "term": "End-of-line test",
+     "definition": "The automated test every manufactured unit passes before it ships."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Qualify your product",
+     "url": "https://www.bluetooth.com/develop-with-bluetooth/qualify/",
+     "kind": "docs",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "The official overview: who must qualify, the Qualification Workspace tool and the fee rules."
+    },
+    {
+     "title": "Bluetooth Qualification Process quick start guide",
+     "url": "https://www.bluetooth.com/bluetooth-qualification-process-quick-start-guide/",
+     "kind": "docs",
+     "source": "Bluetooth SIG",
+     "minutes": 15,
+     "note": "Step-by-step guide to the current qualification process."
+    },
+    {
+     "title": "Radio Equipment Directive (RED)",
+     "url": "https://single-market-economy.ec.europa.eu/sectors/electrical-and-electronic-engineering-industries-eei/radio-equipment-directive-red_en",
+     "kind": "docs",
+     "source": "European Commission",
+     "minutes": 15,
+     "note": "The EU's official page for RED, including the cybersecurity delegated act."
+    },
+    {
+     "title": "Bluetooth Low Energy Fundamentals (Nordic Developer Academy)",
+     "url": "https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-3-bluetooth-le-connections/",
+     "kind": "course",
+     "source": "Nordic Semiconductor",
+     "minutes": 45,
+     "note": "Firmware-side view of connection parameters, useful context for field issues and power trade-offs."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b11-l6-q1",
+     "type": "single",
+     "question": "Your device has an FCC ID and CE marking. Marketing wants the Bluetooth logo on the box. What's still missing?",
+     "options": [
+      "Nothing, radio certification covers the Bluetooth logo",
+      "Bluetooth SIG qualification (and membership) for the product",
+      "An Apple MFi licence",
+      "A Google Fast Pair certification"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The Bluetooth trademarks require SIG membership and completing the Bluetooth Qualification Process. Regulatory radio certification is separate. MFi and Fast Pair are optional platform programs, not required for the logo."
+    },
+    {
+     "id": "b11-l6-q2",
+     "type": "single",
+     "question": "Why does using a pre-certified module reduce certification work?",
+     "options": [
+      "Modules don't emit radio waves",
+      "You can reuse the module's modular radio approval and qualified design if you follow its integration rules",
+      "Regulators exempt all Bluetooth devices",
+      "The phone's certification covers the accessory"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "A module's modular grant and qualified design can be reused when you respect its conditions (approved antenna, no RF changes). You still test the final product for unintentional emissions and label it. Modules do transmit, nothing exempts Bluetooth, and phone certifications don't cover accessories."
+    },
+    {
+     "id": "b11-l6-q3",
+     "type": "multi",
+     "question": "Which belong in a BLE end-of-line factory test? (Select all that apply.)",
+     "options": [
+      "RF check in Direct Test Mode (TX power, frequency offset, PER)",
+      "Sleep-current measurement",
+      "Injecting a unique per-device key or certificate",
+      "Running the Android app's UI tests on each unit"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "DTM RF checks, sleep current and per-device secrets are standard end-of-line steps. Running app UI tests on every unit is slow and tests the phone app, not manufacturing quality; a simple golden-central link test is used instead."
+    },
+    {
+     "id": "b11-l6-q4",
+     "type": "single",
+     "question": "Some production units disconnect much more often than others, with no firmware difference. Which root cause fits best?",
+     "options": [
+      "The app uses a different theme on those phones",
+      "Hardware variation such as poor antenna solder or a sleep crystal worse than the configured accuracy",
+      "The units have a different GATT table",
+      "The Bluetooth SIG listing expired"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Unit-to-unit variation with identical firmware points to hardware: antenna path or clock accuracy affecting timing windows. That's why the factory RF test matters. UI themes, GATT tables (same firmware) and SIG listings don't vary per unit."
+    },
+    {
+     "id": "b11-l6-q5",
+     "type": "truefalse",
+     "question": "Since 1 August 2025, many internet-connected radio products sold in the EU must meet cybersecurity requirements under the Radio Equipment Directive, with EN 18031 as the harmonised standards.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "True. The RED delegated act (Articles 3(3)(d), (e), (f)) applies from 1 August 2025, and EN 18031-1/-2/-3 were published as harmonised standards. Which products are in scope depends on their category, so check with your compliance lab."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Talking to Hardware",
+  "description": "15 questions on firmware, protocols, bulk data, DFU, provisioning and productising.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "b11-cp-q1",
+    "type": "single",
+    "question": "Which pairing of chip family and typical SDK is correct?",
+    "options": [
+     "Nordic nRF54L15: ESP-IDF with NimBLE",
+     "Espressif ESP32-C6: nRF Connect SDK with SoftDevice Controller",
+     "Nordic nRF52840: nRF Connect SDK on Zephyr",
+     "TI CC2340: Simplicity Studio"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Current Nordic parts use the nRF Connect SDK, built on Zephyr. ESP32 uses ESP-IDF (FreeRTOS, NimBLE or Bluedroid), TI uses SimpleLink, and Simplicity Studio belongs to Silicon Labs."
+   },
+   {
+    "id": "b11-cp-q2",
+    "type": "single",
+    "question": "A firmware engineer warns that supporting two connections with MTU 247 \"blows the RAM budget\". What are they really talking about?",
+    "options": [
+     "Flash wear from bigger packets",
+     "Per-connection buffers and contexts that scale with data length and connection count",
+     "The phone's RAM",
+     "The Bluetooth SIG limit on simultaneous connections"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "BLE stacks allocate buffers and connection contexts statically on most SoCs, so larger data lengths times more connections use more RAM. It isn't about flash, the phone, or a SIG limit."
+   },
+   {
+    "id": "b11-cp-q3",
+    "type": "multi",
+    "question": "Which are good reasons to add a sequence number to every request in your command channel? (Select all that apply.)",
+    "options": [
+     "Matching responses to requests",
+     "Detecting duplicate requests after a retry",
+     "Encrypting the payload",
+     "Spotting stale responses after reconnect"
+    ],
+    "answer": [
+     0,
+     1,
+     3
+    ],
+    "explanation": "Sequence numbers correlate responses, help deduplicate retries and reveal stale frames. They don't provide encryption; link-layer encryption or an application-layer secure session does."
+   },
+   {
+    "id": "b11-cp-q4",
+    "type": "single",
+    "question": "Which command is idempotent?",
+    "options": [
+     "Increase volume by one step",
+     "Dispense one treat",
+     "Set volume to 7",
+     "Append a log entry"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Setting an absolute value gives the same result no matter how often it runs. The others change state each time they're applied, so retries need request ids."
+   },
+   {
+    "id": "b11-cp-q5",
+    "type": "single",
+    "question": "MCUmgr's SMP frame payload is encoded as…",
+    "options": [
+     "Protocol Buffers",
+     "CBOR",
+     "ASCII JSON",
+     "TLV with 16-bit types"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "SMP uses an 8-byte big-endian header followed by a CBOR payload for the standard groups. Groups 64 and above may define their own encoding."
+   },
+   {
+    "id": "b11-cp-q6",
+    "type": "single",
+    "question": "For a 2 MB device-to-phone log download, which combination is best?",
+    "options": [
+     "Indications with MTU 23",
+     "Notifications with MTU 247, DLE, a short connection interval and windowed app-level ACKs",
+     "Repeated read requests with MTU 247",
+     "Write requests from the phone asking for each chunk"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Notifications fill connection events. Big MTU/DLE and short intervals raise throughput, and windowed ACKs give reliability and resume. Indications, read loops and per-chunk write requests all wait one round trip per packet."
+   },
+   {
+    "id": "b11-cp-q7",
+    "type": "truefalse",
+    "question": "Android exposes LE L2CAP connection-oriented channels via BluetoothDevice.createL2capChannel starting with Android 10 (API 29).",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "True. API 29 added createL2capChannel / createInsecureL2capChannel and BluetoothAdapter.listenUsingL2capChannel for LE CoC."
+   },
+   {
+    "id": "b11-cp-q8",
+    "type": "single",
+    "question": "On Android 13+, writeCharacteristic returns ERROR_GATT_WRITE_REQUEST_BUSY during a bulk upload. What should you do?",
+    "options": [
+     "Ignore it, the packet will be sent later",
+     "Back off briefly and retry the same chunk, pacing writes on onCharacteristicWrite",
+     "Disconnect and reconnect",
+     "Switch to indications"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "BUSY means the stack didn't accept the write. Retry after a short wait and pace subsequent writes. The packet is not queued, reconnecting is overkill, and indications go device → phone, not phone → device."
+   },
+   {
+    "id": "b11-cp-q9",
+    "type": "single",
+    "question": "In an MCUboot update, what happens if the new image is never confirmed?",
+    "options": [
+     "It becomes permanent after 24 hours",
+     "The bootloader reverts to the previous image on the next reset",
+     "The device erases both slots",
+     "The phone must re-upload the image"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Test images that aren't confirmed are swapped back on the next boot. That's the safety net against images that boot but don't work."
+   },
+   {
+    "id": "b11-cp-q10",
+    "type": "multi",
+    "question": "Which belong to a safe DFU implementation in the Android app? (Select all that apply.)",
+    "options": [
+     "Run it in a connectedDevice foreground service",
+     "Check battery level and hardware revision before starting",
+     "Rediscover services after the update",
+     "Ship the firmware signing private key inside the APK"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "A foreground service, pre-checks and service rediscovery are standard. The signing private key must never leave the build infrastructure; the device only needs the public key."
+   },
+   {
+    "id": "b11-cp-q11",
+    "type": "single",
+    "question": "In ESP-IDF 6.x, where does BLE Wi-Fi provisioning live?",
+    "options": [
+     "In the wifi_provisioning component inside ESP-IDF, unchanged",
+     "In the separate network_provisioning component (which also supports Thread)",
+     "It was removed with no replacement",
+     "In the NimBLE host"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "ESP-IDF 6.0 moved provisioning out of the core into network_provisioning, renaming APIs from wifi_prov_* to network_prov_* and adding Thread. Security 0/1 are disabled by default there."
+   },
+   {
+    "id": "b11-cp-q12",
+    "type": "single",
+    "question": "Which Matter commissioning step proves the device is a genuine, certified product?",
+    "options": [
+     "PASE",
+     "Device attestation (DAC chain to a trusted PAA)",
+     "BLE discovery with the discriminator",
+     "CASE"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Attestation verifies the Device Attestation Certificate chain. PASE proves knowledge of the setup passcode, the discriminator only selects a device, and CASE secures operational sessions afterwards."
+   },
+   {
+    "id": "b11-cp-q13",
+    "type": "truefalse",
+    "question": "Bluetooth SIG qualification and FCC/CE radio certification are the same process run by the same organisation.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "False. Qualification (Bluetooth SIG) covers spec conformance and trademark use. Regulatory certification is done for each market (FCC, ISED, CE/RED…) through accredited labs."
+   },
+   {
+    "id": "b11-cp-q14",
+    "type": "single",
+    "question": "A wearable's antenna was tuned on the bare board. In the final enclosure, range drops sharply. What's the standard fix?",
+    "options": [
+     "Increase the advertising interval",
+     "Retune the matching network in the final enclosure (and measure on-body)",
+     "Switch to indications",
+     "Lower the MTU"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Enclosures and nearby parts detune antennas. RF engineers retune the matching network in the real product and verify with chamber or on-body measurements. Protocol settings don't fix a detuned antenna."
+   },
+   {
+    "id": "b11-cp-q15",
+    "type": "single",
+    "question": "Which end-of-line test catches a unit whose battery will die in weeks instead of a year?",
+    "options": [
+     "DTM TX power test",
+     "Sleep-current measurement",
+     "GATT table dump",
+     "Bluetooth SIG listing check"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "An assembly defect that leaks current shows up as abnormal sleep current. RF tests check the radio, GATT dumps check firmware, and the SIG listing is per design, not per unit."
+   }
+  ]
+ }
+}

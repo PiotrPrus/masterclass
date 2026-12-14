@@ -1,0 +1,29 @@
+{
+ "id": "fabric",
+ "title": "Microsoft Fabric Masterclass",
+ "short": "FAB",
+ "subtitle": "Od zera do bohatera: OneLake, Lakehouse, Direct Lake i więcej",
+ "description": "Microsoft Fabric dla programisty Power BI: OneLake, \"Lakehouse\", \"Warehouse\", Data Factory, Spark, Real-Time Intelligence, \"Direct Lake\", CI/CD, bezpieczeństwo, \"capacity\" i koszty.",
+ "icon": "🧵",
+ "color": "#0EA5E9",
+ "color2": "#22C55E",
+ "welcome": "Witaj w Microsoft Fabric Masterclass. 30 minut dziennie – od zera do bohatera.",
+ "keepGoing": "Utrzymaj serię! Każda lekcja to kolejny element układanki Fabric.",
+ "glossaryTitle": "Mów językiem Fabric",
+ "blitzSubtitle": "10 szybkich pojęć. Mów językiem Fabric.",
+ "tags": ["OneLake", "Lakehouse", "Warehouse", "Direct Lake", "Power BI", "CI/CD"],
+ "levels": [
+  {"title": "Ciekawa świata", "emoji": "🌱"},
+  {"title": "Odkrywczyni OneLake", "emoji": "💧"},
+  {"title": "Mistrzyni Shortcutów", "emoji": "🔗"},
+  {"title": "Architektka Lakehouse", "emoji": "🏠"},
+  {"title": "Strażniczka Warehouse", "emoji": "🏛️"},
+  {"title": "Pilotka Pipeline'ów", "emoji": "🏭"},
+  {"title": "Zaklinaczka Sparka", "emoji": "⚡"},
+  {"title": "Łowczyni Zdarzeń", "emoji": "⏱️"},
+  {"title": "Wirtuozka Direct Lake", "emoji": "📊"},
+  {"title": "Inżynierka CI/CD", "emoji": "🔁"},
+  {"title": "Pogromczyni Throttlingu", "emoji": "💰"},
+  {"title": "Bohaterka Fabric", "emoji": "🦸‍♀️"}
+ ]
+}

@@ -1,0 +1,3071 @@
+{
+ "id": "b09",
+ "number": 9,
+ "title": "iOS Core Bluetooth & Android vs iOS",
+ "subtitle": "Apple's BLE model, its rules, and how to ship on both platforms",
+ "description": "Understand Core Bluetooth's managers, delegates and hidden details, and the rules Apple imposes on scanning, connections, background execution and pairing, including AccessorySetupKit. Compare Android and iOS head-to-head, design firmware that works for both, and choose a cross-platform strategy (KMP, Flutter, React Native or native).",
+ "icon": "🍏",
+ "color": "#A3A3A3",
+ "lessons": [
+  {
+   "id": "b09-l1",
+   "title": "The Core Bluetooth model: managers, peripherals and delegates",
+   "subtitle": "Same radio, same GATT, very different personality: meet Apple's take on BLE.",
+   "minutes": 30,
+   "objectives": [
+    "Map every Core Bluetooth class (CBCentralManager, CBPeripheral, CBService, CBCharacteristic, CBUUID) to its Android equivalent",
+    "Walk through the delegate-driven flow from powering on to reading a characteristic",
+    "Explain why iOS never shows you a MAC address and what the per-phone identifier really is",
+    "List what Core Bluetooth deliberately hides from apps and how that shapes firmware design"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "You've spent eight modules taming `BluetoothGatt`. Then the product manager says the words every Android BLE developer eventually hears: *\"...and the iPhone app ships in the same release.\"* You open Xcode, type `CBCentralManager`, and the first surprise arrives right away. There's no MAC address anywhere. No `status=133`. No `connectGatt`. Things are just... quieter.\n\nThis lesson gives you the mental model of **Core Bluetooth**, Apple's BLE framework. It runs on iOS, iPadOS, macOS, watchOS, tvOS and visionOS. The radio and GATT underneath are exactly what you learned in Modules 1-4. What's different is *who is in charge*."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The concierge hotel",
+     "text": "Android hands you the keys to the building. You can walk to any room, read the room numbers (MAC addresses), and also trip over the furniture yourself.\n\nCore Bluetooth is a concierge hotel. You tell the concierge what you want (\"find me guests wearing a Heart Rate badge\"). You get a *ticket* for each guest (a `CBPeripheral` with a UUID only your phone uses), and the concierge queues your requests and walks them over. You never learn the real room numbers, you can't rearrange the furniture, and some floors (Apple's own services) are off-limits. In return, far fewer things catch fire."
+    },
+    {
+     "type": "heading",
+     "text": "The cast of characters"
+    },
+    {
+     "type": "text",
+     "text": "Core Bluetooth has a small set of classes, and each one lines up with something you already know from Android. The big structural difference: Android spreads the central role across `BluetoothAdapter`, `BluetoothLeScanner`, `BluetoothDevice` and `BluetoothGatt`. Apple puts scanning *and* connecting into one object, the **`CBCentralManager`**, and represents each remote device as a **`CBPeripheral`**."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Core Bluetooth",
+      "Role",
+      "Closest Android equivalent"
+     ],
+     "rows": [
+      [
+       "`CBCentralManager`",
+       "Scan, connect, disconnect, report radio state",
+       "`BluetoothAdapter` + `BluetoothLeScanner` + `connectGatt`"
+      ],
+      [
+       "`CBPeripheral`",
+       "One remote device: discovery, read, write, notify",
+       "`BluetoothDevice` + `BluetoothGatt` combined"
+      ],
+      [
+       "`CBService` / `CBCharacteristic` / `CBDescriptor`",
+       "The GATT tree, discovered lazily",
+       "`BluetoothGattService` / `...Characteristic` / `...Descriptor`"
+      ],
+      [
+       "`CBUUID`",
+       "16-, 32- or 128-bit attribute UUID",
+       "`java.util.UUID` / `ParcelUuid`"
+      ],
+      [
+       "`CBPeripheralManager`",
+       "Phone acts as peripheral: advertise + GATT server",
+       "`BluetoothLeAdvertiser` + `BluetoothGattServer`"
+      ],
+      [
+       "`CBCentral`",
+       "A remote central connected to your peripheral manager",
+       "The `BluetoothDevice` passed to `BluetoothGattServerCallback`"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Who talks to whom in Core Bluetooth",
+     "caption": "Two delegates carry every event: the manager delegate for radio, scan and link events, and the peripheral delegate for GATT results.",
+     "height": 70,
+     "nodes": [
+      {
+       "id": "app",
+       "label": "Your app",
+       "sub": "owns managers, holds strong refs",
+       "x": 10,
+       "y": 50
+      },
+      {
+       "id": "cm",
+       "label": "CBCentralManager",
+       "sub": "scan · connect · state",
+       "x": 38,
+       "y": 20
+      },
+      {
+       "id": "cmd",
+       "label": "Manager delegate",
+       "sub": "didDiscover · didConnect",
+       "x": 38,
+       "y": 80
+      },
+      {
+       "id": "p",
+       "label": "CBPeripheral",
+       "sub": "one per remote device",
+       "x": 66,
+       "y": 20
+      },
+      {
+       "id": "pd",
+       "label": "Peripheral delegate",
+       "sub": "didDiscoverServices · didUpdateValue",
+       "x": 66,
+       "y": 80
+      },
+      {
+       "id": "gatt",
+       "label": "Services & chars",
+       "sub": "CBService → CBCharacteristic",
+       "x": 92,
+       "y": 50
+      }
+     ],
+     "edges": [
+      {
+       "from": "app",
+       "to": "cm",
+       "label": "calls"
+      },
+      {
+       "from": "cm",
+       "to": "cmd",
+       "label": "events",
+       "dashed": true
+      },
+      {
+       "from": "cm",
+       "to": "p",
+       "label": "hands you"
+      },
+      {
+       "from": "p",
+       "to": "pd",
+       "label": "results",
+       "dashed": true
+      },
+      {
+       "from": "p",
+       "to": "gatt",
+       "label": "discovers"
+      },
+      {
+       "from": "cmd",
+       "to": "app",
+       "label": "callbacks",
+       "dashed": true
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Delegates, queues and the poweredOn rule"
+    },
+    {
+     "type": "text",
+     "text": "Core Bluetooth is callback-driven, like Android, but it uses **delegates** rather than one big callback object. You create a `CBCentralManager` with a delegate and a **dispatch queue**. Every event arrives on that queue. That's main by default, which is fine for a demo. Real apps pass a dedicated serial queue so BLE traffic never fights the UI.\n\nThe first rule of Core Bluetooth: **do nothing until `centralManagerDidUpdateState` reports `.poweredOn`.** Creating the manager starts the radio state machine asynchronously. If you call `scanForPeripherals` before the state is powered on, iOS logs an API MISUSE warning and ignores the call. It's the iOS version of calling `startScan` with Bluetooth off."
+    },
+    {
+     "type": "code",
+     "language": "swift",
+     "title": "The smallest useful central (Swift)",
+     "code": "import CoreBluetooth\n\nfinal class BleCentral: NSObject, CBCentralManagerDelegate {\n    private var central: CBCentralManager!\n    private let heartRate = CBUUID(string: \"180D\")\n\n    override init() {\n        super.init()\n        central = CBCentralManager(delegate: self, queue: nil)\n    }\n\n    func centralManagerDidUpdateState(_ central: CBCentralManager) {\n        guard central.state == .poweredOn else { return }\n        central.scanForPeripherals(withServices: [heartRate])\n    }\n\n    func centralManager(_ central: CBCentralManager,\n                        didDiscover peripheral: CBPeripheral,\n                        advertisementData: [String: Any],\n                        rssi RSSI: NSNumber) {\n        print(\"Found \\(peripheral.identifier) rssi=\\(RSSI)\")\n    }\n}",
+     "caption": "Note the 16-bit shorthand in CBUUID(string: \"180D\"): Core Bluetooth expands it to the full Bluetooth Base UUID for you, just like the 0000180D-0000-1000-8000-00805F9B34FB you met in Module 4."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "The happy path, delegate by delegate",
+     "caption": "Every arrow is an async round trip. Your call goes in, and the answer comes back on a delegate method.",
+     "items": [
+      {
+       "label": "didUpdateState",
+       "sub": ".poweredOn → you may start"
+      },
+      {
+       "label": "didDiscover",
+       "sub": "peripheral + advertisementData + RSSI"
+      },
+      {
+       "label": "didConnect",
+       "sub": "link up, MTU already negotiated"
+      },
+      {
+       "label": "didDiscoverServices",
+       "sub": "then discoverCharacteristics(_:for:)"
+      },
+      {
+       "label": "didUpdateValue",
+       "sub": "read result or notification"
+      }
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "From power-on to your first notification",
+     "steps": [
+      {
+       "title": "1. Create the manager",
+       "text": "`CBCentralManager(delegate:queue:)`. The first time, this can trigger the Bluetooth permission prompt (Lesson 4)."
+      },
+      {
+       "title": "2. Wait for .poweredOn",
+       "text": "Other states: `.unknown`, `.resetting`, `.unsupported`, `.unauthorized`, `.poweredOff`. Show helpful UI for each."
+      },
+      {
+       "title": "3. Scan",
+       "text": "`scanForPeripherals(withServices:options:)`. Each hit arrives in `didDiscover` with a parsed `advertisementData` dictionary."
+      },
+      {
+       "title": "4. Keep a strong reference",
+       "text": "Store the `CBPeripheral` in a property *before* calling `connect`. If it's deallocated, the connection attempt silently dies. This is the #1 beginner bug."
+      },
+      {
+       "title": "5. Connect and set the delegate",
+       "text": "`central.connect(peripheral)` → `didConnect`. Set `peripheral.delegate = self` so GATT results reach you."
+      },
+      {
+       "title": "6. Discover lazily",
+       "text": "`discoverServices([uuids])` → `didDiscoverServices`, then `discoverCharacteristics(_:for:)` per service. Pass UUID lists. Discovering everything is slower and burns battery."
+      },
+      {
+       "title": "7. Subscribe",
+       "text": "`setNotifyValue(true, for: characteristic)`. Core Bluetooth writes the CCCD (0x2902) for you. Values arrive in `peripheral(_:didUpdateValueFor:error:)`."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Core Bluetooth queues GATT operations for you",
+     "text": "On Android you had to build a command queue (Module 7), because firing a second `writeCharacteristic` before the first callback returns makes it fail. Core Bluetooth queues GATT requests internally. You can call `readValue` on three characteristics back to back, and the results arrive in order.\n\nThat doesn't mean you can ignore ordering. Your *protocol* may still need \"write command, wait for notification, then write the next\". For high-speed **write without response**, check `peripheral.canSendWriteWithoutResponse` and wait for `peripheralIsReady(toSendWriteWithoutResponse:)` before you send more. That's iOS's flow-control signal."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Android: BluetoothGatt",
+      "points": [
+       "You pick the transport, PHY and `autoConnect` in `connectGatt`",
+       "One outstanding GATT operation, so you build the queue yourself",
+       "Enabling notifications = local `setCharacteristicNotification` + manual CCCD write",
+       "You call `requestMtu` yourself",
+       "Status codes as ints (133, 8, 19...)"
+      ]
+     },
+     "right": {
+      "title": "iOS: CBPeripheral",
+      "points": [
+       "One `connect(_:options:)`, and the OS picks the parameters",
+       "Requests are queued by the system",
+       "`setNotifyValue(true, for:)` writes the CCCD for you",
+       "MTU is negotiated automatically at connection",
+       "Errors as `NSError` in `CBErrorDomain` / `CBATTErrorDomain`"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "What Apple hides from you"
+    },
+    {
+     "type": "text",
+     "text": "Here's the part that changes how you design firmware. **Core Bluetooth never exposes the peripheral's Bluetooth address.** `peripheral.identifier` is a `UUID` that iOS generates *on that phone*. The same device has a different identifier on your colleague's iPhone. It can also change if the user resets network settings, or if an unbonded device rotates its private address (Module 2). In practice it stays stable on one phone for a bonded device or one with a static address. Treat it as a *local cache key*, not a global device ID."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Never use the MAC as your device identity",
+     "text": "A classic cross-platform bug: the backend links users to devices by MAC address because the Android app could read it. Then the iOS app ships and can't produce that MAC.\n\nThe fix belongs in firmware and backend design. Put a **serial number or device ID** in the advertising payload (manufacturer data or service data), or expose it in a characteristic such as the Device Information Service's Serial Number String (0x2A25). Identify devices by *data*, never by *address*."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Android lets you...",
+      "On iOS..."
+     ],
+     "rows": [
+      [
+       "Read the peer's MAC address",
+       "Only a per-phone `identifier` UUID"
+      ],
+      [
+       "See the raw advertising bytes (`ScanRecord.getBytes()`)",
+       "Only a parsed `advertisementData` dictionary"
+      ],
+      [
+       "Start pairing with `createBond()` and remove bonds (via hidden APIs)",
+       "No API: pairing is triggered by the peripheral's security requirements (Lesson 4)"
+      ],
+      [
+       "Refresh the GATT cache (hidden `refresh()`)",
+       "No API: the peripheral must send *Service Changed*"
+      ],
+      [
+       "Request connection priority, PHY and MTU",
+       "The OS decides. The accessory can only *request* parameter updates"
+      ],
+      [
+       "Talk to nearly any service",
+       "Some services are reserved by the system (for example HID, and Apple's own accessory services)"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Advertising data on iOS is a dictionary",
+     "text": "In `didDiscover` you get keys such as `CBAdvertisementDataLocalNameKey`, `CBAdvertisementDataManufacturerDataKey` (raw `Data`, starting with the 2-byte little-endian company ID), `CBAdvertisementDataServiceUUIDsKey`, `CBAdvertisementDataServiceDataKey`, `CBAdvertisementDataTxPowerLevelKey` and `CBAdvertisementDataIsConnectable`. Scan response data is merged into the same dictionary. You can't tell which packet a field came from."
+    },
+    {
+     "type": "flashcards",
+     "title": "Core Bluetooth vocabulary",
+     "cards": [
+      {
+       "front": "CBCentralManager",
+       "back": "The central-role object: radio state, scanning, connecting. Roughly BluetoothAdapter + BluetoothLeScanner + connectGatt."
+      },
+      {
+       "front": "CBPeripheral",
+       "back": "A remote device. Its methods start GATT operations, and its delegate receives the results."
+      },
+      {
+       "front": "peripheral.identifier",
+       "back": "A UUID generated by *this* iPhone for that device. Not a MAC, and different on every phone."
+      },
+      {
+       "front": "CBManagerState.poweredOn",
+       "back": "The only state in which you may scan or connect. Wait for it in centralManagerDidUpdateState."
+      },
+      {
+       "front": "setNotifyValue(_:for:)",
+       "back": "Subscribe to notifications or indications. Core Bluetooth writes the CCCD for you."
+      },
+      {
+       "front": "CBPeripheralManager",
+       "back": "The peripheral-role object: advertise and host a GATT server from the iPhone."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b09-l1-c1",
+      "type": "single",
+      "question": "An iOS teammate reports: \"I call connect(), nothing happens, no error, no didConnect, ever.\" The code creates the CBPeripheral in didDiscover and passes it straight to connect() without storing it. What is the most likely cause?",
+      "options": [
+       "iOS needs a scan response before it can connect",
+       "The CBPeripheral was deallocated because nothing held a strong reference",
+       "The central manager's queue is nil, so callbacks are dropped",
+       "The peripheral needs to be bonded first"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Core Bluetooth doesn't keep the peripheral alive for you. If no strong reference exists, the object is freed and the pending connection quietly disappears. A nil queue just means the main queue, which works fine. Bonding isn't required to connect, and scan responses don't matter for connecting."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the delegate method to the moment it fires",
+     "pairs": [
+      {
+       "left": "centralManagerDidUpdateState",
+       "right": "Radio became powered on, off, unauthorized..."
+      },
+      {
+       "left": "centralManager(_:didDiscover:...)",
+       "right": "An advertisement matched your scan"
+      },
+      {
+       "left": "centralManager(_:didConnect:)",
+       "right": "The link is up and you can start discovery"
+      },
+      {
+       "left": "peripheral(_:didDiscoverServices:)",
+       "right": "The GATT service list is ready"
+      },
+      {
+       "left": "peripheral(_:didUpdateValueFor:error:)",
+       "right": "A read finished or a notification arrived"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "iOS devs say **\"the central\"** for the `CBCentralManager` instance, and **\"we lost the peripheral reference\"** when connects silently vanish. **\"iOS doesn't give us the MAC\"** is the sentence that starts many firmware change requests: \"can you put the serial in the manufacturer data?\" You'll hear **\"the identifier changed\"** after a user resets settings, and **\"Apple filtered that service\"** when an app can't see HID. Firmware folks call the iPhone **\"the Apple central\"** when talking about Apple's parameter rules (next lesson)."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your company's Android app identifies devices by MAC and stores the MAC in the cloud for warranty claims. List the changes needed so the upcoming iOS app (and any future platform) can identify devices reliably.",
+     "answer": "1) Firmware: add a stable device ID (serial number) to manufacturer data or service data in the advertisement, and expose it via Device Information Service (Serial Number String 0x2A25) or a custom characteristic. 2) Backend: key devices by that serial, and keep MAC only as an optional Android-side hint. 3) Apps: on iOS, cache the mapping serial → peripheral.identifier locally per phone, and use retrievePeripherals(withIdentifiers:) for fast reconnects. 4) Migration: for devices already in the field without the serial in advertising, read it from the characteristic after the first connection."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Core Bluetooth: `CBCentralManager` scans and connects. `CBPeripheral` is one remote device. Two delegates carry all results.",
+      "Wait for `.poweredOn` before anything else. Keep strong references to peripherals you connect to.",
+      "The system queues GATT requests and writes the CCCD for you. Use `canSendWriteWithoutResponse` for flow control.",
+      "No MAC address: `identifier` is per-phone. Identify devices by data (serial in advertising or DIS), never by address.",
+      "Apple hides raw advertising bytes, pairing control, cache refresh and parameter control. Design firmware with that in mind."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Core Bluetooth",
+     "definition": "Apple's framework for Bluetooth Low Energy on iOS, iPadOS, macOS, watchOS, tvOS and visionOS."
+    },
+    {
+     "term": "CBCentralManager",
+     "definition": "The Core Bluetooth object that reports radio state and scans for, connects to and disconnects from peripherals."
+    },
+    {
+     "term": "CBPeripheral",
+     "definition": "Core Bluetooth's representation of a remote BLE device. You use it for discovery, reads, writes and notifications."
+    },
+    {
+     "term": "CBUUID",
+     "definition": "Core Bluetooth's type for Bluetooth UUIDs. It accepts 16-, 32- or 128-bit forms."
+    },
+    {
+     "term": "Delegate",
+     "definition": "An object that receives callbacks from another object. Core Bluetooth reports all results through manager and peripheral delegates."
+    },
+    {
+     "term": "Peripheral identifier",
+     "definition": "A UUID iOS generates for a remote device on that particular phone. It replaces the MAC address, which iOS never exposes."
+    },
+    {
+     "term": "CBManagerState",
+     "definition": "The radio state of a Core Bluetooth manager: unknown, resetting, unsupported, unauthorized, poweredOff or poweredOn."
+    },
+    {
+     "term": "CBPeripheralManager",
+     "definition": "The Core Bluetooth object that lets an Apple device advertise and host a GATT server (peripheral role)."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Core Bluetooth framework documentation",
+     "url": "https://developer.apple.com/documentation/corebluetooth",
+     "kind": "docs",
+     "source": "Apple Developer",
+     "minutes": 20,
+     "note": "The official API reference: CBCentralManager, CBPeripheral and all delegate methods."
+    },
+    {
+     "title": "Core Bluetooth Programming Guide (archived)",
+     "url": "https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/AboutCoreBluetooth/Introduction.html",
+     "kind": "docs",
+     "source": "Apple Developer",
+     "minutes": 45,
+     "note": "Old but still the clearest explanation of Apple's central and peripheral model, with best practices."
+    },
+    {
+     "title": "Apple's iOS Core Bluetooth: The Ultimate Guide",
+     "url": "https://punchthrough.com/core-bluetooth-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 30,
+     "note": "A practical walkthrough of scanning, connecting and GATT on iOS from a BLE consultancy."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b09-l1-q1",
+     "type": "single",
+     "question": "Which pair of Android objects is the closest match to a single CBPeripheral?",
+     "options": [
+      "BluetoothAdapter + BluetoothLeScanner",
+      "BluetoothDevice + BluetoothGatt",
+      "BluetoothGattServer + BluetoothLeAdvertiser",
+      "ScanResult + ScanRecord"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "CBPeripheral represents the remote device (like BluetoothDevice) and is where you start GATT operations (like BluetoothGatt). The adapter and scanner correspond to CBCentralManager. The GATT server and advertiser correspond to CBPeripheralManager."
+    },
+    {
+     "id": "b09-l1-q2",
+     "type": "single",
+     "question": "Your backend team asks the iOS developer to upload each device's MAC address, like the Android app does. What's the correct response?",
+     "options": [
+      "Read it from peripheral.identifier, which is the MAC formatted as a UUID",
+      "Read it from the advertisementData dictionary",
+      "iOS doesn't expose it. Identify devices by a serial number in advertising data or a characteristic",
+      "Ask the user to type it in from the Settings app"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Core Bluetooth never gives apps the Bluetooth address. The identifier is a UUID generated per phone, not a reformatted MAC, and the advertisement dictionary doesn't contain the address either. The robust fix is an app-level device ID provided by the firmware."
+    },
+    {
+     "id": "b09-l1-q3",
+     "type": "truefalse",
+     "question": "On iOS you must build your own command queue, because issuing a second readValue before the first completes makes it fail, just like on Android.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. Core Bluetooth queues GATT requests internally. You may still need protocol-level sequencing (send, wait for response), and you should respect canSendWriteWithoutResponse for fast unacknowledged writes, but the 'one operation at a time or it fails' rule from Android doesn't apply."
+    },
+    {
+     "id": "b09-l1-q4",
+     "type": "single",
+     "question": "An app calls scanForPeripherals right after creating CBCentralManager in viewDidLoad and finds nothing. What's wrong?",
+     "options": [
+      "Scanning requires the bluetooth-central background mode",
+      "The manager's state isn't .poweredOn yet. Start scanning from centralManagerDidUpdateState",
+      "iOS needs allowDuplicates set to true",
+      "The service UUID must be 128-bit"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The manager starts in .unknown and moves to .poweredOn asynchronously. Calls before that are ignored with an API MISUSE log. Background modes only matter in the background, allowDuplicates only affects repeated reports, and 16-bit CBUUIDs are fine."
+    },
+    {
+     "id": "b09-l1-q5",
+     "type": "multi",
+     "question": "Which of these can an Android app do that a regular iOS app using Core Bluetooth cannot? (Choose all that apply)",
+     "options": [
+      "Read the raw advertising packet bytes",
+      "Subscribe to notifications",
+      "Explicitly start bonding with a device",
+      "Choose the preferred PHY for a connection"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "iOS gives you a parsed advertisement dictionary, starts pairing only when the peripheral requires security, and picks the PHY itself. Notifications work on both platforms. On iOS, setNotifyValue even writes the CCCD for you."
+    }
+   ]
+  },
+  {
+   "id": "b09-l2",
+   "title": "Scanning and connecting on iOS: Apple's rules of the road",
+   "subtitle": "Duplicates, connections that never time out, automatic MTU, and the Accessory Design Guidelines your firmware must obey.",
+   "minutes": 30,
+   "objectives": [
+    "Use scanForPeripherals with service filters and the allow-duplicates option correctly",
+    "Explain why connect() never times out and implement your own timeout and reconnect strategy",
+    "Describe how iOS handles MTU and Data Length automatically and how to size writes",
+    "Apply Apple's Accessory Design Guidelines for connection and advertising parameters in firmware"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "A firmware engineer pings you: *\"Your iPhone app sees the sensor once and then never updates the RSSI. Also, when the sensor's battery is dead, the app shows 'Connecting...' forever. And our connection parameter request gets rejected on iPhone, but Android accepts it.\"*\n\nThree complaints, one root cause. iOS has its own rules for scanning, connecting and link parameters. None of them is a bug. They're Apple's design choices, and once you know them, all three complaints have five-minute answers."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The doorman with a guest list",
+     "text": "Picture iOS scanning as a doorman who writes down each guest **once** (\"Sensor-42 arrived\"). Unless you specifically ask \"tell me every time someone waves\", he won't report the same guest again. That's allow-duplicates.\n\nAsking the doorman to **connect** is like asking him to call you when a specific guest shows up. He'll wait at the door all night, all week, until either the guest arrives or you cancel the request. That's why `connect()` never times out."
+    },
+    {
+     "type": "heading",
+     "text": "Scanning: filters and duplicates"
+    },
+    {
+     "type": "text",
+     "text": "`scanForPeripherals(withServices:options:)` takes an optional array of `CBUUID`s. Passing `nil` finds everything, but Apple recommends passing the service UUIDs you care about. A filtered scan lets the system do the filtering in the controller, it saves battery, and it's **mandatory in the background** (Lesson 3).\n\nBy default, iOS **coalesces** discoveries: you get one `didDiscover` per peripheral, plus occasional updates. For live RSSI or changing advertising data (like a beacon broadcasting sensor values), pass `CBCentralManagerScanOptionAllowDuplicatesKey: true`. You'll get a callback for every received advertisement, but only while the app is in the foreground."
+    },
+    {
+     "type": "code",
+     "language": "swift",
+     "title": "Scan for one service, with duplicates for live RSSI",
+     "code": "let sensorService = CBUUID(string: \"6E400001-B5A3-F393-E0A9-E50E24DCCA9E\")\n\ncentral.scanForPeripherals(\n    withServices: [sensorService],\n    options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]\n)\n\n// Stop when you have what you need: scanning costs battery\nDispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in\n    self?.central.stopScan()\n}",
+     "caption": "The 128-bit UUID here is the well-known Nordic UART Service, often used in tutorials. The filter matches UUIDs in the advertisement *or* scan response."
+    },
+    {
+     "type": "barchart",
+     "title": "didDiscover callbacks in 10 s for one device advertising every 100 ms (illustrative)",
+     "caption": "With duplicates off, iOS reports a peripheral once (plus occasional updates). With duplicates on in the foreground you see most packets. In the background, duplicates are always coalesced.",
+     "bars": [
+      {
+       "label": "Duplicates off",
+       "value": 1
+      },
+      {
+       "label": "Duplicates on, foreground",
+       "value": 90
+      },
+      {
+       "label": "Duplicates on, background",
+       "value": 1
+      }
+     ],
+     "unit": "callbacks"
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Reconnecting without scanning",
+     "text": "If you've seen a device before, skip the scan. `retrievePeripherals(withIdentifiers:)` turns a saved `identifier` back into a `CBPeripheral` that you can `connect()` directly. `retrieveConnectedPeripherals(withServices:)` finds devices that are already connected to the phone, maybe by another app or the system. A scan won't show those, because a connected peripheral usually stops advertising."
+    },
+    {
+     "type": "heading",
+     "text": "connect() never times out, and that's a feature"
+    },
+    {
+     "type": "text",
+     "text": "On Android a direct `connectGatt` gives up after about 30 seconds with status 133 or 147 (Module 8). On iOS, **a pending `connect()` has no timeout.** It stays armed until the device shows up or you call `cancelPeripheralConnection`. It even survives the app going to the background.\n\nThat's powerful. A pending connect is the canonical way to *reconnect automatically when the user walks back into range*, and it costs almost nothing, because the controller does the watching. But in a foreground \"Connect\" flow, the UI has to give up at some point, so **you add your own timer**. Since iOS 17 there's also `CBConnectPeripheralOptionEnableAutoReconnect`: the system reconnects after a link drop and tells you via `didDisconnectPeripheral(...isReconnecting:...)`."
+    },
+    {
+     "type": "code",
+     "language": "swift",
+     "title": "Your own connect timeout",
+     "code": "func connect(_ peripheral: CBPeripheral) {\n    self.peripheral = peripheral            // strong reference!\n    peripheral.delegate = self\n    central.connect(peripheral, options: nil)\n\n    timeoutTask?.cancel()\n    timeoutTask = Task { @MainActor in\n        try? await Task.sleep(for: .seconds(10))\n        guard !Task.isCancelled, peripheral.state != .connected else { return }\n        central.cancelPeripheralConnection(peripheral)  // disarm it\n        onError(.connectTimeout)\n    }\n}\n\nfunc centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {\n    timeoutTask?.cancel()\n    let chunk = peripheral.maximumWriteValueLength(for: .withoutResponse)\n    print(\"Connected. Max write without response: \\(chunk) bytes\")\n    peripheral.discoverServices([sensorService])\n}",
+     "caption": "For a background 'reconnect when back in range' flow, skip the timer and leave the pending connect armed."
+    },
+    {
+     "type": "heading",
+     "text": "MTU and data length: automatic"
+    },
+    {
+     "type": "text",
+     "text": "There's no `requestMtu` on iOS. When a connection comes up, iOS runs the **ATT MTU exchange** and turns on **Data Length Extension** by itself, if the accessory supports them. You find out the result by asking `peripheral.maximumWriteValueLength(for: .withoutResponse)`. That's the usable payload, which is ATT MTU minus 3.\n\nThe exact number depends on the iPhone model and iOS version. For years 185 bytes (MTU 185 → 182 payload) was the familiar value, and newer devices often allow more. **Never hard-code it.** Ask at runtime and chunk your data to that size. Your firmware must accept the MTU exchange that the *iPhone* starts. It can't rely on being the one that asks."
+    },
+    {
+     "type": "heading",
+     "text": "Connection parameters: Apple decides, firmware requests"
+    },
+    {
+     "type": "text",
+     "text": "As you learned in Module 3, the central picks the connection interval, and the peripheral can only *ask* for different values (L2CAP Connection Parameter Update Request or the LL procedure). Android usually accepts most sane requests. iOS checks each request against the rules in Apple's **Accessory Design Guidelines for Apple Devices** (the Bluetooth chapter). If a request breaks a rule, it gets **rejected** and you keep the default, which is typically around 30 ms on iPhones."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Apple's rule for parameter requests",
+      "Why it matters"
+     ],
+     "rows": [
+      [
+       "Interval Min ≥ 15 ms, and a multiple of 15 ms",
+       "The Bluetooth spec allows 7.5 ms, but iOS doesn't (except BLE HID: down to 11.25 ms)"
+      ],
+      [
+       "Interval Max ≥ Interval Min + 15 ms, or Min = Max = 15 ms",
+       "Give the iPhone room to schedule around Wi-Fi and other links"
+      ],
+      [
+       "Peripheral latency ≤ 30 intervals",
+       "Lets a sensor skip events to save power, within limits"
+      ],
+      [
+       "Supervision timeout between 2 s and 6 s",
+       "Shorter or longer values get rejected"
+      ],
+      [
+       "Interval Max × (latency + 1) ≤ 2 s",
+       "The device must listen at least every 2 seconds"
+      ],
+      [
+       "Timeout > Interval Max × (latency + 1) × 3",
+       "At least three chances to hear the device before the link is declared lost"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Turning a rejected request into an accepted one",
+     "text": "Firmware asks for interval 7.5-15 ms, latency 0, timeout 1 s for a fast data dump. Android says yes. iOS says no on three counts: the minimum is below 15 ms, it isn't a multiple of 15, and the timeout is under 2 s.\n\nA compliant request: **Min 15 ms, Max 30 ms, latency 0, timeout 4 s.** Note that if you ask for exactly Min = Max = 15 ms, Apple notes some devices may use 30 ms anyway to balance power. Request *ranges*, then measure."
+    },
+    {
+     "type": "barchart",
+     "title": "Shortest connection interval by context",
+     "caption": "Core spec minimum vs. what an iPhone grants. The HID exception exists for keyboards and mice, not for your data logger.",
+     "bars": [
+      {
+       "label": "BLE spec minimum",
+       "value": 7.5
+      },
+      {
+       "label": "iOS, BLE HID accessory",
+       "value": 11.25
+      },
+      {
+       "label": "iOS, any other accessory",
+       "value": 15
+      },
+      {
+       "label": "Typical iOS default",
+       "value": 30
+      }
+     ],
+     "unit": "ms"
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Advertising intervals Apple recommends",
+     "text": "The same guidelines suggest that an accessory advertise at **20 ms for the first 30 seconds** (fast discovery right after power-on or disconnect). After that it should drop to one of Apple's tuned longer intervals, such as **152.5, 211.25, 318.75, 417.5, 546.25, 760, 852.5, 1022.5 or 1285 ms**. Those odd values were chosen to line up well with iOS's scan windows. Android doesn't care, so using them costs nothing."
+    },
+    {
+     "type": "order",
+     "title": "A robust iOS connect flow",
+     "prompt": "Put the steps of a production-quality foreground connection in order.",
+     "items": [
+      "Wait for .poweredOn",
+      "Scan with a service UUID filter, or retrieve a known peripheral",
+      "Store a strong reference and set the peripheral delegate",
+      "Call connect() and start your own timeout",
+      "In didConnect: cancel the timeout and read maximumWriteValueLength",
+      "Discover only the services and characteristics you need"
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b09-l2-c1",
+      "type": "single",
+      "question": "Firmware requests: Interval Min 20 ms, Interval Max 40 ms, latency 4, supervision timeout 3 s. Does it follow Apple's rules?",
+      "options": [
+       "Yes, all values are within range",
+       "No: Interval Min must be a multiple of 15 ms",
+       "No: latency must be 0 on iOS",
+       "No: the supervision timeout must be at least 6 s"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "20 ms is above 15 ms but isn't a multiple of 15, so iOS rejects it. A valid choice would be Min 15 or 30 ms. Latency up to 30 is allowed, and a 2-6 s timeout is allowed. Also check: Max × (latency + 1) = 40 × 5 = 200 ms ≤ 2 s, and 200 ms × 3 = 600 ms < 3 s, so the other rules pass."
+     }
+    },
+    {
+     "type": "flashcards",
+     "title": "iOS scan and connect knobs",
+     "cards": [
+      {
+       "front": "CBCentralManagerScanOptionAllowDuplicatesKey",
+       "back": "Report every advertisement (foreground only), not one per peripheral. Costs battery."
+      },
+      {
+       "front": "retrievePeripherals(withIdentifiers:)",
+       "back": "Turn a saved identifier back into a CBPeripheral, so you can connect without scanning."
+      },
+      {
+       "front": "retrieveConnectedPeripherals(withServices:)",
+       "back": "Find devices already connected to the phone (by the system or another app)."
+      },
+      {
+       "front": "cancelPeripheralConnection(_:)",
+       "back": "Disconnect, or disarm a pending connect. The only way a connect attempt ends besides success."
+      },
+      {
+       "front": "maximumWriteValueLength(for:)",
+       "back": "Usable bytes per write. For .withoutResponse it's ATT MTU minus 3."
+      },
+      {
+       "front": "CBConnectPeripheralOptionEnableAutoReconnect",
+       "back": "iOS 17+: the system reconnects after link loss and reports isReconnecting."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "You'll hear **\"iOS only gives us 15 ms\"** in throughput discussions, and **\"that request isn't Apple-compliant\"** when firmware parameter updates fail on iPhone. People call a pending connect **\"a background connect\"** or **\"leaving a connect armed\"**. **\"Check the ADG\"** (Accessory Design Guidelines) is firmware-speak for \"Apple has a rule about that\". When an iOS dev says **\"MTU is 185\"**, they usually mean `maximumWriteValueLength` returned 182 and they did the +3 in their head."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your product needs to download a 2 MB log from the device as fast as possible on both platforms. Which firmware and app decisions follow from this lesson?",
+     "answer": "Firmware: request Apple-compliant parameters (e.g. Min 15 ms / Max 30 ms, latency 0, timeout 4-6 s), support DLE and accept any MTU the central starts. Use notifications or write-without-response for bulk data and handle whatever MTU you get. App: on iOS read maximumWriteValueLength after connect and chunk to it, use canSendWriteWithoutResponse / peripheralIsReady for flow control, and don't hard-code 185 or 247. On Android, call requestMtu and requestConnectionPriority(HIGH). Measure on real iPhones: throughput will differ from Android, and that's expected."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Filter scans by service UUID. Use allow-duplicates only when you need live RSSI or changing advertising data, and only in the foreground.",
+      "Use retrievePeripherals / retrieveConnectedPeripherals to reconnect without scanning.",
+      "connect() never times out: add your own timer in foreground flows, and keep it armed for background reconnects.",
+      "MTU and DLE are automatic. Size writes with maximumWriteValueLength(for:).",
+      "Firmware must follow Apple's parameter rules (≥ 15 ms, multiple of 15, 2-6 s timeout, latency ≤ 30...) or iOS rejects the request."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Allow duplicates",
+     "definition": "A Core Bluetooth scan option that reports every received advertisement instead of one per peripheral. It works only in the foreground."
+    },
+    {
+     "term": "Coalescing",
+     "definition": "iOS merging repeated discoveries of the same peripheral into a single callback to save power."
+    },
+    {
+     "term": "Pending connection",
+     "definition": "An iOS connect request that stays armed until the device appears or the app cancels it. It never times out."
+    },
+    {
+     "term": "maximumWriteValueLength",
+     "definition": "A CBPeripheral method that returns the largest payload for a given write type. For write without response it equals ATT MTU minus 3."
+    },
+    {
+     "term": "Accessory Design Guidelines (ADG)",
+     "definition": "Apple's document of requirements for accessories, including Bluetooth LE connection and advertising parameter rules."
+    },
+    {
+     "term": "Connection Parameter Update Request",
+     "definition": "The peripheral's request to the central for a new interval, latency and timeout. iOS rejects requests that break Apple's rules."
+    },
+    {
+     "term": "retrievePeripherals(withIdentifiers:)",
+     "definition": "A CBCentralManager method that returns CBPeripheral objects for known identifiers, so you can connect without scanning."
+    }
+   ],
+   "resources": [
+    {
+     "title": "QA1931: Using the correct Bluetooth LE advertising and connection parameters",
+     "url": "https://developer.apple.com/library/archive/qa/qa1931/_index.html",
+     "kind": "docs",
+     "source": "Apple Developer",
+     "minutes": 10,
+     "note": "Apple's short note on why parameter requests get rejected and where the rules live."
+    },
+    {
+     "title": "Accessory Design Guidelines for Apple Devices (PDF)",
+     "url": "https://developer.apple.com/accessories/Accessory-Design-Guidelines.pdf",
+     "kind": "docs",
+     "source": "Apple Developer",
+     "minutes": 30,
+     "note": "Read the Bluetooth chapter: connection parameters, advertising intervals, MTU and more."
+    },
+    {
+     "title": "iOS BLE Scanning: Building Reliable Core Bluetooth Discovery",
+     "url": "https://punchthrough.com/ios-ble-scanning-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 20,
+     "note": "Hands-on scanning advice, including duplicates and why scans come back empty."
+    },
+    {
+     "title": "Maximizing BLE Throughput on iOS and Android",
+     "url": "https://punchthrough.com/maximizing-ble-throughput-on-ios-and-android/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 20,
+     "note": "How MTU, DLE and connection intervals add up on each platform."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b09-l2-q1",
+     "type": "single",
+     "question": "A fitness app shows a live signal-strength bar for nearby sensors in its pairing screen, but the RSSI never changes after the first discovery. What fixes it?",
+     "options": [
+      "Scan with nil services",
+      "Pass CBCentralManagerScanOptionAllowDuplicatesKey: true while the screen is in the foreground",
+      "Call readRSSI() on each discovered peripheral without connecting",
+      "Enable the bluetooth-central background mode"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "By default iOS coalesces discoveries. Allow-duplicates gives you every advertisement, and therefore fresh RSSI, in the foreground. readRSSI() needs a connection, nil services doesn't change coalescing, and background modes make coalescing stricter, not looser."
+    },
+    {
+     "id": "b09-l2-q2",
+     "type": "single",
+     "question": "Your device is switched off. The iOS app calls connect() on its saved CBPeripheral. What happens?",
+     "options": [
+      "didFailToConnect fires after about 30 seconds with a timeout error",
+      "The call throws immediately because the device isn't advertising",
+      "The connect stays pending indefinitely until the device appears or the app cancels it",
+      "iOS automatically scans and gives up after 10 seconds"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Core Bluetooth connection attempts don't time out. That's ideal for reconnecting when the device returns, but in a foreground flow you must add your own timer and call cancelPeripheralConnection."
+    },
+    {
+     "id": "b09-l2-q3",
+     "type": "single",
+     "question": "Which way of sizing BLE writes on iOS is correct?",
+     "options": [
+      "Hard-code 20 bytes, the ATT default",
+      "Hard-code 244 bytes because iPhones support DLE",
+      "Call peripheral.maximumWriteValueLength(for:) after connecting and chunk to that size",
+      "Call requestMtu(517) and wait for the callback"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "iOS negotiates the MTU itself, and the result varies by device and OS version. maximumWriteValueLength gives the real limit. 20 bytes wastes throughput, 244 may be too large, and requestMtu is an Android API."
+    },
+    {
+     "id": "b09-l2-q4",
+     "type": "multi",
+     "question": "Which connection parameter requests would iOS reject under Apple's guidelines? (Choose all that apply)",
+     "options": [
+      "Min 7.5 ms, Max 15 ms, latency 0, timeout 4 s (not HID)",
+      "Min 15 ms, Max 30 ms, latency 0, timeout 4 s",
+      "Min 30 ms, Max 60 ms, latency 40, timeout 6 s",
+      "Min 15 ms, Max 30 ms, latency 0, timeout 1 s"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "7.5 ms is below 15 ms (allowed only for HID down to 11.25 ms). Latency 40 is above the limit of 30. A 1 s timeout is below the 2 s minimum. Min 15 / Max 30 / latency 0 / 4 s is a textbook compliant request."
+    },
+    {
+     "id": "b09-l2-q5",
+     "type": "truefalse",
+     "question": "retrieveConnectedPeripherals(withServices:) can find a device that the system or another app is already connected to, even though it no longer appears in scans.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "True. Many peripherals stop advertising once connected, so scanning won't find them. Retrieving already-connected peripherals by service UUID is the standard way to attach your app to an existing link."
+    }
+   ]
+  },
+  {
+   "id": "b09-l3",
+   "title": "Background BLE on iOS: what really works",
+   "subtitle": "Background modes, state restoration, the overflow area, and how to stay connected when your app is asleep.",
+   "minutes": 30,
+   "objectives": [
+    "Configure bluetooth-central and bluetooth-peripheral background modes and know what changes in the background",
+    "Explain state preservation and restoration and the TN3115 relaunch rules, including force quit",
+    "Describe the advertising 'overflow area' and why background iOS peripherals are hard to find from Android",
+    "Choose a realistic background strategy for a connected product"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "The demo went great. Then a beta tester writes: *\"Steps only sync when I open the app.\"* On Android you'd reach for a foreground service with type `connectedDevice` and a notification (Module 6), and your process would keep running. **iOS has no equivalent.** Apps get suspended within seconds of leaving the screen, and there's no notification you can show to stay alive.\n\nInstead, iOS gives you something cleverer. The *system* keeps watching Bluetooth on your behalf and wakes your app briefly when something you asked for happens. Learn to work with that model and background BLE on iOS becomes very reliable. Fight it and you'll lose every time."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The night porter",
+     "text": "Your app is a hotel guest who goes to sleep. Before bed, it leaves instructions with the night porter (the iOS Bluetooth daemon): \"wake me if Sensor-42 sends a notification\" or \"wake me when it comes back in range\".\n\nThe porter watches all night at almost no cost. When the event happens, he knocks, and you get about **10 seconds** to handle it before you're expected back asleep. If you checked out of the hotel completely (the user force-quit the app), the porter doesn't knock at all."
+    },
+    {
+     "type": "heading",
+     "text": "Step 1: declare the background modes"
+    },
+    {
+     "type": "text",
+     "text": "In **Info.plist**, add `UIBackgroundModes` with `bluetooth-central` (your app is a central: scans, connects, receives notifications) and/or `bluetooth-peripheral` (your app advertises or serves GATT). Without these, Core Bluetooth events are queued while you're suspended and only delivered when the user brings the app back. You also need the usage string `NSBluetoothAlwaysUsageDescription` (Lesson 4)."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Info.plist essentials for a background central",
+     "code": "<key>UIBackgroundModes</key>\n<array>\n    <string>bluetooth-central</string>\n</array>\n<key>NSBluetoothAlwaysUsageDescription</key>\n<string>Connects to your sensor to sync your workouts.</string>",
+     "caption": "App Review checks that you actually use the background mode you declare. Don't add bluetooth-peripheral 'just in case'."
+    },
+    {
+     "type": "heading",
+     "text": "What changes when your central is in the background"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Behaviour",
+      "Foreground",
+      "Background (bluetooth-central)"
+     ],
+     "rows": [
+      [
+       "Scan with `nil` services",
+       "Works",
+       "Finds nothing: you **must** list service UUIDs"
+      ],
+      [
+       "Allow-duplicates option",
+       "Every packet reported",
+       "Ignored: discoveries are coalesced"
+      ],
+      [
+       "Scan duty cycle",
+       "Fast",
+       "Slower, so discovery can take much longer"
+      ],
+      [
+       "Connected peripheral sends a notification",
+       "Delivered immediately",
+       "App woken briefly (about 10 s) to handle it"
+      ],
+      [
+       "Pending connect() to a device that returns",
+       "Connects",
+       "Connects and wakes the app in `didConnect`"
+      ],
+      [
+       "Disconnection",
+       "Delegate called",
+       "App woken to handle `didDisconnectPeripheral`"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "The pending connect is your best background tool",
+     "text": "Since `connect()` never times out (Lesson 2), the most battery-efficient way to say \"reconnect when the user gets home\" is to call `connect()` and simply leave it. The Bluetooth controller watches for the device's advertisements in hardware. When the device appears, iOS connects and wakes your app. No scanning, no timers, no wasted battery. Many reliable iOS BLE products are built on exactly this pattern plus notifications."
+    },
+    {
+     "type": "heading",
+     "text": "When iOS kills your app: state preservation and restoration"
+    },
+    {
+     "type": "text",
+     "text": "Being suspended is fine, because events wake you. But iOS also **terminates** suspended apps when it needs memory. Without help, your pending connects and subscriptions would die with the process. **State preservation and restoration** fixes this. Create your `CBCentralManager` with a **restore identifier**, and iOS keeps your Bluetooth state alive after the process dies. When a relevant event happens, iOS **relaunches your app in the background** and hands you the preserved state in `centralManager(_:willRestoreState:)`."
+    },
+    {
+     "type": "code",
+     "language": "swift",
+     "title": "Opting in to state restoration",
+     "code": "central = CBCentralManager(\n    delegate: self,\n    queue: bleQueue,\n    options: [CBCentralManagerOptionRestoreIdentifierKey: \"com.example.sensor.central\"]\n)\n\nfunc centralManager(_ central: CBCentralManager,\n                    willRestoreState dict: [String: Any]) {\n    let restored = dict[CBCentralManagerRestoredStatePeripheralsKey]\n        as? [CBPeripheral] ?? []\n    for peripheral in restored {\n        peripheral.delegate = self          // re-attach!\n        peripherals[peripheral.identifier] = peripheral\n    }\n    // Scans that were running: CBCentralManagerRestoredStateScanServicesKey\n}",
+     "caption": "Create the manager with the same identifier early in app launch (e.g. in the app delegate), because restoration happens before any UI exists."
+    },
+    {
+     "type": "diagram",
+     "kind": "cycle",
+     "title": "The background life of a BLE app",
+     "caption": "Your code only runs in short bursts. The system does the waiting.",
+     "items": [
+      {
+       "label": "App running",
+       "sub": "connects, subscribes, arms connects"
+      },
+      {
+       "label": "Suspended",
+       "sub": "system keeps the BLE state"
+      },
+      {
+       "label": "Terminated by iOS",
+       "sub": "memory pressure, state preserved"
+      },
+      {
+       "label": "BLE event",
+       "sub": "notification, connect, disconnect"
+      },
+      {
+       "label": "Relaunched in background",
+       "sub": "willRestoreState, then delegate call"
+      }
+     ],
+     "center": "iOS Bluetooth daemon"
+    },
+    {
+     "type": "heading",
+     "text": "The relaunch rules (TN3115)"
+    },
+    {
+     "type": "text",
+     "text": "Restoration isn't magic. Apple's technote **TN3115** lists when iOS will and won't relaunch your app. The most important line: **if the user force-quits the app** (swipes it away in the app switcher), iOS treats that as \"the user wants this app stopped\" and won't relaunch it for Bluetooth events. Also, your app is relaunched only if it was actually waiting for something: a scan, a pending connect, a subscribed characteristic or, for peripherals, active advertising."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "What happened",
+      "Relaunched for BLE events?"
+     ],
+     "rows": [
+      [
+       "iOS terminated the app (memory) or it crashed",
+       "Yes"
+      ],
+      [
+       "User force-quit the app",
+       "No. iOS 26 note: relaunch support is tied to apps that set up accessories with AccessorySetupKit"
+      ],
+      [
+       "Bluetooth toggled off/on in Settings",
+       "No"
+      ],
+      [
+       "Bluetooth toggled in Control Center",
+       "Yes, with the same iOS 26 AccessorySetupKit note"
+      ],
+      [
+       "Phone rebooted",
+       "Yes, but only after the user unlocks it for the first time"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Test restoration the right way",
+     "text": "Swiping your app away to \"simulate\" a kill is a **force quit**, which is exactly the case that *doesn't* relaunch. Developers lose days to this. To test real restoration, let the system terminate the app. For example, stop it from Xcode's debugger while it's backgrounded, or use a test build that calls `kill(getpid(), SIGKILL)` after backgrounding. Then trigger a BLE event and watch the device log."
+    },
+    {
+     "type": "heading",
+     "text": "iOS as a peripheral in the background: the overflow area"
+    },
+    {
+     "type": "text",
+     "text": "If your iPhone app *advertises* with `CBPeripheralManager` (say, phone-to-phone presence), the background rules are harsher. In the foreground you can advertise only a local name and service UUIDs, never arbitrary manufacturer data. In the background, **the local name isn't advertised at all**, and your service UUIDs move into a special **\"overflow area\"**: an Apple-specific encoding inside manufacturer data. Only **iOS devices explicitly scanning for that UUID** can match it. A standard Android scan filter on the service UUID won't see it."
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Why your Android-to-iPhone presence feature fails at night",
+     "text": "Team builds \"detect nearby colleagues\". The iPhone app advertises service UUID X, and the Android app scans with `ScanFilter.setServiceUuid(X)`. It works at the desk. After the iPhone screen locks, Android finds nothing. The iPhone app was backgrounded, so UUID X moved into the overflow area and the Android filter can't match it. Real-world fixes include using a connectable foreground mode, letting the iPhone be the *scanner* instead, or using a backend-assisted design."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Background tactic",
+      "Verdict"
+     ],
+     "rows": [
+      [
+       "Pending connect + notifications + state restoration",
+       "Works well. This is the backbone of most connected products"
+      ],
+      [
+       "Scanning with service UUID filter in background",
+       "Works, but slowly. Fine for 'eventually', bad for 'instantly'"
+      ],
+      [
+       "Continuous unfiltered background scan",
+       "Doesn't work"
+      ],
+      [
+       "iBeacon region monitoring (Core Location) as a wake-up trigger",
+       "Works, even after termination. Needs location permission (beacons: Module 2)"
+      ],
+      [
+       "Keep the app alive with silent audio or timers",
+       "Against App Review rules. Don't"
+      ],
+      [
+       "Android-style long-running service",
+       "Doesn't exist on iOS"
+      ]
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "Recipe: a sensor that syncs while the phone stays in a pocket",
+     "steps": [
+      {
+       "title": "Foreground setup",
+       "text": "User pairs the sensor. You save its `identifier`, subscribe to a 'data ready' characteristic and keep the link."
+      },
+      {
+       "title": "Opt in to restoration",
+       "text": "Central manager created at launch with a restore identifier. `bluetooth-central` declared."
+      },
+      {
+       "title": "Link drops",
+       "text": "You get `didDisconnectPeripheral` (woken briefly) and immediately call `connect()` again, leaving it pending."
+      },
+      {
+       "title": "App is terminated by iOS",
+       "text": "No problem. The pending connect and subscription are preserved by the system."
+      },
+      {
+       "title": "Sensor returns",
+       "text": "iOS connects, relaunches your app, calls `willRestoreState`, then `didConnect`. You re-discover and sync within the time budget."
+      },
+      {
+       "title": "Long sync?",
+       "text": "If the transfer won't fit in about 10 seconds, sync in pieces: each notification wakes you again. Or defer the bulk transfer to the next time the user opens the app."
+      }
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Match the background concept to its meaning",
+     "pairs": [
+      {
+       "left": "bluetooth-central",
+       "right": "Info.plist background mode for scanning and connected-central events"
+      },
+      {
+       "left": "Restore identifier",
+       "right": "Opts a manager into state preservation and restoration"
+      },
+      {
+       "left": "willRestoreState",
+       "right": "Delegate call that hands back preserved peripherals after relaunch"
+      },
+      {
+       "left": "Overflow area",
+       "right": "Where a backgrounded iOS peripheral's service UUIDs are hidden"
+      },
+      {
+       "left": "TN3115",
+       "right": "Apple technote listing when apps are relaunched for BLE"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b09-l3-c1",
+      "type": "single",
+      "question": "QA reports: 'Background reconnection doesn't work: I swipe the app away, walk out of range and back in, and it never syncs.' What's your first answer?",
+      "options": [
+       "Add bluetooth-peripheral to UIBackgroundModes",
+       "Swiping the app away is a force quit, which disables Bluetooth relaunch. Retest with a system termination",
+       "Increase the scan interval",
+       "iOS can only reconnect to bonded devices"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Per TN3115, a user force quit stops iOS from relaunching the app for Bluetooth events (iOS 26 adds an AccessorySetupKit-specific note). The test method is the bug. The peripheral background mode is for advertising, scanning isn't involved in a pending connect, and bonding isn't required."
+     }
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "iOS developers say **\"we're relying on state restoration\"** or just **\"restoration\"**. **\"Did they force-quit it?\"** is the first support question for any \"doesn't sync in background\" ticket. **\"Leave a connect pending\"** and **\"armed connect\"** mean the same thing. Firmware engineers learn the phrase **\"overflow area\"** the hard way, usually right after asking why Android can't see the iPhone. Android devs on the team will ask **\"what's the iOS version of a foreground service?\"**, and the honest answer is: \"there isn't one, we design around events\"."
+    },
+    {
+     "type": "reflect",
+     "prompt": "A smart lock must unlock when the owner walks up, even if the iPhone app hasn't been opened for days. Sketch an iOS-friendly design.",
+     "answer": "Make it event-driven. After setup, keep a pending connect to the lock (and/or use the lock's iBeacon advertisement with Core Location region monitoring as a wake-up trigger). Enable bluetooth-central and state restoration so iOS can relaunch the app when the lock comes into range. On wake-up, run a short authenticated unlock exchange within the ~10 s budget, using app-level crypto (Module 5). Educate users that force-quitting disables auto-unlock, and consider AccessorySetupKit for setup, since iOS 26 ties some relaunch behaviour to it. Never depend on continuous background scanning."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "iOS has no foreground service. The system watches Bluetooth for you and wakes your app for about 10 s per event.",
+      "Declare bluetooth-central / bluetooth-peripheral. In the background you must filter scans by service, and duplicates are coalesced.",
+      "A pending connect plus notifications is the most reliable and battery-friendly background pattern.",
+      "State restoration (restore identifier + willRestoreState) survives termination by iOS, but not a user force quit (see TN3115).",
+      "Backgrounded iOS peripherals drop the local name and hide service UUIDs in the overflow area, which other platforms can't easily match."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "bluetooth-central",
+     "definition": "A UIBackgroundModes value that lets a Core Bluetooth central app receive scan, connection and notification events while in the background."
+    },
+    {
+     "term": "bluetooth-peripheral",
+     "definition": "A UIBackgroundModes value that lets an app keep advertising and serving GATT while in the background."
+    },
+    {
+     "term": "State preservation and restoration",
+     "definition": "A Core Bluetooth feature: the system keeps your BLE state after iOS terminates the app and relaunches it in the background when a relevant event occurs."
+    },
+    {
+     "term": "Restore identifier",
+     "definition": "The string passed in CBCentralManagerOptionRestoreIdentifierKey. It opts a manager into restoration and identifies it on relaunch."
+    },
+    {
+     "term": "willRestoreState",
+     "definition": "The delegate method called on relaunch with the preserved peripherals, scan services and options."
+    },
+    {
+     "term": "Force quit",
+     "definition": "The user swiping an app away in the app switcher. iOS then doesn't relaunch it for Bluetooth events (with an iOS 26 AccessorySetupKit nuance)."
+    },
+    {
+     "term": "Overflow area",
+     "definition": "An Apple-specific region of the advertisement where a backgrounded iOS peripheral's service UUIDs are placed. Only iOS scanners looking for that UUID can match it."
+    },
+    {
+     "term": "TN3115",
+     "definition": "Apple technote 'Bluetooth State Restoration app relaunch rules', which lists when iOS relaunches an app for BLE events."
+    }
+   ],
+   "resources": [
+    {
+     "title": "TN3115: Bluetooth State Restoration app relaunch rules",
+     "url": "https://developer.apple.com/documentation/technotes/tn3115-bluetooth-state-restoration-app-relaunch-rules",
+     "kind": "docs",
+     "source": "Apple Developer",
+     "minutes": 5,
+     "note": "The authoritative table of when iOS will and won't relaunch your app, updated for iOS 26."
+    },
+    {
+     "title": "Core Bluetooth Background Processing for iOS Apps",
+     "url": "https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/CoreBluetoothBackgroundProcessingForIOSApps/PerformingTasksWhileYourAppIsInTheBackground.html",
+     "kind": "docs",
+     "source": "Apple Developer",
+     "minutes": 25,
+     "note": "Background modes, the overflow area, the 10-second budget and state restoration explained by Apple."
+    },
+    {
+     "title": "WWDC17: What's New in Core Bluetooth",
+     "url": "https://developer.apple.com/videos/play/wwdc2017/712/",
+     "kind": "video",
+     "source": "Apple WWDC",
+     "minutes": 40,
+     "note": "Covers background execution, L2CAP channels and best practices from the Core Bluetooth team."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b09-l3-q1",
+     "type": "single",
+     "question": "Your iOS app scans with scanForPeripherals(withServices: nil) and works in the foreground, but finds nothing once backgrounded. Why?",
+     "options": [
+      "Background scanning requires allow-duplicates",
+      "In the background iOS only delivers results for scans that specify service UUIDs",
+      "Background scanning is impossible on iOS",
+      "The app needs the bluetooth-peripheral mode"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Background scans must list service UUIDs. An unfiltered scan returns nothing. Background scanning is possible (slower, coalesced) with the bluetooth-central mode. Allow-duplicates is ignored in the background, and bluetooth-peripheral is for advertising."
+    },
+    {
+     "id": "b09-l3-q2",
+     "type": "single",
+     "question": "Which is the most battery-efficient way for an iOS app to reconnect when a known device comes back into range?",
+     "options": [
+      "Run a background scan every minute with a timer",
+      "Leave a pending connect() on the known peripheral and opt in to state restoration",
+      "Play silent audio to stay alive and scan continuously",
+      "Ask the user to open the app"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "A pending connect is watched by the controller at very low cost, and restoration makes it survive termination. Timers don't run in a suspended app, silent audio violates App Review rules, and asking the user isn't a technical solution."
+    },
+    {
+     "id": "b09-l3-q3",
+     "type": "truefalse",
+     "question": "If iOS terminates your app for memory while it has a pending connect, and the app opted into state restoration, iOS can relaunch it in the background when the device connects.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "True. That's exactly what state preservation and restoration is for: the system keeps the pending connect and relaunches the app, calling willRestoreState and then the relevant delegate method."
+    },
+    {
+     "id": "b09-l3-q4",
+     "type": "single",
+     "question": "An Android app scans with a ScanFilter for service UUID X, advertised by an iPhone app using CBPeripheralManager. It works until the iPhone locks its screen. Why?",
+     "options": [
+      "iPhones stop advertising completely in the background",
+      "In the background, iOS moves service UUIDs into the overflow area, which a standard service UUID filter won't match",
+      "Android filters only work with 16-bit UUIDs",
+      "The iPhone switched to extended advertising"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Backgrounded iOS peripherals keep advertising but drop the local name and place service UUIDs into an Apple-specific overflow area. Only iOS devices explicitly scanning for that UUID can match it."
+    },
+    {
+     "id": "b09-l3-q5",
+     "type": "multi",
+     "question": "According to TN3115, in which situations will iOS NOT relaunch an app for Bluetooth events? (Choose all that apply)",
+     "options": [
+      "The user force-quit the app (outside the iOS 26 AccessorySetupKit case)",
+      "The user toggled Bluetooth off and on in Settings",
+      "iOS terminated the app due to memory pressure",
+      "The app crashed"
+     ],
+     "answer": [
+      0,
+      1
+     ],
+     "explanation": "Force quit and a Bluetooth toggle in Settings both prevent relaunch. Termination by the system and crashes are exactly the cases where restoration relaunches the app."
+    }
+   ]
+  },
+  {
+   "id": "b09-l4",
+   "title": "iOS pairing, privacy prompts, MFi and AccessorySetupKit",
+   "subtitle": "Who asks the user what, when, and how iOS 18's AccessorySetupKit rewrote onboarding.",
+   "minutes": 30,
+   "objectives": [
+    "Explain the iOS Bluetooth permission (NSBluetoothAlwaysUsageDescription, CBManager.authorization) and when the prompt appears",
+    "Describe how pairing is triggered on iOS and why apps can't start or remove bonds with Core Bluetooth",
+    "Know when an accessory needs Apple's MFi Program and when plain BLE is enough",
+    "Use AccessorySetupKit (iOS 18+) concepts: session, picker, discovery descriptor, accessory events, and compare it with Android's Companion Device Manager"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Count the pop-ups. A user installs your app and taps \"Add device\". iOS asks: *\"Allow 'Acme' to find Bluetooth devices?\"* They connect, and iOS asks: *\"Bluetooth Pairing Request: 'Acme Sensor' would like to pair with your iPhone.\"* If you also do Wi-Fi provisioning, there's a Local Network prompt too. Three system dialogs before the user has seen any value. Onboarding conversion drops with each one.\n\nThis lesson is about those prompts: where they come from, what you control, and how **AccessorySetupKit** (iOS 18) collapses them into one native, privacy-preserving picker."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The building pass vs. the master key",
+     "text": "The classic Bluetooth permission is a **master key**: once granted, your app may scan for *every* Bluetooth device in the building. People reasonably worry about that, because scanning can be used for tracking.\n\nAccessorySetupKit is a **visitor pass for one specific room**. The system shows the user a picker of matching accessories, the user taps *their* device, and your app gets access to that accessory only. No master key requested, no scary prompt."
+    },
+    {
+     "type": "heading",
+     "text": "The Bluetooth permission on iOS"
+    },
+    {
+     "type": "text",
+     "text": "Since **iOS 13**, any app using Core Bluetooth needs an `NSBluetoothAlwaysUsageDescription` string in Info.plist. Without it, the app crashes on first use. The system prompt appears the first time your app creates a `CBCentralManager` or `CBPeripheralManager`. So **create the manager when the user is ready**, for example after an onboarding screen that explains why, not at app launch.\n\nYou can read the status with the class property `CBManager.authorization` (iOS 13.1+): `.notDetermined`, `.restricted`, `.denied` or `.allowedAlways`. If it's denied, your manager's state becomes `.unauthorized`, and the only fix is sending the user to Settings. Unlike Android, there's no location permission involved and no separate scan vs. connect permission."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Concern",
+      "Android (API 31+)",
+      "iOS"
+     ],
+     "rows": [
+      [
+       "Permission to scan",
+       "`BLUETOOTH_SCAN` (+ location unless `neverForLocation`)",
+       "One Bluetooth permission covers everything"
+      ],
+      [
+       "Permission to connect",
+       "`BLUETOOTH_CONNECT`",
+       "Same single permission"
+      ],
+      [
+       "Permission to advertise",
+       "`BLUETOOTH_ADVERTISE`",
+       "Same single permission"
+      ],
+      [
+       "When the prompt appears",
+       "When you call `requestPermissions`",
+       "When you first create a CB manager"
+      ],
+      [
+       "Permission-free device setup",
+       "Companion Device Manager (association dialog)",
+       "AccessorySetupKit (iOS 18+)"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Pairing: triggered, never requested"
+    },
+    {
+     "type": "text",
+     "text": "Core Bluetooth has **no `createBond()`**. Pairing on iOS starts in one of two ways. Either your app accesses a characteristic whose permissions require encryption or authentication, the peripheral answers *Insufficient Authentication/Encryption*, and iOS starts pairing automatically. Or the peripheral sends an SMP *Security Request* after connecting. Either way, iOS shows the system pairing dialog (Just Works confirmation, passkey entry or numeric comparison, depending on IO capabilities: Module 5) and, on success, stores the bond.\n\nIn practice firmware teams mark a harmless \"trigger\" characteristic as encrypted. The app reads it right after connecting, which deliberately kicks off pairing at a predictable moment in your onboarding flow."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Lost bonds: the iOS edition",
+     "text": "If the device forgets the bond (factory reset, firmware update wiping keys) but the iPhone remembers it, reconnection fails with encryption errors. Recent iOS versions report `CBError.peerRemovedPairingInformation`. Core Bluetooth has **no API to delete the stale bond**. The user must go to *Settings → Bluetooth → (i) → Forget This Device*. Your app's job is to detect the error and show clear instructions. AccessorySetupKit changes this: it can remove an accessory, including its bond, programmatically."
+    },
+    {
+     "type": "heading",
+     "text": "MFi: when you need Apple's program (and when you don't)"
+    },
+    {
+     "type": "text",
+     "text": "The **MFi Program** (\"Made for iPhone/iPad\") is Apple's licensing program for accessories that use Apple-proprietary technology. Examples: iAP2 accessory protocols over the Lightning/USB-C connector or Bluetooth Classic (the External Accessory framework), CarPlay, AirPlay, and the **Find My network accessory** specification. MFi involves an agreement with Apple and often an authentication coprocessor.\n\nA plain **BLE GATT accessory talking to your app through Core Bluetooth doesn't need MFi.** That's why BLE became the default for indie and startup hardware: no licensing gate, the same firmware works with Android, and it works through a free, public API."
+    },
+    {
+     "type": "heading",
+     "text": "AccessorySetupKit (iOS 18+)"
+    },
+    {
+     "type": "text",
+     "text": "Introduced at WWDC24, **AccessorySetupKit** (ASK) lets your app present a **system picker** showing *your* product's name and image for matching nearby accessories. You describe matching accessories with an `ASDiscoveryDescriptor` (Bluetooth service UUID, company identifier, name, manufacturer/service data blobs), and list the same criteria in Info.plist (`NSAccessorySetupKitSupports` plus keys like `NSAccessorySetupBluetoothServices`). When the user taps their device, your app receives an `ASAccessory` with a `bluetoothIdentifier`. You then use **plain Core Bluetooth** with that identifier. ASK handles setup, and Core Bluetooth still handles the talking."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Onboarding with AccessorySetupKit",
+     "caption": "One system sheet replaces the permission prompt and your custom device list. Core Bluetooth takes over afterwards.",
+     "items": [
+      {
+       "label": "Activate session",
+       "sub": "ASAccessorySession.activate(on:)"
+      },
+      {
+       "label": "Show picker",
+       "sub": "showPicker(for: [ASPickerDisplayItem])"
+      },
+      {
+       "label": "User taps device",
+       "sub": "system scans, shows your image + name"
+      },
+      {
+       "label": "accessoryAdded event",
+       "sub": "ASAccessory.bluetoothIdentifier"
+      },
+      {
+       "label": "Core Bluetooth",
+       "sub": "retrievePeripherals → connect → GATT"
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "swift",
+     "title": "AccessorySetupKit in a nutshell",
+     "code": "import AccessorySetupKit\n\nlet session = ASAccessorySession()\n\nlet descriptor = ASDiscoveryDescriptor()\ndescriptor.bluetoothServiceUUID = CBUUID(string: \"FFF0\")\n\nlet item = ASPickerDisplayItem(\n    name: \"Acme Sensor\",\n    productImage: UIImage(named: \"sensor\")!,\n    descriptor: descriptor)\n\nsession.activate(on: .main) { event in\n    if event.eventType == .accessoryAdded,\n       let id = event.accessory?.bluetoothIdentifier {\n        connectWithCoreBluetooth(id)   // retrievePeripherals(withIdentifiers: [id])\n    }\n}\nsession.showPicker(for: [item]) { error in\n    if let error { print(\"Picker failed: \\(error)\") }\n}",
+     "caption": "The descriptor must match what you declared in Info.plist, or the app is terminated. Developers report it's also safest to create your CBCentralManager after activating the session."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Capability",
+      "Classic Core Bluetooth",
+      "With AccessorySetupKit"
+     ],
+     "rows": [
+      [
+       "Bluetooth permission prompt",
+       "Required",
+       "Not needed for ASK-managed accessories"
+      ],
+      [
+       "Which devices the app can see",
+       "Everything nearby (that matches scans)",
+       "Only accessories the user picked"
+      ],
+      [
+       "Device picker UI",
+       "You build it",
+       "System sheet with your product image"
+      ],
+      [
+       "Pairing prompt",
+       "Separate system dialog",
+       "Folded into the setup flow"
+      ],
+      [
+       "Remove / rename accessory from app",
+       "Impossible",
+       "Supported (iOS 26 shows a confirmation for removal)"
+      ],
+      [
+       "Wi-Fi / Wi-Fi Aware setup",
+       "Separate frameworks and prompts",
+       "Same picker can cover Wi-Fi accessories"
+      ],
+      [
+       "Existing users' devices",
+       "n/a",
+       "Move them over with `ASMigrationDisplayItem`"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "ASK is becoming the 'blessed' path",
+     "text": "Since iOS 18, Apple has steadily tied more benefits to AccessorySetupKit. In iOS 26 and later, a companion **watchOS** app can use Core Bluetooth with accessories set up through ASK, and Apple's TN3115 ties some state-restoration relaunch behaviour to apps that use ASK. In the EU, **proximity-triggered pairing** for third-party accessories (iOS 26.5+, with Apple registration and self-certification) also builds on a companion-app model. If you're starting a new iOS accessory app, design onboarding around ASK from day one."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Android: Companion Device Manager",
+      "points": [
+       "System dialog to associate one device with your app",
+       "Can skip the location requirement for scanning, and grants background privileges",
+       "`startObservingDevicePresence` wakes your app when the device appears",
+       "Available since Android 8, with big improvements in 12-14"
+      ]
+     },
+     "right": {
+      "title": "iOS: AccessorySetupKit",
+      "points": [
+       "System picker with your product image and name",
+       "No Bluetooth permission prompt. Access limited to picked accessories",
+       "Removal and renaming from the app",
+       "iOS 18+; growing feature set in iOS 26"
+      ]
+     }
+    },
+    {
+     "type": "flashcards",
+     "title": "Prompts, pairing and setup on iOS",
+     "cards": [
+      {
+       "front": "NSBluetoothAlwaysUsageDescription",
+       "back": "Info.plist string explaining why you use Bluetooth. Required since iOS 13, or the app crashes."
+      },
+      {
+       "front": "CBManager.authorization",
+       "back": "Class property (iOS 13.1+) giving the app's Bluetooth authorization: notDetermined, restricted, denied, allowedAlways."
+      },
+      {
+       "front": "How pairing starts on iOS",
+       "back": "The peripheral demands security (insufficient auth/encryption on an attribute, or a Security Request). There's no app API."
+      },
+      {
+       "front": "MFi",
+       "back": "Apple's licensing program for accessories using proprietary tech (iAP2, CarPlay, Find My network...). Not needed for plain BLE GATT."
+      },
+      {
+       "front": "ASAccessorySession",
+       "back": "The AccessorySetupKit object you activate to show the picker and receive accessory events."
+      },
+      {
+       "front": "ASDiscoveryDescriptor",
+       "back": "Matching criteria (service UUID, company ID, name...) for the accessories the picker should show."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b09-l4-c1",
+      "type": "single",
+      "question": "Your firmware team wants iOS to pair right after connection so that all later traffic is encrypted. What's the standard approach?",
+      "options": [
+       "Call createBond() from the iOS app",
+       "Mark a characteristic as requiring encryption and have the app read it right after connecting (or have the peripheral send a Security Request)",
+       "Add NSBluetoothPairingUsageDescription to Info.plist",
+       "Use the MFi authentication coprocessor"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "iOS starts pairing when the peripheral requires security. Reading a protected 'trigger' characteristic, or a peripheral Security Request, starts pairing at a predictable time. There's no createBond on iOS, no 'pairing usage description' key, and MFi isn't involved in BLE pairing."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Onboarding a new accessory with AccessorySetupKit",
+     "prompt": "Put the steps in order.",
+     "items": [
+      "Declare NSAccessorySetupKitSupports and Bluetooth matching keys in Info.plist",
+      "Activate an ASAccessorySession with an event handler",
+      "Call showPicker with an ASPickerDisplayItem (name, image, descriptor)",
+      "User selects the accessory in the system sheet",
+      "Receive accessoryAdded with the accessory's bluetoothIdentifier",
+      "Connect with Core Bluetooth using that identifier"
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "iOS folks say **\"ASK\"** (AccessorySetupKit) and **\"the picker\"**. Product managers ask **\"can we get rid of the Bluetooth prompt?\"**, and the answer since iOS 18 is \"yes, with ASK\". Firmware engineers ask **\"which characteristic triggers pairing?\"**. Business people say **\"do we need MFi?\"**, and for plain BLE the answer is no. Support teams have a macro for **\"Forget This Device in Settings and pair again\"**, the iOS cure for lost bonds."
+    },
+    {
+     "type": "reflect",
+     "prompt": "You maintain an iOS app with 200,000 existing users who connected their devices the classic Core Bluetooth way. Product wants AccessorySetupKit. What are the main steps and risks?",
+     "answer": "Add ASK keys to Info.plist and build a new picker-based onboarding for new devices. For existing users, use ASMigrationDisplayItem to move already-known accessories under ASK so the app keeps access without re-pairing. Test carefully: developers have reported state and scanning quirks when mixing CBCentralManager and ASK (create the manager after activating the session, handle iOS 18 vs 26 differences). Keep the classic path as a fallback for iOS versions below 18. Risks: users declining migration, behaviour differences across iOS versions, and descriptors not matching Info.plist (the app gets terminated)."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "One Bluetooth permission on iOS (NSBluetoothAlwaysUsageDescription). The prompt appears when you first create a CB manager, so create it deliberately.",
+      "Pairing can't be requested by the app. The peripheral triggers it by requiring encryption or sending a Security Request.",
+      "Core Bluetooth can't delete bonds: lost bonds need 'Forget This Device' (or ASK removal).",
+      "MFi is for Apple-proprietary tech. Plain BLE GATT accessories don't need it.",
+      "AccessorySetupKit (iOS 18+): system picker, no Bluetooth prompt, access only to picked accessories, removal and migration. Increasingly the preferred path."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "NSBluetoothAlwaysUsageDescription",
+     "definition": "The Info.plist key whose text appears in the iOS Bluetooth permission prompt. Required for Core Bluetooth since iOS 13."
+    },
+    {
+     "term": "CBManager.authorization",
+     "definition": "A class property (iOS 13.1+) reporting the app's Bluetooth authorization status."
+    },
+    {
+     "term": "Security Request",
+     "definition": "An SMP message a peripheral sends to ask the central to start pairing or encryption."
+    },
+    {
+     "term": "MFi Program",
+     "definition": "Apple's licensing program for accessories that use Apple-proprietary technologies such as iAP2, CarPlay or the Find My network."
+    },
+    {
+     "term": "AccessorySetupKit (ASK)",
+     "definition": "An iOS 18+ framework that discovers and sets up accessories through a system picker, without a general Bluetooth permission prompt."
+    },
+    {
+     "term": "ASAccessorySession",
+     "definition": "The AccessorySetupKit object that shows the picker and delivers accessory events."
+    },
+    {
+     "term": "ASDiscoveryDescriptor",
+     "definition": "AccessorySetupKit matching criteria such as Bluetooth service UUID, company identifier or name."
+    },
+    {
+     "term": "ASMigrationDisplayItem",
+     "definition": "An AccessorySetupKit item used to move previously connected accessories under ASK management."
+    },
+    {
+     "term": "Proximity-triggered pairing",
+     "definition": "An EU-only iOS 26.5+ feature: an iPhone shows a pairing prompt for a nearby registered third-party accessory in pairing mode."
+    }
+   ],
+   "resources": [
+    {
+     "title": "WWDC24: Meet AccessorySetupKit",
+     "url": "https://developer.apple.com/videos/play/wwdc2024/10203/",
+     "kind": "video",
+     "source": "Apple WWDC",
+     "minutes": 15,
+     "note": "Apple's introduction to the picker, descriptors, migration and privacy model."
+    },
+    {
+     "title": "AccessorySetupKit documentation",
+     "url": "https://developer.apple.com/documentation/accessorysetupkit",
+     "kind": "docs",
+     "source": "Apple Developer",
+     "minutes": 20,
+     "note": "API reference, Info.plist keys and the 'Setting up and authorizing a Bluetooth accessory' guide."
+    },
+    {
+     "title": "iOS 18 AccessorySetupKit: Everything BLE Developers Need to Know",
+     "url": "https://punchthrough.com/ios18-accessorysetupkit-everything-ble-developers-need-to-know/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "A BLE consultancy's view of bonding, removal and connection sharing with ASK."
+    },
+    {
+     "title": "Proximity-triggered pairing in the European Union",
+     "url": "https://developer.apple.com/proximity-pairing/",
+     "kind": "docs",
+     "source": "Apple Developer",
+     "minutes": 5,
+     "note": "Requirements for EU proximity pairing of third-party accessories (iOS 26.5+)."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b09-l4-q1",
+     "type": "single",
+     "question": "Your app shows the Bluetooth permission prompt on the very first launch, before users understand the product, and many tap 'Don't Allow'. What's the simplest fix?",
+     "options": [
+      "Request location permission first",
+      "Create the CBCentralManager only when the user reaches the 'Add device' step, after explaining why",
+      "Remove NSBluetoothAlwaysUsageDescription",
+      "Use CBPeripheralManager instead"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The prompt appears when the first CB manager is created, so delay creating it until the user understands why. Removing the usage string crashes the app, location isn't involved on iOS, and a peripheral manager triggers the same prompt."
+    },
+    {
+     "id": "b09-l4-q2",
+     "type": "single",
+     "question": "After a factory reset of the device, iPhone users can't reconnect and see encryption failures. What can the app do with Core Bluetooth alone?",
+     "options": [
+      "Call removeBond() and pair again",
+      "Detect the error (e.g. peerRemovedPairingInformation) and guide the user to Settings → Bluetooth → Forget This Device",
+      "Clear the GATT cache",
+      "Switch to Just Works pairing"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Core Bluetooth can't delete bonds. The app can only detect the problem and explain the fix. AccessorySetupKit-managed accessories are the exception, because ASK can remove them. GATT cache and pairing method don't fix a one-sided bond."
+    },
+    {
+     "id": "b09-l4-q3",
+     "type": "truefalse",
+     "question": "A BLE heart-rate strap that only exposes standard GATT services to your app through Core Bluetooth must join Apple's MFi Program.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. MFi is for Apple-proprietary technologies (iAP2, CarPlay, AirPlay, Find My network...). Plain BLE GATT accessories used through Core Bluetooth don't need it."
+    },
+    {
+     "id": "b09-l4-q4",
+     "type": "multi",
+     "question": "Which are benefits of onboarding through AccessorySetupKit? (Choose all that apply)",
+     "options": [
+      "No general Bluetooth permission prompt for ASK-managed accessories",
+      "The app can then read the accessory's MAC address",
+      "A system picker with your product's image and name",
+      "The app can remove the accessory and its bond programmatically"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "ASK removes the broad permission prompt, shows a native picker and supports removal. It doesn't expose the MAC address: you get a bluetoothIdentifier UUID to use with Core Bluetooth."
+    },
+    {
+     "id": "b09-l4-q5",
+     "type": "single",
+     "question": "Which Android feature is the closest counterpart of AccessorySetupKit?",
+     "options": [
+      "BluetoothLeAdvertiser",
+      "Companion Device Manager",
+      "The BLUETOOTH_PRIVILEGED permission",
+      "PendingIntent-based scanning"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Both CDM and ASK use a system UI to associate a specific device with an app, which reduces permission friction and grants extra privileges for that device. The other options are unrelated APIs or permissions."
+    }
+   ]
+  },
+  {
+   "id": "b09-l5",
+   "title": "Android vs iOS head-to-head",
+   "subtitle": "Permissions, scanning, background, MTU, bonding, errors and testing, plus how to design firmware that keeps both happy.",
+   "minutes": 30,
+   "objectives": [
+    "Compare Android and iOS BLE behaviour across permissions, scanning, connections, background, MTU, bonding, errors and testing",
+    "Predict which platform-specific bug a given firmware design will cause",
+    "Apply a firmware checklist that works for both platforms",
+    "Plan cross-platform testing given Android fragmentation and iOS opacity"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Same device, same firmware, two phones. On the Pixel, everything works, except on a Samsung tablet where it disconnects with 133. On the iPhone, it connects, but throughput is half and the device can't be found after the app has been in the background for an hour. Every cross-platform BLE team lives this story.\n\nThis lesson puts the two platforms side by side and turns the differences into something you can *design* for. The firmware is the one thing both apps share, so most of the wins are made there."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Manual vs. automatic gearbox",
+     "text": "Android is a **manual gearbox**. You choose the MTU, PHY, connection priority and transport, and when you're bonded. Great control. Also great ways to stall the engine (133, queue bugs, OEM quirks).\n\niOS is an **automatic gearbox with a sealed hood**. The OS picks the gears (MTU, parameters, PHY), queues your requests and pairs when needed. Much harder to stall, but you can't tune it, and when it misbehaves you can't open the hood."
+    },
+    {
+     "type": "heading",
+     "text": "The big comparison table"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Topic",
+      "Android",
+      "iOS"
+     ],
+     "rows": [
+      [
+       "Permissions",
+       "`BLUETOOTH_SCAN`/`CONNECT`/`ADVERTISE` (API 31+), location before that",
+       "One Bluetooth permission (iOS 13+), or none with AccessorySetupKit"
+      ],
+      [
+       "Device identity",
+       "MAC address (may be random/rotating)",
+       "Per-phone `identifier` UUID. No MAC"
+      ],
+      [
+       "Scan results",
+       "Raw bytes + parsed `ScanRecord`",
+       "Parsed dictionary only"
+      ],
+      [
+       "Scan limits",
+       "5 starts / 30 s, unfiltered scans paused with screen off",
+       "Coalescing by default, filtered-only in background"
+      ],
+      [
+       "Connect timeout",
+       "~30 s, then error (often 133/147)",
+       "Never. You add your own"
+      ],
+      [
+       "GATT operation queue",
+       "You build it (one at a time)",
+       "System queues requests"
+      ],
+      [
+       "MTU",
+       "App calls `requestMtu` (up to 517)",
+       "Negotiated automatically. Read `maximumWriteValueLength`"
+      ],
+      [
+       "Connection interval",
+       "`requestConnectionPriority`, accepts 7.5 ms",
+       "OS decides, ≥ 15 ms, Apple rules"
+      ],
+      [
+       "Bonding",
+       "`createBond()`, bond state broadcasts",
+       "Triggered by the peripheral. No app API"
+      ],
+      [
+       "GATT cache",
+       "Hidden `refresh()` exists",
+       "Only Service Changed from the peripheral"
+      ],
+      [
+       "Background",
+       "Foreground service (`connectedDevice`), CDM presence",
+       "Background modes + state restoration, ~10 s wakes"
+      ],
+      [
+       "Errors",
+       "Int status codes (133, 8, 19, 22...)",
+       "`CBError` / `CBATTError` NSErrors"
+      ],
+      [
+       "Device variety",
+       "Thousands of models, OEM stacks and quirks",
+       "A few dozen models, one stack"
+      ]
+     ]
+    },
+    {
+     "type": "scatter",
+     "title": "Control vs. predictability",
+     "caption": "A mental map, not a measurement. Libraries (Module 10) move each platform toward the top right.",
+     "xLabel": "Developer control (low → high)",
+     "yLabel": "Predictability across devices (low → high)",
+     "points": [
+      {
+       "label": "Android raw API",
+       "x": 8,
+       "y": -5,
+       "group": "Android"
+      },
+      {
+       "label": "Android + library",
+       "x": 6,
+       "y": 3,
+       "group": "Android"
+      },
+      {
+       "label": "iOS Core Bluetooth",
+       "x": -4,
+       "y": 6,
+       "group": "iOS"
+      },
+      {
+       "label": "iOS + AccessorySetupKit",
+       "x": -6,
+       "y": 8,
+       "group": "iOS"
+      },
+      {
+       "label": "Web Bluetooth",
+       "x": -7,
+       "y": -6,
+       "group": "Other"
+      }
+     ],
+     "arrows": [
+      {
+       "from": "Android raw API",
+       "to": "Android + library"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Errors: 133 has no iOS cousin"
+    },
+    {
+     "type": "text",
+     "text": "On Android, failure is a number you google: 133, 8, 19, 22, 62 (Module 8). On iOS you get an `NSError`. Its domain is `CBErrorDomain` for link-level problems or `CBATTErrorDomain` for ATT errors returned by the peripheral. Common ones: `CBError.connectionTimeout` (the link dropped from supervision timeout, the cousin of Android's 8), `CBError.peripheralDisconnected` (remote terminated, like 19), `CBError.connectionFailed`, `CBError.peerRemovedPairingInformation` (lost bond), and `CBATTError.insufficientAuthentication` / `.insufficientEncryption` (like Android's 5/15). There's no catch-all 133, because the OS hides the stack's internal failures and retries for you."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Situation",
+      "Android typically shows",
+      "iOS typically shows"
+     ],
+     "rows": [
+      [
+       "Device walked out of range",
+       "status 8 (timeout) in `onConnectionStateChange`",
+       "`didDisconnectPeripheral` with `CBError.connectionTimeout`"
+      ],
+      [
+       "Peripheral closed the link",
+       "status 19",
+       "`CBError.peripheralDisconnected`"
+      ],
+      [
+       "Encrypted characteristic, not paired",
+       "5 / 15, or automatic pairing",
+       "Automatic pairing dialog. If refused: `CBATTError.insufficientAuthentication/Encryption`"
+      ],
+      [
+       "Bond lost on device side",
+       "Bonding failures, 5/15 loops, sometimes 133",
+       "`CBError.peerRemovedPairingInformation`"
+      ],
+      [
+       "Stack confused / too many clients",
+       "133",
+       "Rare. Usually just a slow or silent connect"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Designing firmware that works for both"
+    },
+    {
+     "type": "steps",
+     "title": "The cross-platform firmware checklist",
+     "steps": [
+      {
+       "title": "1. Identity in data, not address",
+       "text": "Put a serial/device ID in manufacturer data or service data. Expose it in DIS (0x2A25) too."
+      },
+      {
+       "title": "2. Service UUID in the primary advertisement",
+       "text": "iOS background scans need a service UUID to filter on, and Android hardware filters do too. Keep the 128-bit UUID in the advertising packet, not only in the scan response."
+      },
+      {
+       "title": "3. Apple-compliant parameters",
+       "text": "Request ranges that satisfy Apple's ADG (≥ 15 ms, multiples of 15, 2-6 s timeout). Android will accept them as well."
+      },
+      {
+       "title": "4. Accept any MTU, either direction",
+       "text": "Respond to the MTU exchange the central starts. Size notifications to the negotiated MTU. Never assume 247 or 185."
+      },
+      {
+       "title": "5. Implement Service Changed",
+       "text": "Include the GATT Service Changed characteristic and indicate it after DFU changes the table. iOS has no cache refresh, and Android's cache is unreliable."
+      },
+      {
+       "title": "6. Deliberate pairing trigger",
+       "text": "Decide where pairing happens (protected characteristic or Security Request) and test the bond-lost recovery on both platforms."
+      },
+      {
+       "title": "7. Legacy advertising first",
+       "text": "Keep core discovery in legacy 31-byte advertising. Use extended advertising only as an extra, and check support (`CBCentralManager.supports(.extendedScanAndConnect)` on iOS, `isLeExtendedAdvertisingSupported` on Android)."
+      },
+      {
+       "title": "8. Apple's advertising intervals",
+       "text": "20 ms for 30 s after power-on/disconnect, then 152.5 ms, 211.25 ms, etc. This is good for both platforms."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "The MTU trap",
+     "text": "A common cross-platform bug: firmware is tuned on Android, which negotiates a large MTU, so notifications are 244 bytes. On an iPhone the negotiated MTU is smaller, and the firmware still tries to send 244-byte notifications. The stack truncates or drops them, and data quietly goes missing on iOS only. **Firmware must size each notification to the MTU of *that* connection.**"
+    },
+    {
+     "type": "heading",
+     "text": "Testing realities"
+    },
+    {
+     "type": "text",
+     "text": "Android's problem is **breadth**: different chipsets, OEM Bluetooth stacks, Android versions and battery killers. You need a device matrix (Module 8). iOS's problem is **opacity**: few device models, but no simulator support for Bluetooth and no access to stack internals. For iOS packet-level debugging you install Apple's **Bluetooth logging profile** on the device and view the HCI traffic with **PacketLogger** (from Xcode's Additional Tools). That's the iOS cousin of Android's btsnoop log (Module 12)."
+    },
+    {
+     "type": "barchart",
+     "title": "Rough size of a sensible pre-release test matrix (illustrative)",
+     "caption": "Android needs breadth across OEMs and versions. iOS needs a few generations of iPhones and iOS versions.",
+     "bars": [
+      {
+       "label": "Android phones",
+       "value": 12
+      },
+      {
+       "label": "Android tablets / foldables",
+       "value": 3
+      },
+      {
+       "label": "iPhones",
+       "value": 4
+      },
+      {
+       "label": "iPads",
+       "value": 1
+      }
+     ],
+     "unit": "devices"
+    },
+    {
+     "type": "match",
+     "title": "Match the symptom to the platform-specific cause",
+     "pairs": [
+      {
+       "left": "Works on Android, iPhone rejects parameter update",
+       "right": "Request breaks Apple's 15 ms / timeout rules"
+      },
+      {
+       "left": "iOS loses data in big notifications",
+       "right": "Firmware assumed Android's larger MTU"
+      },
+      {
+       "left": "Android finds nothing after screen off",
+       "right": "Unfiltered scan paused while screen is off"
+      },
+      {
+       "left": "iOS app can't find device after DFU added a service",
+       "right": "No Service Changed indication, so iOS uses its cached GATT table"
+      },
+      {
+       "left": "Backend can't link iPhone users to devices",
+       "right": "Device identity based on MAC address"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b09-l5-c1",
+      "type": "single",
+      "question": "A firmware engineer proposes putting the 128-bit service UUID only in the scan response, to free space in the advertisement for manufacturer data. What's the main cross-platform risk?",
+      "options": [
+       "Android can't read scan responses",
+       "iOS background scanning (a passive, filtered scan) may never match the device, because it relies on the service UUID in the advertisement",
+       "Scan responses are limited to 16 bytes",
+       "iOS will refuse to connect"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Background scanning on iOS needs a service UUID match. Scan responses come only from active scans, so in the background the UUID in the scan response may never be seen. Android can read scan responses, scan responses are 31 bytes, and connecting isn't affected."
+     }
+    },
+    {
+     "type": "flashcards",
+     "title": "Translate between platforms",
+     "cards": [
+      {
+       "front": "Android `requestMtu(517)`",
+       "back": "iOS: nothing to call. Read `maximumWriteValueLength(for:)` after connect."
+      },
+      {
+       "front": "Android status 8",
+       "back": "iOS: `didDisconnectPeripheral` with `CBError.connectionTimeout`."
+      },
+      {
+       "front": "Android `createBond()`",
+       "back": "iOS: no equivalent. Access a protected characteristic or let the peripheral send a Security Request."
+      },
+      {
+       "front": "Android foreground service",
+       "back": "iOS: background modes + pending connect + state restoration."
+      },
+      {
+       "front": "Android btsnoop HCI log",
+       "back": "iOS: Bluetooth logging profile + PacketLogger."
+      },
+      {
+       "front": "Android Companion Device Manager",
+       "back": "iOS: AccessorySetupKit."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "In cross-platform stand-ups you'll hear **\"it's an iOS-only issue\"** (usually parameters, MTU or background) and **\"it's a Samsung thing\"** (usually stack quirks). Firmware engineers ask **\"what MTU did the iPhone get?\"**. iOS devs ask for a **\"PacketLogger trace\"** the way Android devs ask for a **\"btsnoop\"**. And everyone eventually agrees: **\"fix it in firmware so both apps stay simple\"**."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Pick one feature of your (real or imagined) BLE product, for example firmware update, live streaming or reconnection, and write down which platform will cause trouble and why.",
+     "answer": "Example: live streaming at 50 Hz. Android: choose a large MTU, request HIGH priority, and use a queue with write-without-response. Watch for OEM throttling when the screen is off and for battery optimisation. iOS: you get the MTU the OS picks and an interval of 15 ms at best, so size notifications dynamically, use canSendWriteWithoutResponse, and accept that streaming pauses when the app is backgrounded unless each notification wakes you. Firmware: dynamic packet sizing, Apple-compliant parameters, and a protocol that can resume after gaps."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Android is a manual gearbox (control + quirks). iOS is an automatic with a sealed hood (predictable + opaque).",
+      "Biggest differences: identity (MAC vs UUID), MTU (requested vs automatic), parameters (anything vs Apple rules), bonding (API vs triggered), background (services vs events).",
+      "iOS errors are CBError/CBATTError NSErrors. There's no 133.",
+      "Firmware decides cross-platform success: ID in data, service UUID in advertisement, Apple-compliant parameters, any-MTU handling, Service Changed.",
+      "Testing: breadth on Android (device matrix), depth on iOS (PacketLogger, no simulator Bluetooth)."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "CBError",
+     "definition": "Core Bluetooth error codes in CBErrorDomain for link-level failures such as connectionTimeout or peripheralDisconnected."
+    },
+    {
+     "term": "CBATTError",
+     "definition": "Core Bluetooth error codes in CBATTErrorDomain that mirror ATT errors returned by the peripheral, such as insufficientAuthentication."
+    },
+    {
+     "term": "Service Changed",
+     "definition": "A GATT characteristic (0x2A05) the peripheral indicates to tell clients that its attribute table changed, so they must rediscover."
+    },
+    {
+     "term": "PacketLogger",
+     "definition": "Apple's tool (in Xcode Additional Tools) for viewing Bluetooth HCI traffic captured from an Apple device with the Bluetooth logging profile."
+    },
+    {
+     "term": "Bluetooth logging profile",
+     "definition": "A configuration profile from Apple that enables Bluetooth diagnostic logging on an iPhone for capture and analysis."
+    },
+    {
+     "term": "Device test matrix",
+     "definition": "A deliberately chosen set of phone models and OS versions used to test a BLE app before release."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Architecting iOS and Android Apps for IoT BLE Systems",
+     "url": "https://punchthrough.com/architecting-ble-ios-android-apps/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 20,
+     "note": "How platform differences should shape both apps and the firmware contract."
+    },
+    {
+     "title": "Maximizing BLE Throughput on iOS and Android",
+     "url": "https://punchthrough.com/maximizing-ble-throughput-on-ios-and-android/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 20,
+     "note": "A side-by-side look at MTU, DLE, intervals and packets per event."
+    },
+    {
+     "title": "Core Bluetooth Programming Guide: Best Practices for Interacting with a Remote Peripheral",
+     "url": "https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/BestPracticesForInteractingWithARemotePeripheralDevice/BestPracticesForInteractingWithARemotePeripheralDevice.html",
+     "kind": "docs",
+     "source": "Apple Developer",
+     "minutes": 15,
+     "note": "Apple's own advice on scanning, discovery and reconnection, useful to contrast with Android."
+    },
+    {
+     "title": "Android: Bluetooth Low Energy overview",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/ble/ble-overview",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "The Android side of the comparison, straight from the official docs."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b09-l5-q1",
+     "type": "single",
+     "question": "Firmware sends 244-byte notifications. Android works perfectly, but the iOS app sees missing data. What's the most likely cause?",
+     "options": [
+      "iOS doesn't support notifications longer than 20 bytes",
+      "The iPhone negotiated a smaller MTU, and the firmware ignores the negotiated value",
+      "iOS requires indications instead of notifications",
+      "The CCCD wasn't written on iOS"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Each connection has its own MTU. Firmware must size notifications to the negotiated value. iOS supports long notifications up to its MTU, indications aren't required, and setNotifyValue writes the CCCD for you."
+    },
+    {
+     "id": "b09-l5-q2",
+     "type": "single",
+     "question": "Which iOS error is the closest counterpart of Android's GATT status 8 after a device walks out of range?",
+     "options": [
+      "CBATTError.insufficientEncryption",
+      "CBError.connectionTimeout in didDisconnectPeripheral",
+      "CBError.peerRemovedPairingInformation",
+      "There's no counterpart: iOS silently reconnects"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Status 8 is a supervision timeout, the link was lost. iOS reports a lost link as a disconnection with CBError.connectionTimeout. The other errors relate to security and bonds."
+    },
+    {
+     "id": "b09-l5-q3",
+     "type": "multi",
+     "question": "Which firmware decisions help both Android and iOS? (Choose all that apply)",
+     "options": [
+      "Put a device serial in manufacturer data",
+      "Request a 7.5 ms connection interval for speed",
+      "Implement and indicate Service Changed after the GATT table changes",
+      "Keep the main service UUID in the primary advertising packet"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "Serial in advertising data, Service Changed and the UUID in the advertisement all help both platforms. A 7.5 ms request is rejected on iOS (minimum 15 ms), so it hurts cross-platform behaviour."
+    },
+    {
+     "id": "b09-l5-q4",
+     "type": "truefalse",
+     "question": "Because iOS runs on few device models, iOS BLE apps can be tested fully in the Xcode simulator.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. The iOS simulator doesn't support Core Bluetooth radio access. You test on real iPhones, or use a mocking library such as Nordic's CoreBluetoothMock for unit and UI tests (Module 10)."
+    },
+    {
+     "id": "b09-l5-q5",
+     "type": "single",
+     "question": "You need packet-level traces of an iPhone talking to your device. What do you use?",
+     "options": [
+      "adb bugreport with HCI snoop enabled",
+      "Apple's Bluetooth logging profile on the device plus PacketLogger",
+      "Xcode's Network instrument",
+      "It's impossible on iOS"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Apple provides a Bluetooth logging profile and the PacketLogger tool to capture and view HCI traffic. adb is for Android, and the Network instrument covers IP traffic, not Bluetooth. An external sniffer (Module 12) is another option."
+    }
+   ]
+  },
+  {
+   "id": "b09-l6",
+   "title": "Cross-platform strategies: KMP, Flutter, React Native or native twice",
+   "subtitle": "Where to draw the line between shared code and platform code, and which libraries are alive in 2026.",
+   "minutes": 30,
+   "objectives": [
+    "Compare four strategies: native per platform, KMP with a shared BLE library, KMP with native BLE layers, and Flutter/React Native",
+    "Name the main cross-platform BLE libraries (Kable, Blue Falcon, flutter_blue_plus, flutter_reactive_ble, react-native-ble-plx) and their status and licensing as of late 2026",
+    "Decide where to put the 'native boundary' for a given product",
+    "Recognise the platform-specific work no cross-platform library removes"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "You've now seen two BLE stacks with different personalities. The CTO asks the natural question: *\"Can we write it once?\"* Good news: yes, to a surprising extent. Bad news: never 100%. Background behaviour, permissions, onboarding (CDM vs AccessorySetupKit) and OEM quirks stay platform-specific whatever framework you choose.\n\nThis lesson maps the options. As a Kotlin engineer you have a strong default, **Kotlin Multiplatform**, but you should know when Flutter or React Native is the better call, and what each choice costs."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A shared kitchen with two stoves",
+     "text": "A cross-platform BLE app is a restaurant with one shared kitchen and two very different stoves: a gas stove (Android) and an induction stove (iOS). Recipes (your device protocol, parsing, business logic) can be shared completely. The cooking technique at each stove (permissions, background, pairing) can't.\n\nThe strategic question is only *where the shared kitchen ends and the stove-specific work begins*. Punch Through calls this \"where to draw the native boundary\"."
+    },
+    {
+     "type": "heading",
+     "text": "Four strategies"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Strategy",
+      "Shared",
+      "Platform-specific",
+      "Best for"
+     ],
+     "rows": [
+      [
+       "Native ×2 (Kotlin + Swift)",
+       "Firmware contract, docs",
+       "Everything else",
+       "BLE-heavy products, medical, teams with strong iOS + Android devs"
+      ],
+      [
+       "KMP + shared BLE library (Kable, Blue Falcon)",
+       "Protocol, state machines, BLE calls",
+       "Permissions, background, onboarding UI",
+       "Kotlin teams wanting maximum sharing"
+      ],
+      [
+       "KMP logic + native BLE layer",
+       "Protocol, parsing, state machines",
+       "Thin BLE transport per platform",
+       "Products with heavy platform tuning (background, ASK, CDM)"
+      ],
+      [
+       "Flutter / React Native + plugin",
+       "UI and logic in Dart / JS",
+       "Plugin internals, native config",
+       "Teams already on those stacks, simpler devices"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Layers of a cross-platform BLE app",
+     "caption": "Sharing gets harder as you go down. The bottom two layers always have platform-specific parts.",
+     "items": [
+      {
+       "label": "UI",
+       "sub": "Compose MP / SwiftUI / Flutter / RN"
+      },
+      {
+       "label": "Device features",
+       "sub": "sync, settings, firmware update flows"
+      },
+      {
+       "label": "Device protocol",
+       "sub": "commands, framing, parsing: SHARE THIS"
+      },
+      {
+       "label": "BLE transport",
+       "sub": "scan, connect, read/write/notify"
+      },
+      {
+       "label": "OS integration",
+       "sub": "permissions, background, CDM / ASK"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Kotlin Multiplatform options"
+    },
+    {
+     "type": "text",
+     "text": "**Kable** (JUUL Labs) is the most established KMP BLE library: coroutines and `Flow` throughout, targets Android, Apple platforms, JavaScript (Web Bluetooth) and JVM, Apache 2.0, and actively released in 2026 (0.4x versions). Its API is deliberately small: a `Scanner` that emits `Advertisement`s as a `Flow`, a `Peripheral` with `connect()`, `read`, `write` and `observe`.\n\n**Blue Falcon** (by Andrew Reed) is another active KMP library. Version 3 moved to a plugin-based \"engine\" architecture, with engines for Android, iOS, macOS, JavaScript, Windows and Raspberry Pi, plus optional plugins (logging, retry), and it added a peripheral / GATT-server role. Both libraries are under active development in late 2026, but neither is 1.0-stable in the semantic-versioning sense, so pin versions and read changelogs."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Kable: one commonMain function for Android and iOS",
+     "code": "val hrService = Bluetooth.BaseUuid + 0x180D\nval hrMeasurement = characteristicOf(\n    service = hrService,\n    characteristic = Bluetooth.BaseUuid + 0x2A37,\n)\n\nsuspend fun heartRate(): Flow<ByteArray> {\n    val advertisement = Scanner {\n        filters { match { services = listOf(hrService) } }\n    }.advertisements.first()          // scan stops after first match\n\n    val peripheral = Peripheral(advertisement)\n    peripheral.connect()\n    return peripheral.observe(hrMeasurement) // CCCD handled for you\n}",
+     "caption": "Simplified: production code also handles permissions, timeouts, disconnection and peripheral.close(). Those are the parts that stay platform-aware."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "The pragmatic KMP split",
+     "text": "Many teams end up with a hybrid. Share the **device protocol** (command encoding, response parsing, CRCs, state machines) in `commonMain`, which is pure Kotlin and trivially testable. Then put a *thin* transport interface (`connect`, `write`, `notifications`) in front of either Kable or native implementations. If Kable covers your needs, great. If iOS background restoration or AccessorySetupKit onboarding needs special treatment, you swap in a Swift implementation behind the same interface without touching the protocol code."
+    },
+    {
+     "type": "heading",
+     "text": "Flutter and React Native"
+    },
+    {
+     "type": "text",
+     "text": "**flutter_blue_plus** is the most widely used Flutter BLE plugin (Android, iOS, macOS, web, Linux, and Windows via a companion package). Important for businesses: it's distributed under its own *FlutterBluePlus License*. It's free for individuals, non-profits and education, but **for-profit use requires a commercial license**. Check this before you build a product on it. **flutter_reactive_ble** (from Philips Hue) uses a reactive stream API and is BSD-licensed, but releases have slowed (5.4.0 in early 2025).\n\nFor React Native, **react-native-ble-plx** (dotintent, formerly Polidea, the people behind RxAndroidBle and RxBluetoothKit) is the long-standing choice. It's Apache 2.0, with v3.x supporting the new architecture via Expo config plugins. **react-native-ble-manager** is an actively maintained alternative."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Library",
+      "Stack",
+      "Platforms",
+      "Status late 2026",
+      "Licence"
+     ],
+     "rows": [
+      [
+       "Kable",
+       "KMP",
+       "Android, Apple, JS, JVM",
+       "Active (0.4x releases)",
+       "Apache 2.0"
+      ],
+      [
+       "Blue Falcon",
+       "KMP",
+       "Android, iOS, macOS, JS, Windows, RPi",
+       "Active (3.x, plugin engines)",
+       "Apache 2.0"
+      ],
+      [
+       "flutter_blue_plus",
+       "Flutter",
+       "Android, iOS, macOS, web, Linux, Windows",
+       "Active (2.x)",
+       "Custom: commercial use needs a paid license"
+      ],
+      [
+       "flutter_reactive_ble",
+       "Flutter",
+       "Android, iOS",
+       "Slower releases (5.4.0, 2025)",
+       "BSD-style"
+      ],
+      [
+       "react-native-ble-plx",
+       "React Native",
+       "Android, iOS",
+       "Maintained (3.5.x)",
+       "Apache 2.0"
+      ],
+      [
+       "react-native-ble-manager",
+       "React Native",
+       "Android, iOS",
+       "Active",
+       "Apache 2.0"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Plugins hide the platform, until they don't",
+     "text": "A cross-platform plugin is only as good as its native code. When you hit an Android 133 storm or an iOS restoration bug, you'll be reading Kotlin/Java and Swift/Objective-C inside the plugin anyway. Choose a library whose native code your team can read and debug. Also, background execution on both platforms (foreground services, state restoration) is often only partly covered by Flutter/RN plugins and may need native code."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Choosing a strategy",
+     "caption": "A starting point for the conversation, not a law. Team skills usually decide.",
+     "root": {
+      "label": "New BLE product",
+      "sub": "what does the team know?",
+      "children": [
+       {
+        "label": "Kotlin / Android team",
+        "sub": "you, probably",
+        "children": [
+         {
+          "label": "Simple-medium device",
+          "sub": "KMP + Kable / Blue Falcon"
+         },
+         {
+          "label": "Heavy background, ASK",
+          "sub": "KMP protocol + native BLE layers"
+         }
+        ]
+       },
+       {
+        "label": "Flutter / RN team",
+        "sub": "existing app in Dart / JS",
+        "children": [
+         {
+          "label": "Flutter",
+          "sub": "flutter_blue_plus (check license)"
+         },
+         {
+          "label": "React Native",
+          "sub": "react-native-ble-plx"
+         }
+        ]
+       },
+       {
+        "label": "Regulated / BLE-critical",
+        "sub": "medical, locks, automotive",
+        "children": [
+         {
+          "label": "Native ×2",
+          "sub": "shared firmware contract + test vectors"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Shared BLE library (e.g. Kable)",
+      "points": [
+       "One BLE API for both platforms, so connection logic is written once",
+       "Fewer lines, consistent Flow-based model",
+       "You depend on the library's coverage of edge cases (restoration, ASK, CDM)",
+       "Debugging still requires platform knowledge"
+      ]
+     },
+     "right": {
+      "title": "Shared protocol + native transport",
+      "points": [
+       "Full access to each OS's newest features on day one",
+       "Protocol, parsing and state machines still shared and unit-tested once",
+       "Two transport implementations to maintain (but they're thin)",
+       "Best fit when background and onboarding are core features"
+      ]
+     }
+    },
+    {
+     "type": "steps",
+     "title": "What stays platform-specific in every strategy",
+     "steps": [
+      {
+       "title": "Permissions",
+       "text": "Android's SCAN/CONNECT/location matrix vs iOS's single prompt or ASK."
+      },
+      {
+       "title": "Onboarding",
+       "text": "Companion Device Manager on Android vs AccessorySetupKit on iOS: native UI flows."
+      },
+      {
+       "title": "Background",
+       "text": "Foreground service + `connectedDevice` type vs background modes + state restoration."
+      },
+      {
+       "title": "OEM quirks",
+       "text": "Samsung/Xiaomi/Huawei workarounds live in Android-only code."
+      },
+      {
+       "title": "Diagnostics",
+       "text": "btsnoop vs PacketLogger, plus platform-specific log collection (Module 10, Lesson 6)."
+      }
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Match the library to its ecosystem",
+     "pairs": [
+      {
+       "left": "Kable",
+       "right": "Kotlin Multiplatform, coroutines and Flow (JUUL Labs)"
+      },
+      {
+       "left": "Blue Falcon",
+       "right": "Kotlin Multiplatform with plugin engines"
+      },
+      {
+       "left": "flutter_blue_plus",
+       "right": "Flutter, commercial use needs a license"
+      },
+      {
+       "left": "flutter_reactive_ble",
+       "right": "Flutter, reactive streams (Philips Hue)"
+      },
+      {
+       "left": "react-native-ble-plx",
+       "right": "React Native (dotintent, formerly Polidea)"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b09-l6-c1",
+      "type": "single",
+      "question": "A startup with a Flutter app plans to build its commercial product on flutter_blue_plus. What should they check first?",
+      "options": [
+       "Whether it supports Bluetooth 6.0",
+       "Its license: for-profit use requires buying a commercial license",
+       "Whether it supports Kotlin Multiplatform",
+       "Whether Apple requires MFi for Flutter apps"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "flutter_blue_plus uses its own license: free for individuals, non-profits and education, but commercial use needs a paid license. That's a business decision to make up front. Bluetooth 6.0, KMP and MFi aren't the gating questions."
+     }
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "You'll hear **\"KMP with Kable\"** in Kotlin circles and **\"FBP\"** for flutter_blue_plus. Architects talk about **\"the native boundary\"** or **\"the transport seam\"**: the interface where shared code meets platform BLE. **\"It's a plugin issue\"** usually means someone now has to read Objective-C. And product managers will ask **\"why can't Flutter just do background?\"**, which sends you back to Lesson 3."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your team: 4 Android/Kotlin devs, 1 iOS dev, building a smart-lock companion app where auto-unlock in the background is the killer feature. Pick a strategy and justify it.",
+     "answer": "Recommended: KMP with a shared protocol, crypto and state-machine layer in commonMain, plus native BLE transport layers. Android can use Kable or the Nordic library behind the interface, and iOS gets a Swift transport that owns state restoration, pending connects and AccessorySetupKit onboarding. Why: background auto-unlock is platform-specific on both sides and must be tuned natively, while the security-critical protocol logic benefits from being written and tested once. The Kotlin-heavy team writes most of the code, and the single iOS dev focuses on the thin but critical Swift transport. A fully shared BLE library would be a risk for the one feature that matters most."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Four strategies: native ×2, KMP + shared BLE library, KMP logic + native transport, Flutter/RN + plugin.",
+      "Always share the device protocol. Decide deliberately where the native boundary sits.",
+      "Kable and Blue Falcon are active KMP options in 2026. Pin versions, since neither is 1.0.",
+      "flutter_blue_plus needs a commercial license for for-profit use. react-native-ble-plx remains the main RN choice.",
+      "Permissions, onboarding (CDM/ASK), background, OEM quirks and diagnostics stay platform-specific in every strategy."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Kotlin Multiplatform (KMP)",
+     "definition": "JetBrains' technology for sharing Kotlin code across Android, iOS and other targets, with platform-specific code where needed."
+    },
+    {
+     "term": "Kable",
+     "definition": "JUUL Labs' Kotlin Multiplatform BLE library with a coroutines/Flow API for Android, Apple platforms, JavaScript and JVM."
+    },
+    {
+     "term": "Blue Falcon",
+     "definition": "A Kotlin Multiplatform BLE library with a plugin-based engine architecture (version 3+)."
+    },
+    {
+     "term": "flutter_blue_plus",
+     "definition": "A popular Flutter BLE plugin. It uses a custom license that requires a commercial license for for-profit use."
+    },
+    {
+     "term": "flutter_reactive_ble",
+     "definition": "A Flutter BLE plugin from Philips Hue with a reactive stream API."
+    },
+    {
+     "term": "react-native-ble-plx",
+     "definition": "A long-standing React Native BLE library maintained by dotintent (formerly Polidea)."
+    },
+    {
+     "term": "Native boundary",
+     "definition": "The interface where shared cross-platform code hands off to platform-specific BLE code."
+    },
+    {
+     "term": "commonMain",
+     "definition": "The KMP source set for code shared by all targets."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Kable on GitHub",
+     "url": "https://github.com/JuulLabs/kable",
+     "kind": "docs",
+     "source": "JUUL Labs",
+     "minutes": 20,
+     "note": "README covers scanning, connection states, observe() and platform notes for Android and Apple."
+    },
+    {
+     "title": "Blue Falcon on GitHub",
+     "url": "https://github.com/Reedyuk/blue-falcon",
+     "kind": "docs",
+     "source": "Blue Falcon",
+     "minutes": 10,
+     "note": "KMP BLE with plugin engines. Check platform support and the 2.x→3.x migration guide."
+    },
+    {
+     "title": "flutter_blue_plus on GitHub",
+     "url": "https://github.com/chipweinberger/flutter_blue_plus",
+     "kind": "docs",
+     "source": "flutter_blue_plus",
+     "minutes": 15,
+     "note": "Read the license section and the extensive FAQ on platform differences."
+    },
+    {
+     "title": "Flutter BLE Architecture: Where to Draw the Native Boundary",
+     "url": "https://punchthrough.com/flutter-ble-architecture/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "A clear framework for deciding what to share and what to keep native."
+    },
+    {
+     "title": "react-native-ble-plx documentation",
+     "url": "https://dotintent.github.io/react-native-ble-plx/",
+     "kind": "docs",
+     "source": "dotintent",
+     "minutes": 15,
+     "note": "Setup (including Expo), API and platform caveats for React Native."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b09-l6-q1",
+     "type": "single",
+     "question": "Which layer should almost always be shared in a cross-platform BLE app?",
+     "options": [
+      "Permission handling",
+      "The device protocol: command encoding, parsing, CRCs and state machines",
+      "Background execution",
+      "The onboarding UI flow (CDM / AccessorySetupKit)"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Protocol logic is pure computation and identical on both platforms, so it's ideal for sharing and testing once. Permissions, background and onboarding depend on the OS and stay platform-specific."
+    },
+    {
+     "id": "b09-l6-q2",
+     "type": "single",
+     "question": "Which statement about Kable is accurate as of late 2026?",
+     "options": [
+      "It's an Android-only RxJava library",
+      "It's a Kotlin Multiplatform library with a coroutines/Flow API targeting Android, Apple, JS and JVM",
+      "It's archived and unmaintained",
+      "It requires a commercial license"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Kable (JUUL Labs) is an actively released KMP library under Apache 2.0. The RxJava description fits RxAndroidBle, and the commercial license applies to flutter_blue_plus."
+    },
+    {
+     "id": "b09-l6-q3",
+     "type": "truefalse",
+     "question": "Choosing a cross-platform BLE library such as Kable or flutter_blue_plus removes the need to handle iOS background modes and Android foreground services yourself.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. Background execution is governed by each OS (Info.plist modes and state restoration on iOS, foreground service types on Android). Libraries can help, but you still configure and often code these parts per platform."
+    },
+    {
+     "id": "b09-l6-q4",
+     "type": "single",
+     "question": "A medical-device company needs to certify its app and wants full control of every platform API. The team has strong Android and iOS engineers. Which strategy fits best?",
+     "options": [
+      "Flutter with flutter_reactive_ble",
+      "React Native with react-native-ble-plx",
+      "Native apps on each platform with a shared firmware contract and test vectors",
+      "Web Bluetooth"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "For regulated, BLE-critical products with strong native teams, two native apps give maximum control, debuggability and traceability. Share the protocol specification and test vectors instead of code. Web Bluetooth isn't available in Safari on iOS."
+    },
+    {
+     "id": "b09-l6-q5",
+     "type": "multi",
+     "question": "Which concerns remain platform-specific regardless of the cross-platform framework? (Choose all that apply)",
+     "options": [
+      "Permissions",
+      "Companion Device Manager vs AccessorySetupKit onboarding",
+      "Parsing a heart-rate measurement byte array",
+      "OEM-specific Android workarounds"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Permissions, onboarding frameworks and OEM quirks are tied to each OS. Parsing bytes is pure logic and belongs in shared code."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: iOS Core Bluetooth & Android vs iOS",
+  "description": "15 questions across Core Bluetooth, iOS scanning and background, pairing and AccessorySetupKit, platform differences and cross-platform strategy.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "b09-cp-q1",
+    "type": "single",
+    "question": "Which Core Bluetooth object both scans for and connects to peripherals?",
+    "options": [
+     "CBPeripheral",
+     "CBCentralManager",
+     "CBPeripheralManager",
+     "CBService"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "CBCentralManager combines what Android splits across BluetoothAdapter, BluetoothLeScanner and connectGatt. CBPeripheralManager is the peripheral role, and CBPeripheral is one remote device."
+   },
+   {
+    "id": "b09-cp-q2",
+    "type": "single",
+    "question": "Two iPhones scan the same sensor. What do you expect of peripheral.identifier?",
+    "options": [
+     "Both show the sensor's MAC address",
+     "Both show the same UUID derived from the MAC",
+     "Each phone shows a different UUID that it generated itself",
+     "It's empty until the device is bonded"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "The identifier is generated per phone, so you can't use it as a global device ID. Put a serial number in the advertising data or a characteristic instead."
+   },
+   {
+    "id": "b09-cp-q3",
+    "type": "truefalse",
+    "question": "In Core Bluetooth, calling setNotifyValue(true, for:) enables notifications, including writing the CCCD descriptor, so there's no separate descriptor write as on Android.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "True. Core Bluetooth writes the Client Characteristic Configuration Descriptor for you and reports the result in didUpdateNotificationStateFor."
+   },
+   {
+    "id": "b09-cp-q4",
+    "type": "single",
+    "question": "An iOS app's 'Connecting...' spinner never ends when the device is off. What's the correct fix?",
+    "options": [
+     "Set a connection timeout option in connect()",
+     "Start your own timer and call cancelPeripheralConnection when it fires",
+     "Switch to retrieveConnectedPeripherals",
+     "Enable allow-duplicates"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Core Bluetooth connection attempts never time out, and there's no timeout option. You implement the timeout and cancel the pending connection yourself."
+   },
+   {
+    "id": "b09-cp-q5",
+    "type": "single",
+    "question": "Which firmware connection request follows Apple's Accessory Design Guidelines?",
+    "options": [
+     "Min 7.5 ms, Max 15 ms, latency 0, timeout 1 s",
+     "Min 15 ms, Max 30 ms, latency 0, timeout 4 s",
+     "Min 20 ms, Max 40 ms, latency 0, timeout 4 s",
+     "Min 15 ms, Max 30 ms, latency 50, timeout 6 s"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "15/30 ms with latency 0 and a 4 s timeout passes every rule. 7.5 ms and a 1 s timeout break the minimums, 20 ms isn't a multiple of 15, and latency 50 exceeds 30."
+   },
+   {
+    "id": "b09-cp-q6",
+    "type": "single",
+    "question": "How should an iOS app decide how large each write-without-response chunk can be?",
+    "options": [
+     "Use 20 bytes always",
+     "Use 512 bytes, the maximum attribute length",
+     "Ask peripheral.maximumWriteValueLength(for: .withoutResponse) after connecting",
+     "Call requestMtu and use the result"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "iOS negotiates the MTU itself, and maximumWriteValueLength returns the usable payload for that connection. requestMtu is Android-only."
+   },
+   {
+    "id": "b09-cp-q7",
+    "type": "multi",
+    "question": "What changes for a Core Bluetooth central when the app moves to the background? (Choose all that apply)",
+    "options": [
+     "Scans must specify service UUIDs",
+     "Allow-duplicates is ignored and discoveries are coalesced",
+     "Notifications from connected peripherals stop being delivered entirely",
+     "Scanning becomes less frequent"
+    ],
+    "answer": [
+     0,
+     1,
+     3
+    ],
+    "explanation": "With bluetooth-central, notifications still wake the app briefly. But scans must be filtered, duplicates are coalesced and the scan duty cycle drops."
+   },
+   {
+    "id": "b09-cp-q8",
+    "type": "single",
+    "question": "What does state preservation and restoration give a Core Bluetooth app?",
+    "options": [
+     "Unlimited background execution time",
+     "Relaunch in the background with its preserved BLE state after iOS terminated it, when a relevant event occurs",
+     "Automatic reconnection after the user force-quits the app on any iOS version",
+     "A persistent notification like an Android foreground service"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Restoration preserves pending connects, subscriptions and scans after termination by the system, and relaunches the app when needed. It doesn't give unlimited time, and force quit generally prevents relaunch (TN3115)."
+   },
+   {
+    "id": "b09-cp-q9",
+    "type": "single",
+    "question": "Why can't an Android app's service UUID filter find a backgrounded iPhone app that advertises that UUID?",
+    "options": [
+     "iPhones stop advertising in the background",
+     "iOS moves the service UUIDs to the Apple-specific overflow area",
+     "Android can't scan for 128-bit UUIDs",
+     "iOS switches to Bluetooth Classic"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "In the background, iOS advertises service UUIDs only in the overflow area, which only iOS scanners explicitly looking for that UUID can match."
+   },
+   {
+    "id": "b09-cp-q10",
+    "type": "single",
+    "question": "How is pairing typically started from an iOS app's point of view?",
+    "options": [
+     "By calling CBPeripheral.createBond()",
+     "By accessing a characteristic that requires encryption, or when the peripheral sends a Security Request",
+     "By opening the Settings app with a URL scheme",
+     "By adding a pairing key to Info.plist"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Core Bluetooth has no pairing API. The peripheral's security requirements trigger the system pairing dialog."
+   },
+   {
+    "id": "b09-cp-q11",
+    "type": "multi",
+    "question": "Which statements about AccessorySetupKit are true? (Choose all that apply)",
+    "options": [
+     "It was introduced in iOS 18",
+     "It shows a system picker with the app's product image and name",
+     "It replaces Core Bluetooth for reading and writing characteristics",
+     "Accessories set up with it can be removed by the app"
+    ],
+    "answer": [
+     0,
+     1,
+     3
+    ],
+    "explanation": "ASK handles discovery, authorization and setup. After setup, the app still uses Core Bluetooth with the accessory's bluetoothIdentifier for GATT traffic."
+   },
+   {
+    "id": "b09-cp-q12",
+    "type": "single",
+    "question": "Your hardware startup builds a BLE GATT thermometer with an iOS app using Core Bluetooth. Do you need Apple's MFi Program?",
+    "options": [
+     "Yes, every iPhone accessory needs MFi",
+     "No, plain BLE GATT accessories using Core Bluetooth don't need MFi",
+     "Only if you sell more than 10,000 units",
+     "Only if the app is written in Swift"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "MFi covers Apple-proprietary technologies such as iAP2, CarPlay and the Find My network. Plain BLE doesn't require it."
+   },
+   {
+    "id": "b09-cp-q13",
+    "type": "single",
+    "question": "Which iOS error best corresponds to Android's GATT status 19?",
+    "options": [
+     "CBError.peripheralDisconnected",
+     "CBATTError.insufficientEncryption",
+     "CBError.connectionTimeout",
+     "CBError.peerRemovedPairingInformation"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Status 19 means the remote device terminated the connection. iOS reports that as CBError.peripheralDisconnected. connectionTimeout is the counterpart of status 8."
+   },
+   {
+    "id": "b09-cp-q14",
+    "type": "multi",
+    "question": "Which firmware choices make a device work well with both Android and iOS? (Choose all that apply)",
+    "options": [
+     "Device serial in manufacturer or service data",
+     "Service UUID only in the scan response",
+     "Sizing notifications to the negotiated MTU",
+     "Indicating Service Changed after a DFU changes the GATT table"
+    ],
+    "answer": [
+     0,
+     2,
+     3
+    ],
+    "explanation": "Data-based identity, MTU-aware notifications and Service Changed help both platforms. A UUID only in the scan response hurts iOS background scanning, which relies on the advertisement."
+   },
+   {
+    "id": "b09-cp-q15",
+    "type": "single",
+    "question": "A Kotlin-heavy team wants maximum code sharing but needs iOS state restoration and AccessorySetupKit to work perfectly. Which architecture fits best?",
+    "options": [
+     "Everything in a Flutter plugin",
+     "Shared protocol and state machines in KMP commonMain, with a thin native BLE transport per platform behind an interface",
+     "Two fully separate apps with no shared code",
+     "Web Bluetooth in a WebView"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Sharing the protocol layer gives most of the reuse, while native transports keep full control of platform-specific features such as restoration and ASK. Web Bluetooth isn't available on iOS Safari."
+   }
+  ]
+ }
+}

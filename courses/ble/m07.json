@@ -1,0 +1,2899 @@
+{
+ "id": "b07",
+ "number": 7,
+ "title": "Android GATT Client in Practice",
+ "subtitle": "connectGatt to clean close: the craft of a reliable Android BLE client",
+ "description": "You'll connect to peripherals with the right strategy, discover services without falling for stale caches, run every GATT operation through a proper queue, and handle notifications, MTU, PHY, priorities, bonding and teardown like a seasoned Android BLE engineer.",
+ "icon": "📲",
+ "color": "#F59E0B",
+ "lessons": [
+  {
+   "id": "b07-l1",
+   "title": "connectGatt: Opening the Line",
+   "subtitle": "One innocent-looking call, two very different connection strategies, and the callback that tells you how it went.",
+   "minutes": 30,
+   "objectives": [
+    "Choose between `autoConnect = false` and `autoConnect = true` for a given product scenario and explain the trade-offs",
+    "Call the right `connectGatt` overload with `TRANSPORT_LE` and, where useful, a PHY preference",
+    "Interpret `onConnectionStateChange(status, newState)` correctly, including failure cases",
+    "Describe what happens inside the phone between `connectGatt()` and the first callback"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Your scan from Module 6 found the device. The `ScanResult` hands you a `BluetoothDevice`, and you're one line away from talking to it: `device.connectGatt(context, false, callback)`.\n\nThat line looks like opening a socket. It isn't. It returns **immediately** with a `BluetoothGatt` object, long before anything is connected, and the result arrives later on a thread you didn't choose. The boolean in the middle switches between two completely different connection strategies. Today you learn what each argument really does, so that the rest of this module stands on solid ground."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Calling now vs. leaving a callback request",
+     "text": "`autoConnect = false` is **dialling the number right now**. The phone rings hard for a while, and if nobody picks up within about 30 seconds, you hang up and get an error.\n\n`autoConnect = true` is **telling the receptionist: 'put me through whenever they're in the building'**. It costs you nothing to wait, it never gives up on its own, but the receptionist checks the lobby only now and then, so it can take a while."
+    },
+    {
+     "type": "heading",
+     "text": "The overloads and what they add"
+    },
+    {
+     "type": "text",
+     "text": "`BluetoothDevice.connectGatt()` grew new parameters as Android grew. All of them return a `BluetoothGatt` (or `null` if Bluetooth is unavailable) and need the `BLUETOOTH_CONNECT` runtime permission on Android 12+ (API 31), which you set up in Module 6."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Signature (after context, autoConnect, callback)",
+      "Since",
+      "What it adds"
+     ],
+     "rows": [
+      [
+       "(none)",
+       "API 18 (Android 4.3)",
+       "The original. Lets the stack pick the transport, which can bite dual-mode devices."
+      ],
+      [
+       "`transport`",
+       "API 23 (Android 6.0)",
+       "`TRANSPORT_AUTO` (0), `TRANSPORT_BREDR` (1), `TRANSPORT_LE` (2). Always pass `TRANSPORT_LE` for BLE."
+      ],
+      [
+       "`transport, phy`",
+       "API 26 (Android 8.0)",
+       "Preferred PHYs for the connection: `PHY_LE_1M_MASK`, `PHY_LE_2M_MASK`, `PHY_LE_CODED_MASK`."
+      ],
+      [
+       "`transport, phy, handler`",
+       "API 26 (Android 8.0)",
+       "A `Handler` whose thread receives the callbacks, instead of a Binder thread."
+      ]
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "A sane default connect call",
+     "code": "@SuppressLint(\"MissingPermission\") // BLUETOOTH_CONNECT checked earlier\nfun connect(context: Context, device: BluetoothDevice): BluetoothGatt? =\n    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {\n        device.connectGatt(\n            context,\n            /* autoConnect = */ false,\n            gattCallback,\n            BluetoothDevice.TRANSPORT_LE,\n            BluetoothDevice.PHY_LE_1M_MASK,\n        )\n    } else {\n        device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)\n    }",
+     "caption": "Use the application context, keep the returned BluetoothGatt, and treat null as 'Bluetooth is off or unavailable'."
+    },
+    {
+     "type": "heading",
+     "text": "autoConnect: the most misnamed boolean in Android"
+    },
+    {
+     "type": "text",
+     "text": "The name suggests 'reconnect automatically later'. What it really selects is **how the stack looks for the device**.\n\nWith `false` you get a **direct connection**: the controller starts initiating aggressively (a high scan duty cycle) and AOSP arms a **30-second timer**. If the device isn't found in time, the attempt fails. Historically that failure arrived as the infamous status **133**. Android 15 (API 35) added the public constant `GATT_CONNECTION_TIMEOUT` (147) for this case.\n\nWith `true` you get a **background connection**: the address goes into the controller's accept list (the old 'whitelist'), the stack scans at a low duty cycle, and there is **no timeout**. When the device shows up, the link comes up."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "autoConnect = false (direct)",
+      "points": [
+       "Fast: usually connects within a second if the device advertises",
+       "Gives up after about 30 s (AOSP timer)",
+       "Fails loudly, so you control retries",
+       "One connection attempt at a time on many stacks",
+       "Best for user-initiated 'connect now' flows"
+      ]
+     },
+     "right": {
+      "title": "autoConnect = true (background)",
+      "points": [
+       "Slower: low-duty background scanning, can take seconds to minutes",
+       "Never times out; waits until the device appears",
+       "Several pending background connects can coexist",
+       "Needs the device's address type, so it must be bonded or recently scanned",
+       "Best for reconnecting to known devices in the background"
+      ]
+     }
+    },
+    {
+     "type": "barchart",
+     "title": "Typical time until connected (illustrative)",
+     "caption": "Schematic orders of magnitude for a peripheral advertising every 100 ms. Real numbers depend on the phone's controller, other radio activity and the advertising interval.",
+     "bars": [
+      {
+       "label": "Direct, device nearby",
+       "value": 0.5
+      },
+      {
+       "label": "autoConnect, device nearby",
+       "value": 4
+      },
+      {
+       "label": "Direct, device absent (fails)",
+       "value": 30
+      }
+     ],
+     "unit": "s"
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "The 'not in cache' trap",
+     "text": "A BLE address alone doesn't say whether it's public or random (Module 2). If you call `connectGatt(autoConnect = true)` on a `BluetoothDevice` created from a stored MAC string, and the device is neither bonded nor seen in a recent scan, the stack may not know the address type and the connection can silently never happen.\n\nA common, battle-tested pattern, described in detail by Martijn van Welie: **first connect with `false`** after a fresh scan, then **reconnect with `true`** for known devices."
+    },
+    {
+     "type": "heading",
+     "text": "Reading the connection callback"
+    },
+    {
+     "type": "text",
+     "text": "All the news arrives in `onConnectionStateChange(gatt, status, newState)`. Two integers, two different jobs:\n\n**`status`** says whether the *operation* succeeded: `GATT_SUCCESS` (0) or an error code (Module 8 has the full field guide).\n\n**`newState`** says where you are now: `STATE_CONNECTED` (2) or `STATE_DISCONNECTED` (0). `STATE_CONNECTING` (1) and `STATE_DISCONNECTING` (3) exist as constants, but in practice you only receive the first two."
+    },
+    {
+     "type": "diagram",
+     "kind": "cycle",
+     "title": "Connection states as your app experiences them",
+     "caption": "Android reports the two stable states. CONNECTING and DISCONNECTING are states you track yourself.",
+     "items": [
+      {
+       "label": "Disconnected",
+       "sub": "no link, or connectGatt not called"
+      },
+      {
+       "label": "Connecting",
+       "sub": "you called connectGatt, waiting"
+      },
+      {
+       "label": "Connected",
+       "sub": "status 0, newState 2"
+      },
+      {
+       "label": "Disconnecting",
+       "sub": "you called disconnect(), waiting"
+      }
+     ],
+     "center": "onConnectionStateChange"
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Status first, state second",
+     "code": "override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {\n    when {\n        status == BluetoothGatt.GATT_SUCCESS &&\n            newState == BluetoothProfile.STATE_CONNECTED -> {\n            events.trySend(Connected(gatt.device))\n            // next step: discoverServices(), via your queue (lesson 3)\n        }\n        newState == BluetoothProfile.STATE_DISCONNECTED -> {\n            events.trySend(Disconnected(gatt.device, status))\n            gatt.close() // failed or dropped: release the client (lesson 6)\n        }\n        else -> {\n            // non-zero status while 'connected': treat as failure\n            events.trySend(Error(gatt.device, status))\n            gatt.disconnect()\n        }\n    }\n}",
+     "caption": "Simplified. A disconnect you requested yourself arrives with status 0; an unexpected one carries a reason code such as 8 or 19."
+    },
+    {
+     "type": "steps",
+     "title": "What happens after you call connectGatt(autoConnect = false)",
+     "steps": [
+      {
+       "title": "1. Register a client",
+       "text": "The framework registers your callback with the Bluetooth process and gets a client interface id (`clientIf`). Leaked clients are a classic source of trouble (Module 8)."
+      },
+      {
+       "title": "2. Ask the controller to initiate",
+       "text": "The host sends an LE create-connection command over HCI for the target address, with Android's default connection parameters."
+      },
+      {
+       "title": "3. Start the clock",
+       "text": "For direct connects AOSP arms a 30-second timer. Your app has already got the `BluetoothGatt` object back."
+      },
+      {
+       "title": "4. Catch an advertisement",
+       "text": "The controller hears a connectable advertising packet from the device and answers with `CONNECT_IND` (Module 3)."
+      },
+      {
+       "title": "5. Link established",
+       "text": "Connection events begin. The stack reports success to the framework."
+      },
+      {
+       "title": "6. Your callback fires",
+       "text": "`onConnectionStateChange(status = 0, newState = STATE_CONNECTED)` arrives on a Binder thread, or on your Handler's thread if you passed one."
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Transport and PHY: two arguments people skip"
+    },
+    {
+     "type": "text",
+     "text": "**Transport.** Dual-mode devices (speakers, some watches, car kits) speak both Classic and LE. With `TRANSPORT_AUTO` the stack may try BR/EDR, and your GATT-over-LE expectations fall apart, often with an unhelpful 133. Passing `TRANSPORT_LE` costs nothing and removes the ambiguity.\n\n**PHY.** The `phy` mask states which PHYs you're willing to *connect* on. `PHY_LE_1M_MASK` is universal. Adding `PHY_LE_CODED_MASK` only matters if the device advertises on Coded PHY with extended advertising (Module 2) and the phone supports it (`BluetoothAdapter.isLeCodedPhySupported()`). Switching an existing link to 2M is done later with `setPreferredPhy()` (lesson 5)."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b07-l1-c1",
+      "type": "single",
+      "question": "A colleague builds a 'pair your scale' screen. The user taps the scale in the list, and the app calls `connectGatt(context, true, cb, TRANSPORT_LE)`. Users complain that it sometimes takes ages. What's the best fix?",
+      "options": [
+       "Switch to `autoConnect = false` for this user-initiated connect, with a timeout and a retry",
+       "Call `connectGatt` twice in parallel to speed it up",
+       "Use `TRANSPORT_AUTO` so the stack can pick the faster transport",
+       "Lower the scan interval of the phone using `ScanSettings`"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "User-initiated connects to a device that's advertising right now are exactly what direct connections are for: aggressive initiation, fast results, and a clear failure you can retry. Background (`true`) connections scan at a low duty cycle, so they're slow. Two parallel `connectGatt` calls create two clients and make things worse. Transport has nothing to do with speed. `ScanSettings` affect scanning, not the initiator used by `connectGatt`."
+     }
+    },
+    {
+     "type": "order",
+     "title": "From tap to connected",
+     "prompt": "Put the steps of a direct connection in order.",
+     "items": [
+      "App calls `connectGatt(..., false, ..., TRANSPORT_LE)`",
+      "Framework registers a GATT client (`clientIf`)",
+      "Controller starts initiating and AOSP arms its 30 s timer",
+      "Controller hears a connectable advertisement and sends `CONNECT_IND`",
+      "`onConnectionStateChange(status = 0, newState = STATE_CONNECTED)` fires"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "You build two products: (a) a chest-strap heart-rate monitor that should reconnect by itself whenever the user starts a workout, and (b) a smart padlock that the user opens with a button tap in the app. Which `autoConnect` strategy would you use for each, and why?",
+     "answer": "(a) Heart-rate strap: after the first connection and bonding, keep a background connection (`autoConnect = true`) pending, usually from a foreground service. It waits cheaply and connects whenever the strap wakes up, with no timeout to manage.\n\n(b) Padlock: the user is standing at the lock and wants it open *now*. Use a direct connection (`false`) right after a short filtered scan, with a timeout and one or two retries, and show clear feedback if it fails. A slow background connect would feel broken."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**Are you using autoConnect?**' is often the first question in any Android BLE code review. '**Direct connect timed out**' means the 30 s timer fired. '**It's sitting in the accept list**' (older people still say '**whitelist**') means a background connection is pending. '**Force LE transport**' means pass `TRANSPORT_LE`. Firmware engineers will ask '**which PHY did you connect on?**', and the honest Android answer is usually '1M, then we ask for 2M'."
+    },
+    {
+     "type": "flashcards",
+     "title": "connectGatt flashcards",
+     "cards": [
+      {
+       "front": "`autoConnect = false`",
+       "back": "Direct connection: aggressive initiation, fails after about 30 s if the device isn't found."
+      },
+      {
+       "front": "`autoConnect = true`",
+       "back": "Background connection via the controller's accept list. Low duty cycle, no timeout."
+      },
+      {
+       "front": "`TRANSPORT_LE`",
+       "back": "Transport value 2. Forces the connection over Bluetooth Low Energy, even for dual-mode devices."
+      },
+      {
+       "front": "`STATE_CONNECTED`",
+       "back": "newState value 2 in `onConnectionStateChange`. Only trust it when `status == 0`."
+      },
+      {
+       "front": "`GATT_CONNECTION_TIMEOUT`",
+       "back": "Status 147 (0x93), public since Android 15. The direct connection attempt timed out."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Keep the returned object",
+     "text": "`connectGatt` returns the `BluetoothGatt` you will use for everything: discovery, reads, writes, `disconnect()` and `close()`. Store it per device. If you lose the reference without calling `close()`, you've leaked a client slot in the Bluetooth process, which hurts you later (lesson 6, Module 8)."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "`connectGatt` returns immediately; the result comes later in `onConnectionStateChange`.",
+      "`autoConnect = false`: fast, direct, about 30 s timeout. `true`: slow, background, no timeout, needs a known address type.",
+      "Always pass `TRANSPORT_LE` (API 23+). Use the PHY mask (API 26+) only if you need Coded or 2M at connect time.",
+      "Check `status` before `newState`. Any non-zero status means failure, so clean up.",
+      "Callbacks run on a Binder thread unless you pass a `Handler` (API 26+)."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "connectGatt",
+     "definition": "The `BluetoothDevice` method that starts a GATT client connection and returns a `BluetoothGatt` handle immediately."
+    },
+    {
+     "term": "BluetoothGatt",
+     "definition": "Your app's handle to one GATT client connection: used for discovery, reads, writes, MTU, disconnect and close."
+    },
+    {
+     "term": "Direct connection",
+     "definition": "A connection attempt with `autoConnect = false`: aggressive initiation with a timeout of about 30 seconds in AOSP."
+    },
+    {
+     "term": "Background connection",
+     "definition": "A connection attempt with `autoConnect = true`: the address sits in the controller's accept list and the link forms whenever the device appears."
+    },
+    {
+     "term": "Accept list (whitelist)",
+     "definition": "The controller's list of device addresses it may connect to or accept, used for background connections. Older specs call it the white list."
+    },
+    {
+     "term": "TRANSPORT_LE",
+     "definition": "Transport constant (2) that forces a connection over Bluetooth Low Energy instead of Classic BR/EDR."
+    },
+    {
+     "term": "onConnectionStateChange",
+     "definition": "The `BluetoothGattCallback` method that reports connection results as a `status` code plus the new connection state."
+    },
+    {
+     "term": "clientIf",
+     "definition": "The client interface id the Bluetooth process assigns to each registered GATT client. It shows up in logcat lines."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Connect to a GATT server",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/ble/connect-gatt-server",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "The official walkthrough: connectGatt, the callback, and binding a service to hold the connection."
+    },
+    {
+     "title": "Making Android BLE work — part 2",
+     "url": "https://medium.com/@martijn.van.welie/making-android-ble-work-part-2-47a3cdaade07",
+     "kind": "article",
+     "source": "Martijn van Welie",
+     "minutes": 20,
+     "note": "The classic deep dive into connecting, autoConnect, the device cache and disconnect handling."
+    },
+    {
+     "title": "Android BLE: The Ultimate Guide",
+     "url": "https://punchthrough.com/android-ble-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 40,
+     "note": "A long, practical guide from scanning to notifications, with a companion open-source app."
+    },
+    {
+     "title": "BluetoothDevice reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothDevice",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "Every connectGatt overload, transport and PHY constant, with API levels."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b07-l1-q1",
+     "type": "single",
+     "question": "Your app calls `connectGatt(ctx, false, cb, TRANSPORT_LE)` for a lock that has run out of battery. What should you expect on a modern AOSP-based phone?",
+     "options": [
+      "After about 30 seconds the attempt fails with a non-zero status (133 on older versions, possibly 147 on newer ones)",
+      "The call blocks the calling thread for 30 seconds and then returns null",
+      "Nothing ever happens, because direct connections have no timeout",
+      "An immediate exception because the device isn't advertising"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Direct connections are guarded by a 30-second AOSP timer. When it fires you get `onConnectionStateChange` with a failure status: historically 133 (`GATT_ERROR`), and since Android 15 the public `GATT_CONNECTION_TIMEOUT` (147) exists for this case. `connectGatt` never blocks. It's background connections (`autoConnect = true`) that have no timeout."
+    },
+    {
+     "id": "b07-l1-q2",
+     "type": "single",
+     "question": "You restore a device from a MAC address saved in DataStore and call `connectGatt(ctx, true, cb, TRANSPORT_LE)`. The device was never bonded and the phone has rebooted since the last scan. Why might it never connect?",
+     "options": [
+      "The stack may not know whether the address is public or random, so the background connection can't be set up properly",
+      "`autoConnect = true` only works over Classic Bluetooth",
+      "Background connections require `CONNECTION_PRIORITY_HIGH`",
+      "MAC addresses stored as strings are always rejected by Android"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "A BLE address needs its address type to be useful. Bonded devices and recently scanned devices are in the stack's cache with that information, but a bare string isn't. The robust fix is to scan briefly (or use a bond) first. `autoConnect` is an LE concept here, it has nothing to do with connection priority, and strings are fine when the device is known."
+    },
+    {
+     "id": "b07-l1-q3",
+     "type": "multi",
+     "question": "Which statements about `onConnectionStateChange` are true? (Choose all that apply.)",
+     "options": [
+      "`status` reports the outcome of the operation and `newState` reports the resulting state",
+      "You should only treat the device as connected when `status == GATT_SUCCESS` and `newState == STATE_CONNECTED`",
+      "By default it is delivered on the main thread",
+      "A disconnect you didn't request usually arrives with a non-zero reason code"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "The callback carries both an outcome (`status`) and a state (`newState`). Connected means success *and* the connected state. Unexpected disconnects carry reason codes such as 8 (supervision timeout) or 19 (remote terminated). Callbacks arrive on a Binder thread, not the main thread, unless you supply a `Handler` (API 26+)."
+    },
+    {
+     "id": "b07-l1-q4",
+     "type": "truefalse",
+     "question": "For a dual-mode device such as a Bluetooth speaker with a BLE control service, passing `TRANSPORT_LE` to `connectGatt` is good practice.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "With `TRANSPORT_AUTO` the stack may choose BR/EDR for a dual-mode device, and your LE GATT connection can then fail in confusing ways. `TRANSPORT_LE` (API 23+) removes the ambiguity, and costs nothing for LE-only devices."
+    },
+    {
+     "id": "b07-l1-q5",
+     "type": "single",
+     "question": "Which `connectGatt` parameter would you use to receive GATT callbacks on a specific thread?",
+     "options": [
+      "The `Handler` parameter of the API 26 overload",
+      "The `transport` parameter",
+      "The `phy` parameter",
+      "`autoConnect = true`"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Since API 26 the longest overload takes a `Handler`, and callbacks are posted to its Looper thread. Without one they run on a Binder thread. Transport and PHY are radio choices, and `autoConnect` selects the connection strategy."
+    }
+   ]
+  },
+  {
+   "id": "b07-l2",
+   "title": "Service Discovery and the GATT Cache",
+   "subtitle": "Why your app sometimes sees yesterday's firmware, and how to make the phone forget.",
+   "minutes": 30,
+   "objectives": [
+    "Run service discovery at the right moment and read the results correctly",
+    "Explain when Android caches a peripheral's GATT database and where the cache lives",
+    "Recognise stale-handle symptoms after a firmware update",
+    "Choose between Service Changed, robust caching, `refresh()` and user-level fixes"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "The firmware team ships version 2.1. It adds a shiny new `Settings` characteristic. QA reports: 'Works on the test phone. On my own phone the app says the characteristic doesn't exist. And sometimes writes to *Volume* change the *LED colour* instead.'\n\nNobody touched the app. The phone is simply remembering the **old GATT table** and using handle numbers that now point at different things. Welcome to the GATT cache, one of the least visible and most confusing parts of Android BLE."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The office directory on your desk",
+     "text": "Discovering services is like walking the whole office building to write down who sits in which room. That's slow, so you keep the printed directory on your desk. Next time you go straight to room 14.\n\nIf the company quietly moves people around and nobody sends you a memo, you knock on room 14 and get the wrong person. The memo is the **Service Changed** indication. Throwing your directory away and walking the building again is **refreshing the cache**."
+    },
+    {
+     "type": "heading",
+     "text": "Discovery on Android"
+    },
+    {
+     "type": "text",
+     "text": "After `STATE_CONNECTED`, call `gatt.discoverServices()`. It returns a boolean (request accepted or not), then `onServicesDiscovered(gatt, status)` arrives. On success, `gatt.services` and `gatt.getService(uuid)` give you the tree of services, characteristics and descriptors from Module 4.\n\nOver the air, discovery is a burst of ATT requests (Read By Group Type, Read By Type, Find Information). On a large table at a 30-50 ms connection interval this can take a second or more. If the database comes from the cache, it can finish almost instantly without a single packet."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "From connected to usable",
+     "caption": "Never touch characteristics before onServicesDiscovered reports success.",
+     "items": [
+      {
+       "label": "STATE_CONNECTED",
+       "sub": "status 0"
+      },
+      {
+       "label": "discoverServices()",
+       "sub": "queued like any GATT op"
+      },
+      {
+       "label": "Cache or air",
+       "sub": "disk copy or ATT discovery"
+      },
+      {
+       "label": "onServicesDiscovered",
+       "sub": "check status == 0"
+      },
+      {
+       "label": "getService(uuid)",
+       "sub": "fresh objects every time"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Discovery timing advice (field wisdom)",
+     "text": "If the device is bonded and encryption is still being set up when you connect, starting discovery immediately can collide with the security procedure. Martijn van Welie recommends waiting while the bond state is `BOND_BONDING`, and many apps add a short delay (often quoted as 500-1,000 ms) before discovery on bonded devices on older Android versions. Treat the exact number as folklore that you tune per product, not a spec value."
+    },
+    {
+     "type": "heading",
+     "text": "When Android caches, and where"
+    },
+    {
+     "type": "text",
+     "text": "In the AOSP stack, the GATT database of a **bonded** device is saved to disk under `/data/misc/bluetooth/` (files named `gatt_cache_<address>`, plus `gatt_hash_` files for robust caching). The stack explicitly checks that the device is bonded before persisting, so it doesn't fill the disk with random addresses. For non-bonded devices, expect a fresh discovery on each connection, possibly with an in-memory copy while Bluetooth stays on.\n\nThe Bluetooth specification gives firmware two ways to keep clients honest:\n\n**Service Changed** (characteristic `0x2A05` in the Generic Attribute service `0x1801`). An indication telling bonded clients 'handles in this range changed, rediscover.'\n\n**Robust caching** (Bluetooth 5.1). A **Database Hash** characteristic (`0x2B2A`). The client reads the hash, and if it doesn't match the cached one, it rediscovers. The AOSP stack reads it when the peer supports it."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Will Android talk to the device during discovery?",
+     "caption": "Simplified decision path in the AOSP stack. OEM stacks may differ.",
+     "nodes": [
+      {
+       "id": "start",
+       "label": "discoverServices()",
+       "x": 8,
+       "y": 50
+      },
+      {
+       "id": "bond",
+       "label": "Bonded & cached?",
+       "x": 32,
+       "y": 50,
+       "sub": "persisted on disk"
+      },
+      {
+       "id": "hash",
+       "label": "Hash or Service Changed?",
+       "x": 58,
+       "y": 22,
+       "sub": "robust caching / 0x2A05"
+      },
+      {
+       "id": "cache",
+       "label": "Load from cache",
+       "x": 84,
+       "y": 22,
+       "sub": "no ATT traffic"
+      },
+      {
+       "id": "air",
+       "label": "Full ATT discovery",
+       "x": 70,
+       "y": 82,
+       "sub": "Read By Group Type …"
+      }
+     ],
+     "edges": [
+      {
+       "from": "start",
+       "to": "bond"
+      },
+      {
+       "from": "bond",
+       "to": "hash",
+       "label": "yes"
+      },
+      {
+       "from": "hash",
+       "to": "cache",
+       "label": "unchanged"
+      },
+      {
+       "from": "hash",
+       "to": "air",
+       "label": "changed"
+      },
+      {
+       "from": "bond",
+       "to": "air",
+       "label": "no"
+      }
+     ],
+     "height": 60
+    },
+    {
+     "type": "heading",
+     "text": "Stale handles: symptoms"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "What you see",
+      "Likely cause",
+      "First thing to try"
+     ],
+     "rows": [
+      [
+       "New characteristic 'missing' after an OTA, only on some phones",
+       "Phone loaded the old database from its cache",
+       "Check the firmware sends Service Changed; refresh on the app side"
+      ],
+      [
+       "Writes land on the wrong characteristic",
+       "Cached handle numbers now point elsewhere",
+       "Rediscover; never reuse characteristic objects across connections"
+      ],
+      [
+       "`GATT_INVALID_HANDLE` (1) or odd 'not permitted' errors",
+       "Handles no longer exist or changed permissions",
+       "Refresh + rediscover"
+      ],
+      [
+       "Notifications from a characteristic you didn't subscribe to",
+       "CCCD handle shifted",
+       "Rediscover and re-subscribe after every connection"
+      ],
+      [
+       "Everything works after 'Forget device' or toggling Bluetooth",
+       "Unbonding wipes the persisted cache",
+       "Fix the firmware's Service Changed handling"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Don't keep characteristic objects between connections",
+     "text": "A `BluetoothGattCharacteristic` belongs to one discovered database of one `BluetoothGatt`. After a reconnect, a new discovery gives you new objects with possibly different instance ids and handles. Store **UUIDs** in your code and look the objects up again after each `onServicesDiscovered`. If a service contains two characteristics with the same UUID, `getCharacteristic(uuid)` returns the first one, so iterate and use `instanceId` if your firmware does that."
+    },
+    {
+     "type": "heading",
+     "text": "Making the phone forget"
+    },
+    {
+     "type": "text",
+     "text": "The clean fix lives in the firmware: include the Generic Attribute service with Service Changed, keep the bond, and indicate the change after a firmware update. Supporting Database Hash helps too.\n\nOn the app side there is one well-known escape hatch: `BluetoothGatt.refresh()`. It's a **hidden** method (`@hide`, marked `@UnsupportedAppUsage`) that clears the cache for that device. Apps call it via reflection, and the Nordic DFU library does this around firmware updates. Because it's a non-SDK interface it could stop working in a future release, so wrap it, log the result, and never make it your only fix."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Clearing the cache (non-SDK, use with care)",
+     "code": "/** Asks the stack to drop the cached GATT database for this device.\n *  Hidden API: may fail or be blocked on future Android versions. */\nfun BluetoothGatt.refreshCache(): Boolean = runCatching {\n    val m = javaClass.getMethod(\"refresh\")\n    m.invoke(this) as Boolean\n}.getOrDefault(false)\n\n// usage, from your operation queue, while connected:\n// if (gatt.refreshCache()) delay(500) // folklore delay, tune per device\n// gatt.discoverServices()",
+     "caption": "Call it while connected, then rediscover. Some teams call it only when they detect a firmware version change."
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Android 12 helps a little",
+     "text": "Since API 31 `BluetoothGattCallback` has `onServiceChanged(gatt)`. The stack calls it when it receives a Service Changed indication, and the docs tell you to call `discoverServices()` again. That's your hook to drop old characteristic references and re-subscribe to notifications."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b07-l2-c1",
+      "type": "single",
+      "question": "After an OTA that added a characteristic, the app finds it on a phone that never bonded with the device, but not on a phone that is bonded. What's the most likely explanation?",
+      "options": [
+       "The bonded phone loaded a persisted copy of the old GATT database, and the firmware didn't signal Service Changed",
+       "Bonded phones hide new characteristics until the user re-pairs, as a security feature",
+       "The non-bonded phone used a larger MTU",
+       "The new characteristic uses a 128-bit UUID, which bonded phones don't support"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "AOSP persists the GATT database only for bonded devices. Without Service Changed (or a mismatched Database Hash), the bonded phone happily reuses the old table. Re-pairing isn't a security feature, MTU doesn't affect what's discovered, and 128-bit UUIDs work everywhere."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Cache vocabulary",
+     "pairs": [
+      {
+       "left": "Service Changed (0x2A05)",
+       "right": "Indication telling bonded clients which handle range changed"
+      },
+      {
+       "left": "Database Hash (0x2B2A)",
+       "right": "Bluetooth 5.1 robust caching: a checksum of the GATT table"
+      },
+      {
+       "left": "`refresh()`",
+       "right": "Hidden BluetoothGatt method that clears the cached database"
+      },
+      {
+       "left": "`onServiceChanged`",
+       "right": "API 31 callback: the peer's database changed, rediscover"
+      },
+      {
+       "left": "`gatt_cache_` file",
+       "right": "Where AOSP persists a bonded device's database"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your firmware colleague says: 'We don't need Service Changed, the app can just call refresh() every time it connects.' What would you answer?",
+     "answer": "Refreshing on every connection throws away the main benefit of the cache (fast reconnects) and depends on a hidden, non-SDK API that may be blocked in a future Android release. It also does nothing for other clients, such as iOS or a second app. Service Changed (and ideally Database Hash) is the standard, cross-platform way to say 'my table changed'. The app-side `refresh()` should be a safety net, for example after a detected firmware version change, not the primary design."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**It's a cache issue**' is the go-to explanation when something works after toggling Bluetooth. '**Did you bump the GATT table without Service Changed?**' is what an experienced Android dev asks firmware after an OTA bug. '**We refresh after DFU**' means the app calls `refresh()` via reflection. '**Robust caching**' and '**DB hash**' come up with Bluetooth 5.1+ firmware. '**Stale handles**' is the symptom everyone has seen once."
+    },
+    {
+     "type": "flashcards",
+     "title": "Discovery flashcards",
+     "cards": [
+      {
+       "front": "`discoverServices()`",
+       "back": "Starts GATT discovery. Results arrive in `onServicesDiscovered(gatt, status)`."
+      },
+      {
+       "front": "Stale handle",
+       "back": "A cached attribute handle that now points to a different or missing attribute after a firmware change."
+      },
+      {
+       "front": "Persisted GATT cache",
+       "back": "AOSP saves the database of bonded devices to disk and reuses it on reconnect."
+      },
+      {
+       "front": "Why `refresh()` is risky",
+       "back": "It's a hidden, non-SDK method called via reflection. It may break on future Android releases."
+      },
+      {
+       "front": "Rule for characteristic objects",
+       "back": "Look them up by UUID after every discovery. Don't reuse them across connections."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Discover after `STATE_CONNECTED`, through your queue, and only use characteristics after `onServicesDiscovered` succeeds.",
+      "AOSP persists the GATT database for bonded devices. Non-bonded devices are usually rediscovered.",
+      "Firmware should signal changes via Service Changed (0x2A05) and ideally Database Hash (0x2B2A).",
+      "`refresh()` is a useful but hidden escape hatch. Wrap it and don't depend on it.",
+      "Store UUIDs, not characteristic objects. Re-subscribe to notifications after every rediscovery."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Service discovery",
+     "definition": "The ATT procedure, wrapped by `discoverServices()`, that reads a peripheral's services, characteristics and descriptors."
+    },
+    {
+     "term": "GATT cache",
+     "definition": "A stored copy of a peripheral's attribute table, reused to skip discovery on reconnect."
+    },
+    {
+     "term": "Stale handle",
+     "definition": "An attribute handle from an outdated cache that no longer matches the device's real table."
+    },
+    {
+     "term": "Service Changed",
+     "definition": "Characteristic 0x2A05 in the Generic Attribute service. The server indicates it to tell clients that part of its table changed."
+    },
+    {
+     "term": "Robust caching",
+     "definition": "Bluetooth 5.1 mechanism where clients compare a Database Hash (0x2B2A) to detect a changed GATT table."
+    },
+    {
+     "term": "refresh()",
+     "definition": "Hidden `BluetoothGatt` method, called via reflection, that clears the cached database for a device."
+    },
+    {
+     "term": "onServiceChanged",
+     "definition": "`BluetoothGattCallback` method (API 31+) called when the peer signals that its database changed."
+    },
+    {
+     "term": "Instance id",
+     "definition": "A number Android assigns to each service or characteristic so duplicates with the same UUID can be told apart."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Making Android BLE work — part 2",
+     "url": "https://medium.com/@martijn.van.welie/making-android-ble-work-part-2-47a3cdaade07",
+     "kind": "article",
+     "source": "Martijn van Welie",
+     "minutes": 20,
+     "note": "Covers service discovery timing, bonding during discovery and the cache."
+    },
+    {
+     "title": "BluetoothGattCallback reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothGattCallback",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "onServicesDiscovered and onServiceChanged, with exact semantics."
+    },
+    {
+     "title": "Bluetooth Assigned Numbers",
+     "url": "https://www.bluetooth.com/specifications/assigned-numbers/",
+     "kind": "docs",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "Look up 0x1801, 0x2A05 and 0x2B2A yourself."
+    },
+    {
+     "title": "4 Tips to Make Android BLE Actually Work",
+     "url": "https://punchthrough.com/android-ble-development-tips/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 12,
+     "note": "Short practical tips, including dealing with cached services."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b07-l2-q1",
+     "type": "single",
+     "question": "Which is the correct moment to start reading characteristics?",
+     "options": [
+      "After `onServicesDiscovered` reports `GATT_SUCCESS`",
+      "Right after `connectGatt()` returns a non-null object",
+      "Right after `onConnectionStateChange(STATE_CONNECTED)`, before discovery",
+      "After `requestMtu()` returns true"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Characteristic objects come from the discovered database, so you need a successful discovery first. `connectGatt` returning an object means nothing about connection, the connected callback comes before discovery, and `requestMtu` returning true only means the request was queued."
+    },
+    {
+     "id": "b07-l2-q2",
+     "type": "single",
+     "question": "Users report that an app 'starts working' after they forget the device in Settings and pair again. Which mechanism is most likely involved?",
+     "options": [
+      "Unbonding deleted the persisted GATT cache, so the next connection did a fresh discovery",
+      "Re-pairing raises the MTU to 517",
+      "Re-pairing switches the link to 2M PHY",
+      "Forgetting the device resets Doze for the app"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "AOSP persists the GATT database for bonded devices. Removing the bond removes that cache, so the next connection rediscovers the real, current table. MTU, PHY and Doze aren't tied to re-pairing."
+    },
+    {
+     "id": "b07-l2-q3",
+     "type": "truefalse",
+     "question": "`BluetoothGatt.refresh()` is a public, documented SDK method that Google guarantees will keep working.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "It's marked `@hide` and `@UnsupportedAppUsage`. Apps reach it via reflection, which works today but is a non-SDK interface that a future release could restrict. Use it as a safety net and prefer firmware-side Service Changed."
+    },
+    {
+     "id": "b07-l2-q4",
+     "type": "multi",
+     "question": "Which firmware-side features help clients detect a changed GATT table? (Choose all that apply.)",
+     "options": [
+      "A Service Changed characteristic (0x2A05) that is indicated after the table changes",
+      "A Database Hash characteristic (0x2B2A) for robust caching",
+      "Advertising a higher TX power after an update",
+      "Using only 16-bit UUIDs"
+     ],
+     "answer": [
+      0,
+      1
+     ],
+     "explanation": "Service Changed and Database Hash are the two standard mechanisms. TX power and UUID length have nothing to do with caching."
+    },
+    {
+     "id": "b07-l2-q5",
+     "type": "single",
+     "question": "Your code stored `BluetoothGattCharacteristic` objects in a singleton during the first connection and reuses them after reconnects. What's the risk?",
+     "options": [
+      "The objects belong to an old database and `BluetoothGatt`, so operations can fail or hit the wrong handle",
+      "None; characteristic objects are global and immutable",
+      "They leak the MTU value between connections",
+      "Android will throw a SecurityException on reuse"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Characteristic objects are tied to a particular discovered database. After a reconnect, and especially after a firmware change, the old objects may carry outdated handles or instance ids. Look them up again by UUID after each discovery."
+    }
+   ]
+  },
+  {
+   "id": "b07-l3",
+   "title": "One Operation at a Time: Queues, Timeouts, Threads",
+   "subtitle": "Android's GATT client does exactly one thing at a time. Your code must, too.",
+   "minutes": 30,
+   "objectives": [
+    "Explain why a second GATT call fails while the first one is still pending",
+    "Design a GATT operation queue with completion, timeouts and disconnect handling",
+    "Describe `BluetoothGattCallback`'s threading model and its pitfalls",
+    "Map each GATT operation to the callback that completes it"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Here is code every Android BLE developer writes once:\n\n`gatt.writeCharacteristic(config)`, then `gatt.setCharacteristicNotification(data, true)` plus a CCCD write, then `gatt.readCharacteristic(battery)`.\n\nThree calls, one after another. The first one works. The CCCD write returns `false`. The read returns `false`. No exception, no log you'd notice. Notifications never arrive and the battery level stays blank. You've just met Android's **one-outstanding-operation** rule."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A single-lane bridge with a traffic light",
+     "text": "Think of the GATT client as a single-lane bridge. One car (operation) crosses, and the light only turns green for the next car when the first one has reached the other side (its callback fired).\n\nIf you just drive onto the bridge while it's red, Android doesn't crash. It quietly refuses your car. A **queue** is the traffic light you build yourself."
+    },
+    {
+     "type": "heading",
+     "text": "Why only one?"
+    },
+    {
+     "type": "text",
+     "text": "Two layers enforce it.\n\n**The protocol.** ATT allows only **one outstanding request** per bearer: a client must wait for the response before sending the next request (Module 4). Notifications and write commands are exempt, but reads, write requests and descriptor writes are not.\n\n**The framework.** `BluetoothGatt` keeps a private `mDeviceBusy` flag. Read, write and descriptor calls set it, and the completion callback clears it. While it's set, the legacy methods return `false`. On API 33+, `writeCharacteristic(char, value, type)` returns `BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY` (201) instead. Discovery, MTU and PHY requests have their own completion callbacks, and you should serialise them too."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Operation",
+      "Call",
+      "Completes in"
+     ],
+     "rows": [
+      [
+       "Discover services",
+       "`discoverServices()`",
+       "`onServicesDiscovered`"
+      ],
+      [
+       "Read characteristic",
+       "`readCharacteristic(c)`",
+       "`onCharacteristicRead`"
+      ],
+      [
+       "Write characteristic (both types)",
+       "`writeCharacteristic(...)`",
+       "`onCharacteristicWrite`"
+      ],
+      [
+       "Read / write descriptor (e.g. CCCD)",
+       "`readDescriptor` / `writeDescriptor`",
+       "`onDescriptorRead` / `onDescriptorWrite`"
+      ],
+      [
+       "Change MTU",
+       "`requestMtu(n)`",
+       "`onMtuChanged`"
+      ],
+      [
+       "Read RSSI",
+       "`readRemoteRssi()`",
+       "`onReadRemoteRssi`"
+      ],
+      [
+       "Set / read PHY",
+       "`setPreferredPhy` / `readPhy`",
+       "`onPhyUpdate` / `onPhyRead`"
+      ],
+      [
+       "Enable local notification routing",
+       "`setCharacteristicNotification`",
+       "No callback: it's local and synchronous"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Write-without-response is queued too",
+     "text": "Even `WRITE_TYPE_NO_RESPONSE` triggers `onCharacteristicWrite` on Android. The callback means 'the stack accepted this into its buffer', not 'the device received it'. Wait for it before sending the next chunk. It's Android's built-in flow control, and ignoring it is how firmware updates end up with missing packets."
+    },
+    {
+     "type": "heading",
+     "text": "Designing the queue"
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Life of a queued GATT operation",
+     "caption": "Exactly one operation is in flight. Everything else waits in line.",
+     "items": [
+      {
+       "label": "Enqueue",
+       "sub": "caller suspends or gets a Deferred"
+      },
+      {
+       "label": "Execute",
+       "sub": "call BluetoothGatt, check return"
+      },
+      {
+       "label": "Wait",
+       "sub": "for its callback or a timeout"
+      },
+      {
+       "label": "Complete",
+       "sub": "resume caller with result"
+      },
+      {
+       "label": "Next",
+       "sub": "dequeue the following op"
+      }
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "Rules of a good GATT queue",
+     "steps": [
+      {
+       "title": "1. One queue per connection",
+       "text": "Each `BluetoothGatt` gets its own queue. Different devices can progress in parallel, but operations on the same connection can't."
+      },
+      {
+       "title": "2. Check the immediate return",
+       "text": "If the call returns `false` (or a non-SUCCESS code on API 33+), complete the operation as failed at once. Don't wait for a callback that will never come."
+      },
+      {
+       "title": "3. Always have a timeout",
+       "text": "Callbacks sometimes never arrive, for example when the link silently drops. A per-operation timeout (teams often pick 5-10 s; it's a product choice, not a spec value) keeps the queue from freezing."
+      },
+      {
+       "title": "4. Flush on disconnect",
+       "text": "When the link drops, fail every pending operation with a clear 'disconnected' error and empty the queue."
+      },
+      {
+       "title": "5. Pause during bonding",
+       "text": "If a bond is being created, wait until `BOND_BONDED` or `BOND_NONE` before resuming (lesson 6)."
+      },
+      {
+       "title": "6. Keep callbacks thin",
+       "text": "In the callback, copy the data, complete the current operation and return. Do the real work elsewhere."
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "A minimal coroutine queue (sketch)",
+     "code": "class GattQueue(private val scope: CoroutineScope) {\n    private val mutex = Mutex()\n    private var pending: CompletableDeferred<GattResult>? = null\n\n    suspend fun run(timeoutMs: Long = 5_000, start: () -> Boolean): GattResult =\n        mutex.withLock {\n            val done = CompletableDeferred<GattResult>()\n            pending = done\n            if (!start()) return@withLock GattResult.Rejected.also { pending = null }\n            try {\n                withTimeout(timeoutMs) { done.await() }\n            } catch (e: TimeoutCancellationException) {\n                GattResult.Timeout\n            } finally { pending = null }\n        }\n\n    /** Called from BluetoothGattCallback methods. */\n    fun complete(result: GattResult) { pending?.complete(result) }\n\n    fun failAll() { pending?.complete(GattResult.Disconnected) }\n}",
+     "caption": "Usage: queue.run { gatt.readCharacteristic(c) }. Production libraries add operation types, matching callbacks to the right operation, and cancellation."
+    },
+    {
+     "type": "heading",
+     "text": "Which thread am I on?"
+    },
+    {
+     "type": "text",
+     "text": "By default, `BluetoothGattCallback` methods run on a **Binder thread** from your process's pool, not on the main thread. That has three consequences:\n\n**Don't touch UI** directly from a callback.\n\n**Don't block.** A long computation or a `Thread.sleep` in a callback delays the delivery of later events.\n\n**Watch shared state.** Your queue is touched from your coroutine and from Binder threads, so protect it (the `Mutex` and `CompletableDeferred` above do that).\n\nSince API 26 you can pass a `Handler` to `connectGatt` and get all callbacks on that Looper thread. Some teams use a dedicated `HandlerThread` per connection to get a predictable order."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Who calls whom",
+     "caption": "Your queue sits between app code and the BluetoothGatt object. Callbacks come back on a Binder thread (or your Handler).",
+     "nodes": [
+      {
+       "id": "ui",
+       "label": "ViewModel / UI",
+       "x": 10,
+       "y": 20,
+       "sub": "main thread"
+      },
+      {
+       "id": "q",
+       "label": "GATT queue",
+       "x": 40,
+       "y": 20,
+       "sub": "your dispatcher"
+      },
+      {
+       "id": "g",
+       "label": "BluetoothGatt",
+       "x": 72,
+       "y": 20,
+       "sub": "framework"
+      },
+      {
+       "id": "bt",
+       "label": "Bluetooth process",
+       "x": 72,
+       "y": 75,
+       "sub": "stack + controller"
+      },
+      {
+       "id": "cb",
+       "label": "BluetoothGattCallback",
+       "x": 40,
+       "y": 75,
+       "sub": "Binder thread"
+      }
+     ],
+     "edges": [
+      {
+       "from": "ui",
+       "to": "q",
+       "label": "suspend fun"
+      },
+      {
+       "from": "q",
+       "to": "g",
+       "label": "one op"
+      },
+      {
+       "from": "g",
+       "to": "bt",
+       "label": "IPC"
+      },
+      {
+       "from": "bt",
+       "to": "cb",
+       "label": "result"
+      },
+      {
+       "from": "cb",
+       "to": "q",
+       "label": "complete()"
+      },
+      {
+       "from": "q",
+       "to": "ui",
+       "label": "Flow / result",
+       "dashed": true
+      }
+     ],
+     "height": 60
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Copy the bytes (before API 33)",
+     "text": "On older Android versions, notification and read values live in `characteristic.value`, a field on a shared object. If a new notification arrives before you've processed the previous one, the field is overwritten. Always do `val bytes = characteristic.value.copyOf()` first thing in the callback. API 33's value-carrying callbacks (lesson 4) remove this trap."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b07-l3-c1",
+      "type": "single",
+      "question": "Your firmware update code sends 200 chunks with `WRITE_TYPE_NO_RESPONSE` in a tight loop. Some chunks are missing on the device. What's the most likely cause?",
+      "options": [
+       "The app doesn't wait for `onCharacteristicWrite` between chunks, so the stack rejects some writes as busy",
+       "Write without response can't be used on Android",
+       "The device needs indications for firmware updates",
+       "The connection priority is BALANCED, which drops packets"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "On Android each write, even without response, goes through the busy flag and completes with `onCharacteristicWrite`. Fire-and-forget loops hit 'busy' and silently lose writes (legacy API returns false; API 33 returns 201). Write without response is fine on Android when it's paced by the callback. Connection priority affects speed, not reliability."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Handling one operation",
+     "prompt": "Put a well-behaved queue's steps for a single read in order.",
+     "items": [
+      "Take the next operation from the queue",
+      "Call `gatt.readCharacteristic(c)` and check it returned true",
+      "Start the timeout timer",
+      "`onCharacteristicRead` arrives: copy the value and complete the operation",
+      "Start the next operation in the queue"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Why is a per-operation timeout essential, even though the GATT callbacks are 'guaranteed' to come?",
+     "answer": "Because they aren't guaranteed in practice. The link can drop silently, the peripheral can stop responding (ATT's own transaction timeout is 30 s and ends the bearer), a stack bug can swallow a callback, or the app can lose track of an operation after a race with a disconnect. Without a timeout, one missing callback freezes the whole queue, and every later operation on that device waits forever. A timeout turns a hang into a clear, recoverable error."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**You need a command queue**' is the single most common piece of Android BLE advice, from Punch Through to Nordic's DevZone. '**The gatt was busy**' means `mDeviceBusy` refused a call. '**We serialise all GATT ops**' is the same idea. '**The callback never came back**' is why you need timeouts. In libraries you'll hear '**request queue**' (Nordic Android-BLE-Library), '**operation queue**' or '**single-flight**'. Module 10 tours those libraries."
+    },
+    {
+     "type": "flashcards",
+     "title": "Queue flashcards",
+     "cards": [
+      {
+       "front": "Why do back-to-back GATT calls return false?",
+       "back": "`BluetoothGatt` allows one pending operation. The busy flag clears only in the completion callback."
+      },
+      {
+       "front": "API 33 'busy' code",
+       "back": "`ERROR_GATT_WRITE_REQUEST_BUSY` (201) from `writeCharacteristic(char, value, type)`."
+      },
+      {
+       "front": "Default callback thread",
+       "back": "A Binder thread in your process, not the main thread."
+      },
+      {
+       "front": "Does write-without-response have a callback on Android?",
+       "back": "Yes, `onCharacteristicWrite` means the stack accepted it. Pace your writes on it."
+      },
+      {
+       "front": "What to do on disconnect",
+       "back": "Fail and flush every pending operation in that connection's queue."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "ATT allows one outstanding request, and `BluetoothGatt` enforces one pending operation with its busy flag.",
+      "Build (or use) a per-connection queue: execute, wait for the callback or a timeout, then move on.",
+      "Check immediate return values. A `false` or a non-SUCCESS code means no callback is coming.",
+      "Callbacks run on Binder threads by default; keep them short and thread-safe.",
+      "Copy byte arrays in pre-33 callbacks, and flush the queue on disconnect."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Operation queue",
+     "definition": "App-side structure that runs GATT operations strictly one at a time, waiting for each completion callback."
+    },
+    {
+     "term": "mDeviceBusy",
+     "definition": "Private flag in `BluetoothGatt` that blocks a new read or write while one is pending."
+    },
+    {
+     "term": "ERROR_GATT_WRITE_REQUEST_BUSY",
+     "definition": "`BluetoothStatusCodes` value 201 returned by the API 33 write methods when another operation is pending."
+    },
+    {
+     "term": "Binder thread",
+     "definition": "A thread from the process's IPC pool. GATT callbacks run there by default."
+    },
+    {
+     "term": "Operation timeout",
+     "definition": "A deadline after which your queue gives up on a missing callback and fails the operation."
+    },
+    {
+     "term": "Flow control (Android writes)",
+     "definition": "Waiting for `onCharacteristicWrite` before the next write, even for writes without response."
+    },
+    {
+     "term": "ATT transaction timeout",
+     "definition": "A 30-second limit in the ATT protocol. A request without a response within that time ends the ATT bearer."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Building a Reliable Android BLE Operation Queue",
+     "url": "https://punchthrough.com/android-ble-operation-queue/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 20,
+     "note": "A step-by-step queue implementation with the reasoning behind each design choice."
+    },
+    {
+     "title": "Making Android BLE work — part 2",
+     "url": "https://medium.com/@martijn.van.welie/making-android-ble-work-part-2-47a3cdaade07",
+     "kind": "article",
+     "source": "Martijn van Welie",
+     "minutes": 20,
+     "note": "The series explains why queues are needed and how callback threading bites."
+    },
+    {
+     "title": "Nordic Android-BLE-Library",
+     "url": "https://github.com/NordicSemiconductor/Android-BLE-Library",
+     "kind": "docs",
+     "source": "Nordic Semiconductor (GitHub)",
+     "minutes": 15,
+     "note": "See how a production library implements a request queue with timeouts."
+    },
+    {
+     "title": "BluetoothGatt reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothGatt",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "Return values of every operation, including the API 33 status codes."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b07-l3-q1",
+     "type": "single",
+     "question": "On API 33+, `gatt.writeCharacteristic(c, bytes, WRITE_TYPE_DEFAULT)` returns 201. What does it mean?",
+     "options": [
+      "Another operation is still pending on this BluetoothGatt; the write was not sent",
+      "The write succeeded and the device acknowledged it",
+      "The characteristic doesn't support writes",
+      "The app lacks the BLUETOOTH_CONNECT permission"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "201 is `ERROR_GATT_WRITE_REQUEST_BUSY`. Success is 0 (`SUCCESS`), and the device's acknowledgement only arrives later in `onCharacteristicWrite`. 'Not writable' is `ERROR_GATT_WRITE_NOT_ALLOWED` (200), and a missing permission is `ERROR_MISSING_BLUETOOTH_CONNECT_PERMISSION` (6)."
+    },
+    {
+     "id": "b07-l3-q2",
+     "type": "single",
+     "question": "Which statement about `setCharacteristicNotification()` and your queue is correct?",
+     "options": [
+      "It's a local, synchronous call with no callback, so it shouldn't wait for one; the CCCD write that follows must be queued",
+      "It sends a packet to the device and completes in `onDescriptorWrite`",
+      "It must be called on the main thread",
+      "It completes in `onCharacteristicChanged`"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "`setCharacteristicNotification` only tells the local stack to route notifications for that characteristic to your callback. Nothing goes over the air, so there's no callback. The CCCD descriptor write that actually enables notifications on the device is a normal queued operation completing in `onDescriptorWrite`."
+    },
+    {
+     "id": "b07-l3-q3",
+     "type": "truefalse",
+     "question": "By default, `BluetoothGattCallback` methods are invoked on the main thread, so it's safe to update the UI directly from them.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "They run on a Binder thread unless you pass a `Handler` to `connectGatt` (API 26+). Post to the main thread, or better, emit to a Flow that the UI collects."
+    },
+    {
+     "id": "b07-l3-q4",
+     "type": "multi",
+     "question": "Your queue must handle a sudden disconnect while a read is pending. What should it do? (Choose all that apply.)",
+     "options": [
+      "Complete the pending read with a 'disconnected' error",
+      "Fail and remove all other queued operations for that connection",
+      "Keep the queue as is and replay it automatically after any future reconnect, without checking state",
+      "Make sure the timeout for the pending operation is cancelled"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "After a disconnect, no callback will arrive for the pending operation, so fail it, flush the rest and clean up timers. Blindly replaying old operations after a reconnect is risky: handles may have changed and the app's intent may be stale. Re-issue operations deliberately after rediscovery."
+    },
+    {
+     "id": "b07-l3-q5",
+     "type": "single",
+     "question": "Why should you copy `characteristic.value` immediately in a pre-API 33 `onCharacteristicChanged`?",
+     "options": [
+      "The same characteristic object is reused, so the next notification can overwrite the value before you process it",
+      "The array is in native memory and becomes invalid after the callback",
+      "Android encrypts the value after the callback returns",
+      "Copying is needed to convert little-endian to big-endian"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "The legacy callbacks share one mutable `BluetoothGattCharacteristic` object. Fast notifications overwrite its value field. API 33 fixes this by passing the value as a parameter. The other options aren't how the API works."
+    }
+   ]
+  },
+  {
+   "id": "b07-l4",
+   "title": "Reading, Writing and Notifications on Android",
+   "subtitle": "The two-step notification dance, the right write type, and the API 33 rewrite.",
+   "minutes": 30,
+   "objectives": [
+    "Enable notifications or indications properly: local registration plus a CCCD write",
+    "Choose between write with response and write without response, and use the right constant",
+    "Use the API 33 methods and callbacks while still supporting older devices",
+    "Avoid double-handling when overriding both the old and the new callbacks"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "'Notifications don't work on Android, but they work in nRF Connect.' It's one of the most common BLE support questions on the internet, and the answer is almost always the same: the app called `setCharacteristicNotification(c, true)` and stopped there.\n\nThat call doesn't send a single byte to the device. In this lesson you'll do it properly, choose write types on purpose, and learn the API 33 rewrite that fixed a long-standing memory-safety problem in Android's GATT API."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Telling the post office and the sender",
+     "text": "Getting a magazine subscription takes two things. You tell your **local post office** 'please deliver this magazine to my flat' (that's `setCharacteristicNotification`, purely local). And you tell the **publisher** 'please start sending it' (that's writing `0x0001` to the CCCD on the device).\n\nSkip the first and the magazines arrive but get thrown away. Skip the second and nothing is ever sent."
+    },
+    {
+     "type": "heading",
+     "text": "Enabling notifications: two steps"
+    },
+    {
+     "type": "text",
+     "text": "Recall from Module 4: the **Client Characteristic Configuration Descriptor (CCCD)**, UUID `0x2902`, is a 2-byte little-endian bit field. Bit 0 enables notifications and bit 1 enables indications.\n\nOn Android:\n\n**Step 1.** `gatt.setCharacteristicNotification(c, true)` registers locally, so the stack forwards incoming values to your callback.\n\n**Step 2.** Write the CCCD on the device: `ENABLE_NOTIFICATION_VALUE` (`01 00`) or `ENABLE_INDICATION_VALUE` (`02 00`). To stop, write `DISABLE_NOTIFICATION_VALUE` (`00 00`) and unregister locally.\n\nPick notify or indicate based on the characteristic's properties: `PROPERTY_NOTIFY` (0x10) or `PROPERTY_INDICATE` (0x20). For indications, Android sends the ATT confirmation for you."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Subscribing to a characteristic",
+     "caption": "Only step 3 goes over the air. Re-do steps 1-3 after every reconnect, unless the device is bonded and keeps CCCD state.",
+     "items": [
+      {
+       "label": "Check properties",
+       "sub": "NOTIFY 0x10 or INDICATE 0x20"
+      },
+      {
+       "label": "Register locally",
+       "sub": "setCharacteristicNotification"
+      },
+      {
+       "label": "Write CCCD 0x2902",
+       "sub": "01 00 or 02 00, queued"
+      },
+      {
+       "label": "onDescriptorWrite",
+       "sub": "status 0 = subscribed"
+      },
+      {
+       "label": "onCharacteristicChanged",
+       "sub": "values arrive"
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Enable notifications on old and new Android",
+     "code": "@SuppressLint(\"MissingPermission\")\nfun BluetoothGatt.enableNotifications(c: BluetoothGattCharacteristic): Boolean {\n    val cccd = c.getDescriptor(CCCD_UUID) ?: return false // 0x2902\n    val value = when {\n        c.properties and PROPERTY_INDICATE != 0 -> ENABLE_INDICATION_VALUE\n        c.properties and PROPERTY_NOTIFY != 0 -> ENABLE_NOTIFICATION_VALUE\n        else -> return false\n    }\n    if (!setCharacteristicNotification(c, true)) return false\n    return if (Build.VERSION.SDK_INT >= 33) {\n        writeDescriptor(cccd, value) == BluetoothStatusCodes.SUCCESS\n    } else {\n        @Suppress(\"DEPRECATION\")\n        cccd.value = value\n        @Suppress(\"DEPRECATION\")\n        writeDescriptor(cccd)\n    }\n}",
+     "caption": "Run it as one queued operation. It completes in onDescriptorWrite. Constants come from BluetoothGattCharacteristic and BluetoothGattDescriptor."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Bonded devices may remember the CCCD",
+     "text": "The Bluetooth spec says a server keeps CCCD values across connections for **bonded** clients. For non-bonded clients they reset on every connection. Don't rely on either: many firmwares get this wrong. Re-subscribe after every connection and discovery. Writing the same value twice is harmless."
+    },
+    {
+     "type": "heading",
+     "text": "Writing: pick the type on purpose"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Write type constant",
+      "Value",
+      "ATT operation",
+      "Device acknowledges?",
+      "Use for"
+     ],
+     "rows": [
+      [
+       "`WRITE_TYPE_DEFAULT`",
+       "2",
+       "Write Request",
+       "Yes, Write Response",
+       "Commands and settings where you need confirmation"
+      ],
+      [
+       "`WRITE_TYPE_NO_RESPONSE`",
+       "1",
+       "Write Command",
+       "No",
+       "Streaming and bulk data (firmware chunks, audio), paced by `onCharacteristicWrite`"
+      ],
+      [
+       "`WRITE_TYPE_SIGNED`",
+       "4",
+       "Signed Write Command",
+       "No",
+       "Rare. Uses the CSRK from bonding; most firmware doesn't support it"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Check the characteristic's properties before writing: `PROPERTY_WRITE` (0x08) for requests and `PROPERTY_WRITE_NO_RESPONSE` (0x04) for commands. On API 33+, writing a characteristic with neither property returns `ERROR_GATT_WRITE_NOT_ALLOWED` (200) before anything is sent.\n\nPayload limit: a single write or notification carries at most **MTU − 3** bytes. With the default MTU of 23 that's 20 bytes. Lesson 5 shows how to raise it. Longer values need long (prepared) writes or your own chunking protocol (Module 4)."
+    },
+    {
+     "type": "heading",
+     "text": "The API 33 rewrite"
+    },
+    {
+     "type": "text",
+     "text": "Until Android 12L, the value travelled inside the shared `BluetoothGattCharacteristic` object: you set `c.value = bytes` and then called `writeCharacteristic(c)`. In callbacks you read `c.value`. Two threads touching one mutable object is a race. Google's own docs now describe the old methods as **not memory safe**.\n\nAndroid 13 (API 33) deprecated them and added versions that pass the bytes explicitly and return a status code from `BluetoothStatusCodes` instead of a boolean."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Before API 33 (deprecated)",
+      "API 33+",
+      "What changed"
+     ],
+     "rows": [
+      [
+       "`writeCharacteristic(c): Boolean`",
+       "`writeCharacteristic(c, value, writeType): Int`",
+       "Value and type are parameters; returns a status code"
+      ],
+      [
+       "`writeDescriptor(d): Boolean`",
+       "`writeDescriptor(d, value): Int`",
+       "Value is a parameter; returns a status code"
+      ],
+      [
+       "`onCharacteristicRead(gatt, c, status)`",
+       "`onCharacteristicRead(gatt, c, value, status)`",
+       "Value delivered as a fresh array"
+      ],
+      [
+       "`onCharacteristicChanged(gatt, c)`",
+       "`onCharacteristicChanged(gatt, c, value)`",
+       "No more racing on `c.value`"
+      ],
+      [
+       "`onDescriptorRead(gatt, d, status)`",
+       "`onDescriptorRead(gatt, d, status, value)`",
+       "Same idea for descriptors"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Overriding both callbacks? Don't handle twice",
+     "text": "On API 33+ devices the framework calls only the **new** callback. Its default implementation simply calls the old one, which is why apps that only override the old callback keep working. On older devices only the old callback is called.\n\nIf you override both, make the new one do the work **without calling super**, and make the old one act only when `Build.VERSION.SDK_INT < 33`. Otherwise you risk processing each value twice, or never."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "One handler, two callback generations",
+     "code": "override fun onCharacteristicChanged(\n    gatt: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray,\n) = handleValue(c.uuid, value) // API 33+: framework calls only this one\n\n@Deprecated(\"Pre-33 devices\")\noverride fun onCharacteristicChanged(gatt: BluetoothGatt, c: BluetoothGattCharacteristic) {\n    if (Build.VERSION.SDK_INT < 33) {\n        @Suppress(\"DEPRECATION\")\n        handleValue(c.uuid, c.value.copyOf()) // copy: shared, mutable object\n    }\n}",
+     "caption": "The same pattern works for onCharacteristicRead and onDescriptorRead."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b07-l4-c1",
+      "type": "single",
+      "question": "Notifications work on your Pixel when you subscribe with nRF Connect, but your app never receives any. Logs show `setCharacteristicNotification` returned true. What's the most likely bug?",
+      "options": [
+       "The app never wrote 01 00 to the CCCD (0x2902), so the device never started sending",
+       "Notifications require `CONNECTION_PRIORITY_HIGH`",
+       "The app must call `readCharacteristic` in a loop to receive notifications",
+       "Notifications only work after bonding"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "`setCharacteristicNotification` is local only. The device starts notifying only after the CCCD write. Connection priority isn't required, polling with reads isn't notification, and bonding is only needed if the CCCD requires encryption."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the constant to its meaning",
+     "pairs": [
+      {
+       "left": "`ENABLE_NOTIFICATION_VALUE`",
+       "right": "CCCD bytes 01 00"
+      },
+      {
+       "left": "`ENABLE_INDICATION_VALUE`",
+       "right": "CCCD bytes 02 00"
+      },
+      {
+       "left": "`WRITE_TYPE_DEFAULT` (2)",
+       "right": "Write Request, acknowledged by the device"
+      },
+      {
+       "left": "`WRITE_TYPE_NO_RESPONSE` (1)",
+       "right": "Write Command, no ATT acknowledgement"
+      },
+      {
+       "left": "`ERROR_GATT_WRITE_NOT_ALLOWED` (200)",
+       "right": "Characteristic has no write property"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "A firmware engineer asks you to use 'write without response everywhere, it's faster'. When would you push back?",
+     "answer": "For bulk transfer, write without response paced by `onCharacteristicWrite` is the right tool. But for commands whose success matters, such as 'unlock', 'set alarm' or 'start measurement', you want the Write Response: it proves the device's GATT server accepted the value, and if the firmware rejects it you get an ATT error code. Without a response you need your own app-level ACK (Module 11). Also check the characteristic actually has `PROPERTY_WRITE_NO_RESPONSE`, or API 33 rejects the call."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**The CCCD isn't set**' is the standard diagnosis for silent notifications. '**Did you enable notify on the descriptor?**' means the same. '**Write with response**' / '**write request**' versus '**write without response**' / '**write command**' / '**WWR**' / '**WNR**' are used interchangeably. '**The 33 APIs**' or '**the new GATT APIs**' means the Android 13 value-passing methods. Firmware people say '**I'm notifying but you're not listening**'."
+    },
+    {
+     "type": "flashcards",
+     "title": "Read/write/notify flashcards",
+     "cards": [
+      {
+       "front": "Two steps to enable notifications",
+       "back": "`setCharacteristicNotification(c, true)` locally, then write 01 00 to the CCCD (0x2902)."
+      },
+      {
+       "front": "Max bytes per write or notification",
+       "back": "MTU − 3. With the default MTU of 23 that's 20 bytes."
+      },
+      {
+       "front": "Why were the old write methods deprecated in API 33?",
+       "back": "They relied on a shared, mutable characteristic object, which Google's docs call not memory safe."
+      },
+      {
+       "front": "Return type of API 33 `writeCharacteristic`",
+       "back": "An `Int` from `BluetoothStatusCodes`, where 0 means the request was sent."
+      },
+      {
+       "front": "Who confirms indications on Android?",
+       "back": "The Bluetooth stack sends the ATT confirmation automatically."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Notifications need local registration and a CCCD write (01 00 or 02 00) on the device.",
+      "Re-subscribe after every connection and discovery. Don't trust the device to remember.",
+      "Write with response for commands, without response for bulk data, paced by `onCharacteristicWrite`.",
+      "API 33+: pass values as parameters, check `BluetoothStatusCodes`, read values from callback parameters.",
+      "Overriding both callback generations? New one does the work, old one only below API 33."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "CCCD",
+     "definition": "Client Characteristic Configuration Descriptor (0x2902). Writing 01 00 enables notifications, 02 00 enables indications."
+    },
+    {
+     "term": "setCharacteristicNotification",
+     "definition": "Local-only `BluetoothGatt` call that routes a characteristic's incoming values to your callback."
+    },
+    {
+     "term": "WRITE_TYPE_DEFAULT",
+     "definition": "Write type 2: an ATT Write Request that the device acknowledges with a Write Response."
+    },
+    {
+     "term": "WRITE_TYPE_NO_RESPONSE",
+     "definition": "Write type 1: an ATT Write Command with no acknowledgement. Faster, used for streaming."
+    },
+    {
+     "term": "BluetoothStatusCodes",
+     "definition": "Class of int result codes returned by newer Bluetooth APIs, e.g. SUCCESS (0), 200 and 201."
+    },
+    {
+     "term": "Value-carrying callbacks",
+     "definition": "API 33 callback variants that deliver the bytes as a parameter instead of via the shared characteristic object."
+    },
+    {
+     "term": "PROPERTY_NOTIFY / PROPERTY_INDICATE",
+     "definition": "Characteristic property bits 0x10 and 0x20 showing whether notifications or indications are supported."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Transfer BLE data",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/ble/transfer-ble-data",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "Official guide to reading, writing and receiving notifications."
+    },
+    {
+     "title": "BluetoothGatt reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothGatt",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "See the deprecation notes on the old write methods and the new signatures."
+    },
+    {
+     "title": "BluetoothGattDescriptor reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothGattDescriptor",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 5,
+     "note": "The ENABLE/DISABLE notification and indication constants."
+    },
+    {
+     "title": "Android BLE: The Ultimate Guide",
+     "url": "https://punchthrough.com/android-ble-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 40,
+     "note": "Has a thorough section on enabling notifications and indications."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b07-l4-q1",
+     "type": "single",
+     "question": "Which value do you write to the CCCD to enable indications?",
+     "options": [
+      "`02 00` (ENABLE_INDICATION_VALUE)",
+      "`01 00` (ENABLE_NOTIFICATION_VALUE)",
+      "`00 02`",
+      "`FF FF`"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "The CCCD is a little-endian 16-bit field. Bit 1 (value 0x0002) enables indications, sent as bytes 02 00. 01 00 enables notifications, 00 02 has the bytes in the wrong order, and FF FF isn't valid."
+    },
+    {
+     "id": "b07-l4-q2",
+     "type": "single",
+     "question": "You override only the deprecated `onCharacteristicChanged(gatt, c)` and run on an Android 14 phone. What happens?",
+     "options": [
+      "It still gets called, because the new callback's default implementation forwards to it",
+      "It's never called, so notifications are lost",
+      "Both callbacks are called by the framework, so values arrive twice",
+      "The app crashes with an UnsupportedOperationException"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "On API 33+ the framework calls the new three-parameter callback. Its default implementation calls the old one, so legacy-only code keeps working. You only get double-handling if you override both and let both process the value."
+    },
+    {
+     "id": "b07-l4-q3",
+     "type": "single",
+     "question": "Which write type is the best fit for streaming 100 KB of firmware in chunks to a device that exposes both write properties?",
+     "options": [
+      "`WRITE_TYPE_NO_RESPONSE`, waiting for `onCharacteristicWrite` before each next chunk",
+      "`WRITE_TYPE_DEFAULT` with no waiting between chunks",
+      "`WRITE_TYPE_SIGNED` for security",
+      "Write the whole 100 KB in one `writeCharacteristic` call"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Write commands avoid a full round trip per chunk, and on Android the `onCharacteristicWrite` callback still provides flow control. Write requests without waiting break the one-operation rule. Signed writes are rarely supported and don't add throughput. A single call can't exceed the attribute value limit (512 bytes)."
+    },
+    {
+     "id": "b07-l4-q4",
+     "type": "truefalse",
+     "question": "On API 33+, `writeDescriptor(d, value)` returning `BluetoothStatusCodes.SUCCESS` means the device has confirmed the CCCD write.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "SUCCESS only means the request was handed to the stack. The device's response arrives later in `onDescriptorWrite`, whose `status` tells you whether the write really succeeded."
+    },
+    {
+     "id": "b07-l4-q5",
+     "type": "multi",
+     "question": "Which practices make notifications reliable across reconnects? (Choose all that apply.)",
+     "options": [
+      "Re-run the full subscribe sequence after every connection and discovery",
+      "Queue the CCCD write like any other GATT operation",
+      "Check `PROPERTY_NOTIFY` or `PROPERTY_INDICATE` before choosing the CCCD value",
+      "Cache the CCCD descriptor object from the first connection and reuse it forever"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Re-subscribing, queuing and checking properties are all good practice. Descriptor objects belong to one discovered database, so look them up again after each discovery."
+    }
+   ]
+  },
+  {
+   "id": "b07-l5",
+   "title": "MTU, PHY and Connection Priority from Android",
+   "subtitle": "Three dials you can reach from the app, and what Android quietly sets for you.",
+   "minutes": 30,
+   "objectives": [
+    "Request a larger ATT MTU and compute the usable payload correctly",
+    "Explain the Android 14 change that always requests an MTU of 517",
+    "Request 2M or Coded PHY and check whether the phone supports it",
+    "Use `requestConnectionPriority` deliberately, knowing the AOSP default intervals"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Your sensor streams 1 kHz accelerometer data, and the app only manages a fraction of it. The firmware engineer asks three questions in one breath: '**What MTU did you negotiate? Are you on 2M? What's the connection interval?**'\n\nModule 3 explained these knobs at the link layer. This lesson is about what you can actually reach from Android's API, what the platform decides for you, and the version differences that cause surprises."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Truck size, road speed, departure schedule",
+     "text": "Moving data over BLE is like running a delivery route.\n\n**MTU** is the size of the box you're allowed to ship in one go. **PHY** is the road's speed limit (1M is a country road, 2M a motorway, Coded a slow but long gravel track). **Connection interval** is how often trucks leave the depot. You can ask for a bigger box, a faster road and more frequent departures, but the other side, the phone's stack and the laws of radio all get a vote."
+    },
+    {
+     "type": "heading",
+     "text": "MTU: asking for bigger boxes"
+    },
+    {
+     "type": "text",
+     "text": "Every connection starts with the default ATT MTU of **23 bytes**, so a write or notification carries 20 bytes of payload. Call `gatt.requestMtu(n)` (API 21+). The stack runs the ATT Exchange MTU procedure, and `onMtuChanged(gatt, mtu, status)` reports the **negotiated** value: the smaller of what each side offered. AOSP's maximum is **517**.\n\nUsable payload per write or notification = **MTU − 3** (1 byte opcode + 2 bytes handle). Do the request once per connection, through your queue, typically right after connecting or right after discovery."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Negotiated MTU",
+      "Payload per write / notification",
+      "Where you see it"
+     ],
+     "rows": [
+      [
+       "23",
+       "20 bytes",
+       "Default; no exchange happened"
+      ],
+      [
+       "185",
+       "182 bytes",
+       "A value many iPhones have historically offered"
+      ],
+      [
+       "247",
+       "244 bytes",
+       "Common firmware choice: fits one 251-byte LL packet with DLE"
+      ],
+      [
+       "517",
+       "514 bytes",
+       "Android's maximum and its request since Android 14"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Android 14: the MTU you ask for is not the MTU Android asks for",
+     "text": "From Android 14 (API 34), when the **first** GATT client on a link calls `requestMtu()`, the stack requests **517** regardless of your argument, and **ignores later requests** on that ACL connection. Google cites stricter adherence to Core Specification 5.2.\n\nWell-behaved peripherals answer with their own maximum, and everything is fine. Firmware that blindly echoes whatever the phone offers ends up 'agreeing' to 517 and then can't handle the packets. Nordic DevZone has threads about OTA updates breaking on Android 14 for exactly this reason. Fix it in firmware, and in the app always size writes from the value in `onMtuChanged`, capped by what your device is known to support."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Size chunks from the negotiated MTU",
+     "code": "override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {\n    val negotiated = if (status == BluetoothGatt.GATT_SUCCESS) mtu else 23\n    // never trust more than the firmware is documented to handle\n    val effective = minOf(negotiated, DEVICE_MAX_MTU)\n    chunkSize = effective - 3 // ATT header: opcode + handle\n    queue.complete(GattResult.Mtu(effective))\n}",
+     "caption": "The MTU is per link, so another app or a system service may already have raised it before you ask."
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Data Length Extension is not in your API",
+     "text": "The MTU is an ATT-layer limit. **DLE** (Module 3) is the link-layer packet size, up to 251 bytes. There is no public Android API to request DLE. Modern stacks and controllers negotiate it themselves when both sides support it. If throughput is poor at a large MTU, ask firmware whether DLE is enabled on their side, and confirm with a sniffer or btsnoop log (Module 12)."
+    },
+    {
+     "type": "heading",
+     "text": "PHY: choosing the road"
+    },
+    {
+     "type": "text",
+     "text": "Since API 26 you can call `gatt.setPreferredPhy(txPhy, rxPhy, phyOptions)` with masks such as `PHY_LE_2M_MASK`, and read the current PHY with `readPhy()`. Results arrive in `onPhyUpdate` and `onPhyRead`. For Coded PHY, `phyOptions` can express a preference for S=2 (`PHY_OPTION_S2`) or S=8 (`PHY_OPTION_S8`) coding.\n\nIt's a **preference**: the peer or the controller may refuse, or the peripheral may switch PHY by itself. Check support first with `BluetoothAdapter.isLe2MPhySupported()` and `isLeCodedPhySupported()`. Expect roughly double raw throughput on 2M at the cost of some range, and much longer range but far less throughput on Coded."
+    },
+    {
+     "type": "heading",
+     "text": "Connection priority: the departure schedule"
+    },
+    {
+     "type": "text",
+     "text": "Apps can't set the connection interval directly. Instead, `gatt.requestConnectionPriority(priority)` (API 21+) picks one of a few presets, and the stack asks for a connection parameter update. The values come from the Bluetooth module's resource config, so OEMs can override them. The AOSP defaults are:"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Priority constant",
+      "Interval (AOSP default)",
+      "Peripheral latency",
+      "Use for"
+     ],
+     "rows": [
+      [
+       "`CONNECTION_PRIORITY_HIGH` (1)",
+       "11.25-15 ms",
+       "0",
+       "Short bursts: firmware updates, bulk sync. Switch back when done"
+      ],
+      [
+       "`CONNECTION_PRIORITY_BALANCED` (0)",
+       "30-50 ms",
+       "0",
+       "Default. What you get if you never ask"
+      ],
+      [
+       "`CONNECTION_PRIORITY_LOW_POWER` (2)",
+       "100-125 ms",
+       "2",
+       "Idle, long-lived connections"
+      ],
+      [
+       "`CONNECTION_PRIORITY_DCK` (3, API 34)",
+       "30 ms",
+       "0",
+       "Digital Car Key; not for ordinary apps"
+      ]
+     ]
+    },
+    {
+     "type": "barchart",
+     "title": "Maximum connection interval per priority (AOSP defaults)",
+     "caption": "Shorter intervals mean more connection events per second: faster data and more power. OEM builds may use different values.",
+     "bars": [
+      {
+       "label": "HIGH",
+       "value": 15
+      },
+      {
+       "label": "DCK",
+       "value": 30
+      },
+      {
+       "label": "BALANCED",
+       "value": 50
+      },
+      {
+       "label": "LOW_POWER",
+       "value": 125
+      }
+     ],
+     "unit": "ms"
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "The peripheral gets a vote too",
+     "text": "The peripheral can request its own parameters with an L2CAP connection parameter update request, and the controller of either side can adjust. So 'I requested HIGH' doesn't guarantee 15 ms. For years the callback that reports the actual values (`onConnectionUpdated`) was hidden. It appears in the current public SDK reference, but older devices won't call it, so for ground truth use a btsnoop log."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b07-l5-c1",
+      "type": "single",
+      "question": "On an Android 14 phone your app calls `requestMtu(185)`. The peripheral's firmware accepts any value the central proposes, but its buffers only hold 247 bytes. What's the likely outcome?",
+      "options": [
+       "Android requests 517, the firmware 'accepts' it, and large packets later overflow its buffers",
+       "Android requests 185 as asked, so everything works",
+       "The request fails with status 133 and the MTU stays 23",
+       "Android ignores the request completely on Android 14"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "From Android 14 the first `requestMtu` on a link makes the stack request 517 regardless of the argument. A peripheral that answers with the client's value instead of its own maximum agrees to 517. The fix is in the firmware's MTU response, plus capping chunk sizes in the app."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Tuning a connection for a firmware update",
+     "prompt": "Put a sensible sequence in order.",
+     "items": [
+      "Connect and discover services",
+      "Request MTU and read the negotiated value in `onMtuChanged`",
+      "Request 2M PHY if both sides support it",
+      "Request `CONNECTION_PRIORITY_HIGH` for the transfer",
+      "Stream chunks of (MTU − 3) bytes, paced by `onCharacteristicWrite`",
+      "Return to `CONNECTION_PRIORITY_BALANCED` when finished"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Product asks: 'Why don't we just set CONNECTION_PRIORITY_HIGH at connect and leave it on? The app feels snappier.' What's your answer?",
+     "answer": "HIGH asks for an interval around 11-15 ms with no peripheral latency, so both radios wake roughly three to four times as often as with BALANCED. That drains the peripheral's coin cell (often the bigger problem) and costs phone battery, and it competes with Wi-Fi and other Bluetooth links for airtime. Google's docs say to use HIGH for short, large transfers and then return to BALANCED. Keep it for bursts, or for latency-critical moments such as an unlock, and measure the battery impact (Module 12)."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**What MTU did you get?**' and '**MTU minus three**' are daily phrases. '**Android 14 forces 517**' is the short version of this lesson's warning. '**Bump the connection interval**' usually means *shorten* it for speed, but sometimes *lengthen* it for battery, so ask which. '**Are we on 2M?**' and '**DLE is off**' come from firmware engineers diagnosing throughput. '**Crank it to high priority during DFU**' is common practice."
+    },
+    {
+     "type": "flashcards",
+     "title": "Tuning flashcards",
+     "cards": [
+      {
+       "front": "Default ATT MTU",
+       "back": "23 bytes, so 20 bytes of payload per write or notification."
+      },
+      {
+       "front": "Android 14 MTU rule",
+       "back": "The first `requestMtu` on a link makes the stack request 517; later requests on that link are ignored."
+      },
+      {
+       "front": "`CONNECTION_PRIORITY_HIGH` (AOSP)",
+       "back": "11.25-15 ms interval, latency 0. Use for short bursts only."
+      },
+      {
+       "front": "How to request 2M PHY",
+       "back": "`setPreferredPhy(PHY_LE_2M_MASK, PHY_LE_2M_MASK, PHY_OPTION_NO_PREFERRED)` (API 26+), result in `onPhyUpdate`."
+      },
+      {
+       "front": "Can apps request DLE?",
+       "back": "No public API. The stack and controller negotiate it."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Request MTU once per link and size payloads as negotiated MTU − 3. AOSP's maximum is 517.",
+      "Android 14+ always requests 517 on the first `requestMtu`. Firmware must answer with its real maximum.",
+      "`setPreferredPhy` (API 26+) is a preference. Check `isLe2MPhySupported()` / `isLeCodedPhySupported()` first.",
+      "`requestConnectionPriority`: HIGH ≈ 11.25-15 ms, BALANCED ≈ 30-50 ms, LOW_POWER ≈ 100-125 ms (AOSP defaults).",
+      "DLE has no app API. Use a btsnoop log to see what was really negotiated."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "ATT MTU",
+     "definition": "Maximum size of an ATT packet on a link. Default 23; usable payload is MTU − 3."
+    },
+    {
+     "term": "requestMtu",
+     "definition": "`BluetoothGatt` call that starts the ATT MTU exchange. The result arrives in `onMtuChanged`."
+    },
+    {
+     "term": "setPreferredPhy",
+     "definition": "API 26+ call that asks to switch a link's TX/RX PHY (1M, 2M, Coded). The result arrives in `onPhyUpdate`."
+    },
+    {
+     "term": "Connection priority",
+     "definition": "Android's preset for connection parameters: HIGH, BALANCED, LOW_POWER or DCK."
+    },
+    {
+     "term": "Connection parameter update",
+     "definition": "Procedure that changes interval, latency and supervision timeout of a live connection."
+    },
+    {
+     "term": "Peripheral latency",
+     "definition": "Number of connection events a peripheral may skip to save power when it has nothing to send."
+    },
+    {
+     "term": "DCK",
+     "definition": "Digital Car Key. `CONNECTION_PRIORITY_DCK` (API 34) gives low-latency parameters tuned for car key use."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Behavior changes: all apps (Android 14)",
+     "url": "https://developer.android.com/about/versions/14/behavior-changes-all",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "The official note 'MTU is set to 517 for the first GATT client requesting an MTU'."
+    },
+    {
+     "title": "BluetoothGatt reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothGatt",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "requestMtu, setPreferredPhy and the connection priority constants."
+    },
+    {
+     "title": "Android BLE: The Ultimate Guide",
+     "url": "https://punchthrough.com/android-ble-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 40,
+     "note": "Practical notes on MTU requests and payload sizing."
+    },
+    {
+     "title": "AOSP gatt_api.h",
+     "url": "https://android.googlesource.com/platform/packages/modules/Bluetooth/+/refs/heads/main/system/stack/include/gatt_api.h",
+     "kind": "docs",
+     "source": "Android Open Source Project",
+     "minutes": 10,
+     "note": "See GATT_MAX_MTU_SIZE 517 and GATT_DEF_BLE_MTU_SIZE 23 in the stack itself."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b07-l5-q1",
+     "type": "single",
+     "question": "`onMtuChanged` reports `mtu = 247`. How many bytes of payload can one notification carry?",
+     "options": [
+      "244",
+      "247",
+      "251",
+      "20"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "ATT spends 3 bytes on opcode and handle, so the payload is MTU − 3 = 244. 247 is the MTU itself, 251 is the maximum link-layer payload with DLE, and 20 is the payload with the default MTU of 23."
+    },
+    {
+     "id": "b07-l5-q2",
+     "type": "single",
+     "question": "Which statement about `requestConnectionPriority(CONNECTION_PRIORITY_HIGH)` is correct?",
+     "options": [
+      "It asks for a short interval (AOSP default 11.25-15 ms), and the peripheral or controllers may still end up with different values",
+      "It guarantees a 7.5 ms connection interval",
+      "It raises the MTU to 517",
+      "It switches the link to 2M PHY"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "The priority maps to a requested interval range that OEMs can customise, and the final parameters are negotiated. It doesn't touch MTU or PHY, which have their own APIs."
+    },
+    {
+     "id": "b07-l5-q3",
+     "type": "truefalse",
+     "question": "Android apps can explicitly request Data Length Extension (DLE) through a public `BluetoothGatt` method.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "There is no public DLE API. The stack and controller handle it. You can influence MTU, PHY and connection priority, but not the link-layer packet length."
+    },
+    {
+     "id": "b07-l5-q4",
+     "type": "single",
+     "question": "On an Android 14 device your app calls `requestMtu(247)`, gets `onMtuChanged(247)`, then calls `requestMtu(512)`. What happens to the second request?",
+     "options": [
+      "It's disregarded on that ACL connection, because only the first MTU request per link is honoured",
+      "The MTU becomes 512",
+      "The MTU becomes 517",
+      "The link disconnects with status 22"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "From Android 14 the stack requests 517 on the first request and ignores later requests on the same ACL link. Here the peripheral answered 247, so 247 stays. No disconnect is triggered."
+    },
+    {
+     "id": "b07-l5-q5",
+     "type": "multi",
+     "question": "You want maximum throughput for a 5-minute firmware update. Which steps help? (Choose all that apply.)",
+     "options": [
+      "Request a large MTU and size chunks from the negotiated value",
+      "Request 2M PHY if both sides support it",
+      "Request CONNECTION_PRIORITY_HIGH for the transfer and go back to BALANCED afterwards",
+      "Switch to CONNECTION_PRIORITY_LOW_POWER to reduce packet loss"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Bigger payloads, a faster PHY and shorter intervals all raise throughput. LOW_POWER lengthens the interval and adds peripheral latency, which slows the transfer."
+    }
+   ]
+  },
+  {
+   "id": "b07-l6",
+   "title": "Lifecycle: disconnect, close, reconnect, bond",
+   "subtitle": "Releasing what you open, coming back after a drop, and pairing from code.",
+   "minutes": 30,
+   "objectives": [
+    "Explain the difference between `disconnect()` and `close()` and use them in the right order",
+    "Recognise how leaked `BluetoothGatt` objects hurt your app and others",
+    "Design a reconnection strategy for different products",
+    "Trigger and observe bonding from code with `createBond()` and bond-state broadcasts"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Day 3 of the beta. The app connects fine on launch. After users walk out of range and back a few times, it can't connect at all until they toggle Bluetooth. Logcat shows a growing list of `clientIf` numbers and, eventually, status 133.\n\nThe bug isn't in connecting. It's in **letting go**. Android's GATT client has an explicit lifecycle, and the two methods that end it, `disconnect()` and `close()`, do very different things."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Hanging up vs. returning the phone",
+     "text": "`disconnect()` is **hanging up the call**. You still hold the handset, and you could call back on it with `connect()`.\n\n`close()` is **returning the handset to the front desk**. The line is released for others, and you can't use that handset again. The Bluetooth process only has a limited number of handsets for *all* apps on the phone, so keeping them all to yourself breaks everybody."
+    },
+    {
+     "type": "heading",
+     "text": "disconnect() vs close()"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "",
+      "`disconnect()`",
+      "`close()`"
+     ],
+     "rows": [
+      [
+       "What it does",
+       "Tears down your connection, or cancels a pending connect",
+       "Unregisters your GATT client and frees its slot"
+      ],
+      [
+       "Callback afterwards?",
+       "Yes: `onConnectionStateChange(DISCONNECTED)`",
+       "No further callbacks for this object"
+      ],
+      [
+       "Can you reuse the object?",
+       "Yes, `gatt.connect()` reconnects",
+       "No, call `connectGatt` again for a new one"
+      ],
+      [
+       "Link really drops?",
+       "Only if no other client (another app, the system) still uses it",
+       "Same; the ACL link is shared"
+      ],
+      [
+       "Forget it and…",
+       "the client stays registered: a slot leaks",
+       "nothing leaks"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "The safe pattern: call `disconnect()`, wait for the disconnected callback (with a short timeout, a second or two, in case it never comes), then call `close()`. If a connection attempt **fails** (non-zero status with `STATE_DISCONNECTED`), call `close()` straight away. Calling `close()` immediately after `disconnect()` usually works, but you may never see the disconnected callback, so your state machine has to update itself."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Leaks are a phone-wide problem",
+     "text": "Every `connectGatt` registers a client in the Bluetooth process. AOSP limits these with `GATT_MAX_APPS` = 32, and two are used internally, **shared by all apps on the phone**. An app that calls `connectGatt` on every retry without `close()` eats those slots, and once they're gone new connections fail, often with 133 or a registration error, for your app and for others.\n\nRules: **one `BluetoothGatt` per device**, `close()` every one you stop using, and close everything when Bluetooth turns off (all objects are dead after `STATE_OFF`)."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "GATT client lifecycle",
+     "caption": "Every path ends in close(). The dashed edge is the reuse path via gatt.connect().",
+     "nodes": [
+      {
+       "id": "idle",
+       "label": "No client",
+       "x": 8,
+       "y": 20
+      },
+      {
+       "id": "conn",
+       "label": "Connecting",
+       "x": 34,
+       "y": 20,
+       "sub": "connectGatt()"
+      },
+      {
+       "id": "up",
+       "label": "Connected",
+       "x": 62,
+       "y": 20,
+       "sub": "status 0"
+      },
+      {
+       "id": "ready",
+       "label": "Ready",
+       "x": 90,
+       "y": 20,
+       "sub": "services discovered"
+      },
+      {
+       "id": "down",
+       "label": "Disconnected",
+       "x": 62,
+       "y": 80,
+       "sub": "callback received"
+      },
+      {
+       "id": "closed",
+       "label": "Closed",
+       "x": 20,
+       "y": 80,
+       "sub": "close(): slot freed"
+      }
+     ],
+     "edges": [
+      {
+       "from": "idle",
+       "to": "conn"
+      },
+      {
+       "from": "conn",
+       "to": "up"
+      },
+      {
+       "from": "up",
+       "to": "ready"
+      },
+      {
+       "from": "ready",
+       "to": "down",
+       "label": "disconnect() / drop"
+      },
+      {
+       "from": "conn",
+       "to": "down",
+       "label": "failure"
+      },
+      {
+       "from": "down",
+       "to": "closed",
+       "label": "close()"
+      },
+      {
+       "from": "down",
+       "to": "conn",
+       "label": "gatt.connect()",
+       "dashed": true
+      },
+      {
+       "from": "closed",
+       "to": "idle"
+      }
+     ],
+     "height": 60
+    },
+    {
+     "type": "heading",
+     "text": "Reconnection strategies"
+    },
+    {
+     "type": "text",
+     "text": "Links drop all the time: users walk away, devices sleep, microwaves happen. Choose a strategy per product, and make sure retries never create extra clients."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Strategy",
+      "How",
+      "Good for",
+      "Watch out"
+     ],
+     "rows": [
+      [
+       "Background connect",
+       "Keep `autoConnect = true` pending (one client)",
+       "Wearables, sensors that come and go",
+       "Slow; only for bonded or cached devices; dies with your process"
+      ],
+      [
+       "Direct retry with backoff",
+       "`close()`, wait 1 s, 2 s, 4 s… (cap it), reconnect",
+       "User-initiated actions",
+       "Battery and airtime; add jitter and a max attempts count"
+      ],
+      [
+       "Scan, then connect",
+       "Filtered scan, or `PendingIntent` scan, then direct connect",
+       "Battery-sensitive background reconnects",
+       "Scan limits (Module 6); random addresses need bonding (IRK)"
+      ],
+      [
+       "Companion device presence",
+       "CDM `startObservingDevicePresence` wakes your app",
+       "Companion apps (watches, earbuds)",
+       "Needs a CDM association (Module 6)"
+      ]
+     ]
+    },
+    {
+     "type": "linechart",
+     "title": "Exponential backoff with a cap",
+     "caption": "Delay before each reconnect attempt: doubling from 1 s, capped at 30 s. The cap and the reset rule (for example after 60 s connected) are product choices.",
+     "xLabel": "Attempt number",
+     "yLabel": "Delay before attempt (s)",
+     "series": [
+      {
+       "name": "Doubling, capped at 30 s",
+       "points": [
+        [
+         1,
+         1
+        ],
+        [
+         2,
+         2
+        ],
+        [
+         3,
+         4
+        ],
+        [
+         4,
+         8
+        ],
+        [
+         5,
+         16
+        ],
+        [
+         6,
+         30
+        ],
+        [
+         7,
+         30
+        ],
+        [
+         8,
+         30
+        ]
+       ]
+      },
+      {
+       "name": "Fixed 2 s (naive)",
+       "points": [
+        [
+         1,
+         2
+        ],
+        [
+         2,
+         2
+        ],
+        [
+         3,
+         2
+        ],
+        [
+         4,
+         2
+        ],
+        [
+         5,
+         2
+        ],
+        [
+         6,
+         2
+        ],
+        [
+         7,
+         2
+        ],
+        [
+         8,
+         2
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Bonding from code"
+    },
+    {
+     "type": "text",
+     "text": "Bonding (Module 5) can start in two ways on Android.\n\n**Implicitly.** You read or write a characteristic that requires encryption. The device answers with insufficient authentication or encryption, and the Android stack starts pairing by itself. The OS pairing dialog appears if the association model needs it.\n\n**Explicitly.** You call `device.createBond()` (API 19+). It returns `true` if the process started. Progress arrives as `ACTION_BOND_STATE_CHANGED` broadcasts with `EXTRA_BOND_STATE` and `EXTRA_PREVIOUS_BOND_STATE`: `BOND_NONE` (10), `BOND_BONDING` (11), `BOND_BONDED` (12). `ACTION_PAIRING_REQUEST` tells you a pairing dialog is coming. Confirming pairing silently needs a privileged permission, so normal apps rely on the system dialog."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Watching bond state",
+     "code": "val bondReceiver = object : BroadcastReceiver() {\n    override fun onReceive(ctx: Context, intent: Intent) {\n        if (intent.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return\n        val device = IntentCompat.getParcelableExtra(\n            intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return\n        when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)) {\n            BluetoothDevice.BOND_BONDING -> queueFor(device)?.pause()\n            BluetoothDevice.BOND_BONDED -> queueFor(device)?.resume()\n            BluetoothDevice.BOND_NONE -> queueFor(device)?.failAll(BondFailed)\n        }\n    }\n}\n// context.registerReceiver(bondReceiver,\n//     IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED))",
+     "caption": "Pause your GATT queue while bonding. Operations started mid-pairing are a classic source of failures."
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "Bond loss is getting first-class treatment",
+     "text": "Removing a bond has no public `BluetoothDevice` API. Apps used the hidden `removeBond()` via reflection. **Android 16** (API 36) changed things: CDM-associated apps can call `CompanionDeviceManager.removeBond(associationId)`, and if a bonded device can't be authenticated on reconnection, the system disconnects, **keeps** the local bond and shows a dialog asking the user to re-pair. Apps targeting 16 can also receive `ACTION_KEY_MISSING` and `ACTION_ENCRYPTION_CHANGE`. **Android 17** (API 37) adds system-initiated re-pairing after user consent, marked with `EXTRA_PAIRING_CONTEXT` on the pairing request."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b07-l6-c1",
+      "type": "single",
+      "question": "A retry loop calls `device.connectGatt(...)` every 5 seconds until it succeeds, and never calls `close()` on the failed attempts. What's the most important consequence?",
+      "options": [
+       "Each attempt registers another GATT client, and leaked clients exhaust the phone-wide slots, causing failures (often 133) for this and other apps",
+       "Nothing; Android garbage-collects the BluetoothGatt objects automatically",
+       "The device gets bonded multiple times",
+       "The MTU is reset to 23 for all devices"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Clients live in the Bluetooth process, not your heap, so garbage collection doesn't free them. AOSP allows 32 client registrations (two used internally) across all apps. Close every failed attempt, or reuse one object with `gatt.connect()`. Bonding and MTU are unrelated."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Graceful teardown",
+     "prompt": "Put the steps of a clean, user-requested disconnect in order.",
+     "items": [
+      "Stop sending new operations and flush the queue",
+      "Call `gatt.disconnect()`",
+      "Wait for `onConnectionStateChange(STATE_DISCONNECTED)` with a short timeout",
+      "Call `gatt.close()`",
+      "Drop your reference to the BluetoothGatt object"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your smart-lock app must reconnect quickly when the user approaches the door, without draining the battery all day. Sketch a reconnection strategy.",
+     "answer": "One option: keep the lock bonded so its resolvable private address can be resolved. In the background, rely on a filtered `PendingIntent` scan (or CDM device presence) to wake the app when the lock is in range, rather than keeping a connection open all day. When the user opens the app or the lock is detected, do a direct connect (`autoConnect = false`) with one or two quick retries, closing each failed attempt. Avoid a permanent HIGH-priority connection. If you do keep a long-lived background connection, use `autoConnect = true` with a single client inside a `connectedDevice` foreground service (Module 8 covers process death)."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**Did you close the gatt?**' is the first question when connections start failing after a while. '**We're leaking clients**' or '**leaked gatts**' means missing `close()` calls. '**Backoff**' means growing retry delays. '**Bond's gone**' / '**bond loss**' means one side forgot the keys, typical after a factory reset of the device. '**Remove bond via reflection**' is the old, hidden way to unpair. '**Wait for the bond before you discover**' is lesson 2's advice applied."
+    },
+    {
+     "type": "flashcards",
+     "title": "Lifecycle flashcards",
+     "cards": [
+      {
+       "front": "`disconnect()`",
+       "back": "Ends your connection or cancels a pending connect. The object can reconnect with `connect()`."
+      },
+      {
+       "front": "`close()`",
+       "back": "Unregisters the client and frees its slot. No more callbacks; the object is finished."
+      },
+      {
+       "front": "`GATT_MAX_APPS`",
+       "back": "AOSP limit of 32 GATT app registrations (two used internally), shared by all apps."
+      },
+      {
+       "front": "Bond states",
+       "back": "`BOND_NONE` 10, `BOND_BONDING` 11, `BOND_BONDED` 12, via `ACTION_BOND_STATE_CHANGED`."
+      },
+      {
+       "front": "Android 16 bond loss",
+       "back": "System keeps the bond, disconnects and asks the user to re-pair. Apps targeting 16 can get `ACTION_KEY_MISSING`."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "`disconnect()` hangs up; `close()` releases the client. Disconnect, wait for the callback, then close.",
+      "Close failed attempts immediately. One `BluetoothGatt` per device. Close everything when Bluetooth turns off.",
+      "Client slots (32 in AOSP) are shared phone-wide. Leaks cause failures for everyone.",
+      "Pick a reconnection strategy per product: background connect, backoff, scan-then-connect or CDM presence.",
+      "`createBond()` plus `ACTION_BOND_STATE_CHANGED`. Pause your queue while bonding. Android 16/17 improve bond-loss handling."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "disconnect()",
+     "definition": "`BluetoothGatt` method that ends a connection or cancels a pending one, keeping the client registered."
+    },
+    {
+     "term": "close()",
+     "definition": "`BluetoothGatt` method that unregisters the GATT client and releases its resources. The object can't be reused."
+    },
+    {
+     "term": "Leaked client",
+     "definition": "A `BluetoothGatt` that was never closed, so its registration slot in the Bluetooth process stays taken."
+    },
+    {
+     "term": "Exponential backoff",
+     "definition": "Retry policy where the delay between attempts grows, typically doubling up to a cap."
+    },
+    {
+     "term": "createBond()",
+     "definition": "`BluetoothDevice` method (API 19+) that starts pairing and bonding with a remote device."
+    },
+    {
+     "term": "ACTION_BOND_STATE_CHANGED",
+     "definition": "Broadcast reporting bond state transitions between BOND_NONE, BOND_BONDING and BOND_BONDED."
+    },
+    {
+     "term": "Bond loss",
+     "definition": "When one side no longer has the keys of an existing bond, so encryption fails on reconnection."
+    },
+    {
+     "term": "ACTION_KEY_MISSING",
+     "definition": "Intent (apps targeting Android 16+) broadcast when the system detects that a remote device lost its bond."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Making Android BLE work — part 2",
+     "url": "https://medium.com/@martijn.van.welie/making-android-ble-work-part-2-47a3cdaade07",
+     "kind": "article",
+     "source": "Martijn van Welie",
+     "minutes": 20,
+     "note": "Detailed advice on disconnect, close and the order of operations."
+    },
+    {
+     "title": "Behavior changes: Android 16 (apps targeting 16)",
+     "url": "https://developer.android.com/about/versions/16/behavior-changes-16",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "The new bond-loss intents and CompanionDeviceManager.removeBond."
+    },
+    {
+     "title": "Behavior changes: all apps (Android 17)",
+     "url": "https://developer.android.com/about/versions/17/behavior-changes-all",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 8,
+     "note": "Autonomous re-pairing after bond loss and EXTRA_PAIRING_CONTEXT."
+    },
+    {
+     "title": "blessed-android",
+     "url": "https://github.com/weliem/blessed-android",
+     "kind": "docs",
+     "source": "Martijn van Welie (GitHub)",
+     "minutes": 15,
+     "note": "A compact library whose source shows careful close(), queueing and bonding handling."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b07-l6-q1",
+     "type": "single",
+     "question": "What's the main difference between `disconnect()` and `close()`?",
+     "options": [
+      "`disconnect()` ends the connection but keeps the client registered; `close()` unregisters the client and ends the object's life",
+      "They're aliases; both do the same thing",
+      "`close()` only works while connected; `disconnect()` only while disconnected",
+      "`disconnect()` removes the bond; `close()` keeps it"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "`disconnect()` drops the link (or cancels a connect) and you get a callback, and the object could reconnect. `close()` releases the client registration, with no more callbacks. Neither touches bonding."
+    },
+    {
+     "id": "b07-l6-q2",
+     "type": "single",
+     "question": "After `gatt.disconnect()` the device still shows as connected in the system Bluetooth settings. What's a plausible explanation?",
+     "options": [
+      "Another client, such as another app or a system profile, still uses the same ACL link, so the stack keeps it up",
+      "`disconnect()` is broken on all Android versions",
+      "You must call `disconnect()` twice",
+      "The device is bonded, and bonded devices can never be disconnected"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "The ACL link is shared. `disconnect()` only removes your client's interest, and the stack drops the link when no client needs it. Bonded devices can certainly be disconnected."
+    },
+    {
+     "id": "b07-l6-q3",
+     "type": "multi",
+     "question": "Which practices prevent leaked GATT clients? (Choose all that apply.)",
+     "options": [
+      "Keep exactly one BluetoothGatt per device",
+      "Call `close()` after a failed connection attempt",
+      "Close all BluetoothGatt objects when the adapter turns off",
+      "Rely on the garbage collector to unregister clients"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Client registrations live in the Bluetooth process, so the garbage collector can't free them. One object per device, closing failures, and closing everything on adapter off are the core habits."
+    },
+    {
+     "id": "b07-l6-q4",
+     "type": "single",
+     "question": "Your queue is about to read an encrypted characteristic when an `ACTION_BOND_STATE_CHANGED` broadcast reports `BOND_BONDING`. What's the best move?",
+     "options": [
+      "Pause the queue until the state becomes BOND_BONDED or BOND_NONE",
+      "Call `createBond()` again to speed it up",
+      "Disconnect immediately",
+      "Ignore it and keep sending operations"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Operations started mid-pairing tend to fail or collide with the security procedure. Pause, then resume on BONDED or fail cleanly on NONE. Calling createBond again or disconnecting would disrupt the pairing."
+    },
+    {
+     "id": "b07-l6-q5",
+     "type": "truefalse",
+     "question": "On Android 16, if a bonded device can't be authenticated on reconnection, the system by default deletes the bond and starts pairing again automatically.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Android 16 changed exactly that: the system now disconnects, keeps the local bond information, and shows a dialog asking the user to re-pair. Android 17 then adds system-initiated re-pairing, but only after user consent."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Android GATT Client in Practice",
+  "description": "15 questions across connecting, discovery, queues, data, tuning and lifecycle.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "b07-cp-q1",
+    "type": "single",
+    "question": "A user taps 'Connect' next to a device that is advertising right now. Which connection call fits best?",
+    "options": [
+     "`connectGatt(ctx, false, cb, TRANSPORT_LE)` with a timeout and a retry",
+     "`connectGatt(ctx, true, cb, TRANSPORT_AUTO)`",
+     "`gatt.connect()` on a BluetoothGatt that was closed yesterday",
+     "`createBond()` only, without connecting"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "A direct LE connection is fast for devices that are advertising now. Background connections are slow, a closed object can't be reused, and bonding alone doesn't give you a GATT connection."
+   },
+   {
+    "id": "b07-cp-q2",
+    "type": "single",
+    "question": "After about 30 seconds a direct connection attempt to an absent device fails. Which status might a recent Android version report as a dedicated code, instead of the classic 133?",
+    "options": [
+     "147 (`GATT_CONNECTION_TIMEOUT`)",
+     "0 (`GATT_SUCCESS`)",
+     "201 (`ERROR_GATT_WRITE_REQUEST_BUSY`)",
+     "15 (`GATT_INSUFFICIENT_ENCRYPTION`)"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Android 15 added the public `GATT_CONNECTION_TIMEOUT` (0x93 = 147). 201 is an API 33 write return code and 15 is an encryption error."
+   },
+   {
+    "id": "b07-cp-q3",
+    "type": "truefalse",
+    "question": "With `autoConnect = true`, a device that is neither bonded nor recently scanned may never connect because the stack doesn't know its address type.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Background connections need the address type, which comes from the bond or a recent scan. That's why the common pattern is: direct connect after a scan first, background connect for known devices later."
+   },
+   {
+    "id": "b07-cp-q4",
+    "type": "single",
+    "question": "After a firmware OTA, a bonded phone keeps using old handles. Which firmware feature is the standard fix?",
+    "options": [
+     "Indicating Service Changed (0x2A05) after the update",
+     "Advertising faster",
+     "Raising the MTU to 517",
+     "Switching to Coded PHY"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Service Changed tells bonded clients to rediscover. Robust caching's Database Hash helps too. The other options don't affect the GATT cache."
+   },
+   {
+    "id": "b07-cp-q5",
+    "type": "single",
+    "question": "Which statement about `BluetoothGatt.refresh()` is accurate?",
+    "options": [
+     "It's a hidden API reached via reflection that clears the device's cached database",
+     "It's the documented way to read RSSI",
+     "It restarts the Bluetooth adapter",
+     "It's required before every read"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "`refresh()` is `@hide` / `@UnsupportedAppUsage`. It's useful as a safety net (Nordic DFU uses it), but it's not public API."
+   },
+   {
+    "id": "b07-cp-q6",
+    "type": "single",
+    "question": "Three GATT calls are made back to back without waiting. The second and third return false. Why?",
+    "options": [
+     "BluetoothGatt allows one pending operation; its busy flag clears only in the completion callback",
+     "The device's MTU is too small",
+     "The calls weren't made on the main thread",
+     "The device isn't bonded"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Android, like ATT itself, serialises operations. That's why every robust app uses an operation queue."
+   },
+   {
+    "id": "b07-cp-q7",
+    "type": "multi",
+    "question": "Which belong in a robust GATT operation queue? (Choose all that apply.)",
+    "options": [
+     "A timeout per operation",
+     "Failing all pending operations on disconnect",
+     "Pausing while bonding is in progress",
+     "Running several reads in parallel on the same connection to save time"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Timeouts, flushing on disconnect and pausing during bonding are core features. Parallel operations on one connection are exactly what the queue prevents."
+   },
+   {
+    "id": "b07-cp-q8",
+    "type": "truefalse",
+    "question": "GATT callbacks run on the main thread by default.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "They run on a Binder thread unless you pass a Handler to the API 26 `connectGatt` overload."
+   },
+   {
+    "id": "b07-cp-q9",
+    "type": "single",
+    "question": "Notifications never arrive although `setCharacteristicNotification(c, true)` returned true. What's missing?",
+    "options": [
+     "Writing 01 00 (or 02 00 for indications) to the CCCD 0x2902",
+     "Calling `requestMtu(517)`",
+     "Setting CONNECTION_PRIORITY_HIGH",
+     "Calling `refresh()`"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "The local call only routes values to your callback. The device starts notifying only after the CCCD write."
+   },
+   {
+    "id": "b07-cp-q10",
+    "type": "single",
+    "question": "On API 33+, what does `writeCharacteristic(c, value, WRITE_TYPE_DEFAULT)` returning 0 mean?",
+    "options": [
+     "The request was handed to the stack; the device's result comes later in onCharacteristicWrite",
+     "The device acknowledged the write",
+     "The write failed",
+     "The characteristic is read-only"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "0 is `BluetoothStatusCodes.SUCCESS` for *sending* the request. The ATT result arrives in the callback's status."
+   },
+   {
+    "id": "b07-cp-q11",
+    "type": "single",
+    "question": "You override both the API 33 and the legacy `onCharacteristicChanged`. How do you avoid handling each value twice?",
+    "options": [
+     "Do the work in the new callback without calling super, and let the legacy one act only below API 33",
+     "Call super in both",
+     "Only override the new callback; old devices will call it too",
+     "Disable notifications on API 33+"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "On API 33+ the framework calls the new callback, whose default forwards to the old one. Older devices only know the old one."
+   },
+   {
+    "id": "b07-cp-q12",
+    "type": "single",
+    "question": "On Android 14, the first `requestMtu(100)` on a link results in which request from the phone?",
+    "options": [
+     "517",
+     "100",
+     "23",
+     "251"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Android 14+ requests 517 for the first requestMtu on an ACL link and ignores later requests. The negotiated result is the smaller of 517 and the peripheral's answer."
+   },
+   {
+    "id": "b07-cp-q13",
+    "type": "single",
+    "question": "What does `CONNECTION_PRIORITY_HIGH` map to in AOSP's default configuration?",
+    "options": [
+     "A connection interval of about 11.25-15 ms with peripheral latency 0",
+     "A 7.5 ms interval guaranteed on every phone",
+     "MTU 517",
+     "2M PHY"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "AOSP's defaults are 9-12 units of 1.25 ms. OEMs may override them, and the peripheral can negotiate."
+   },
+   {
+    "id": "b07-cp-q14",
+    "type": "single",
+    "question": "A beta app fails to connect after many walk-away/walk-back cycles until the user toggles Bluetooth. Logs show increasing clientIf numbers. What's the most likely bug?",
+    "options": [
+     "Failed or old BluetoothGatt objects are never closed, leaking client registrations",
+     "The MTU is too small",
+     "Notifications are enabled twice",
+     "The app uses TRANSPORT_LE"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Each connectGatt registers a client in the shared Bluetooth process (32 slots in AOSP). Without close(), they leak until Bluetooth restarts."
+   },
+   {
+    "id": "b07-cp-q15",
+    "type": "multi",
+    "question": "Which statements about bonding from an Android app are true? (Choose all that apply.)",
+    "options": [
+     "`createBond()` starts bonding; progress arrives via ACTION_BOND_STATE_CHANGED",
+     "Reading an encrypted characteristic can trigger pairing implicitly",
+     "There is a public `BluetoothDevice.removeBond()` for all apps",
+     "Android 16 lets CDM-associated apps remove a bond via CompanionDeviceManager"
+    ],
+    "answer": [
+     0,
+     1,
+     3
+    ],
+    "explanation": "Explicit and implicit bonding both exist. `BluetoothDevice.removeBond()` remains hidden; Android 16 added `CompanionDeviceManager.removeBond(associationId)` for associated devices."
+   }
+  ]
+ }
+}

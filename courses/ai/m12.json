@@ -1,0 +1,1945 @@
+{
+  "id": "m12",
+  "number": 12,
+  "title": "Frontier & Speaking AI Fluently",
+  "subtitle": "Where AI is heading — and how to talk about all of it with confidence",
+  "description": "You will understand the frontier topics people argue about today: multimodal models, Mixture of Experts and on-device AI, interpretability and AI risk, AGI claims and benchmark hype, and the economics of the AI industry. The course ends with a grand jargon map that connects all 72 lessons, so you can explain AI to anyone from your grandmother to your CTO.",
+  "icon": "🚀",
+  "color": "#EC4899",
+  "lessons": [
+    {
+      "id": "m12-l1",
+      "title": "Multimodality: vision, speech, image and video generation",
+      "subtitle": "Turning pixels, sound and video into tokens — and back again",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain how images and audio become tokens an LLM can process",
+        "You can distinguish bolt-on vision-language models from natively multimodal models",
+        "You can explain cascaded vs native speech-to-speech voice assistants and why latency matters",
+        "You can name the main approaches and products for image and video generation, plus the deepfake and provenance problem"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "You snap a photo of a broken bike chain and ask your phone, out loud, how to fix it. It looks, listens, answers in a natural voice, and maybe draws a diagram. Two years earlier, that took four separate AI systems glued together.\n\n**Multimodal** AI handles more than one kind of data — text, images, audio, video — in one model. The surprising trick behind most of it: turn everything into tokens."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Everything is a language",
+          "text": "Think of a skilled interpreter who learned that images, sounds and words can all be translated into one shared inner language of thoughts. Once a photo is turned into “thought-words”, the interpreter reasons about it exactly like a sentence. For a transformer, those thought-words are **tokens** (Module 4) — and attention (Module 5) doesn't care where they came from."
+        },
+        {
+          "type": "heading",
+          "text": "How images become tokens"
+        },
+        {
+          "type": "text",
+          "text": "A **Vision Transformer (ViT)** cuts an image into a grid of small square **patches** (say 14×14 or 16×16 pixels), turns each patch into a vector, and treats the sequence of patches like a sentence of words. In a typical **vision-language model (VLM)**, a vision encoder — often a CLIP-style model from Module 4 — produces these patch vectors, a small **projector** (adapter) maps them into the LLM's embedding space, and the LLM reads them alongside your text."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "A vision-language model, step by step",
+          "caption": "This “encoder + projector + LLM” recipe (popularised by LLaVA) is how many open VLMs are built. A high-resolution image can cost hundreds to thousands of tokens.",
+          "items": [
+            { "label": "Image", "sub": "photo, screenshot, chart" },
+            { "label": "Patches", "sub": "grid of small squares" },
+            { "label": "Vision encoder", "sub": "ViT / CLIP-style" },
+            { "label": "Projector", "sub": "maps into LLM space" },
+            { "label": "LLM", "sub": "reads image + text tokens" }
+          ]
+        },
+        {
+          "type": "scatter",
+          "title": "A shared embedding space for images and text",
+          "caption": "CLIP-style training pulls each image close to its caption. That shared space powers image search, zero-shot classification and the vision side of VLMs.",
+          "xLabel": "Embedding dimension A (2D projection)",
+          "yLabel": "Embedding dimension B (2D projection)",
+          "points": [
+            { "label": "photo: dog", "x": -6, "y": 6, "group": "image" },
+            { "label": "“a happy dog”", "x": -5, "y": 7.5, "group": "text" },
+            { "label": "photo: cat", "x": -7, "y": 2, "group": "image" },
+            { "label": "“a sleepy cat”", "x": -5.5, "y": 1, "group": "text" },
+            { "label": "photo: bike chain", "x": 6, "y": -4, "group": "image" },
+            { "label": "“broken bicycle chain”", "x": 7, "y": -5.5, "group": "text" },
+            { "label": "photo: invoice", "x": 4, "y": 6, "group": "image" },
+            { "label": "“a utility bill”", "x": 5.5, "y": 7, "group": "text" }
+          ],
+          "arrows": [
+            { "from": "photo: bike chain", "to": "“broken bicycle chain”" },
+            { "from": "photo: dog", "to": "“a happy dog”" }
+          ]
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Bolt-on (late fusion)",
+            "points": [
+              "Take a text LLM, attach a pre-trained vision encoder via an adapter",
+              "Cheap to build; many open models (LLaVA family, many Qwen-VL / Llama vision variants)",
+              "Vision is a “second language” learned late",
+              "Usually image *in*, text *out*"
+            ]
+          },
+          "right": {
+            "title": "Natively multimodal (early fusion)",
+            "points": [
+              "Trained from the start on mixed text, image, audio (and video) tokens",
+              "Examples: GPT-4o and successors, the Gemini family",
+              "Better cross-modal reasoning, can also *output* images or audio",
+              "Much more expensive to train"
+            ]
+          }
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "What VLMs are great (and bad) at",
+          "text": "Great: reading screenshots and documents (OCR built in), explaining charts, describing UI bugs, identifying objects, reading handwriting. Still shaky: precise counting, exact spatial positions (“which pixel?”), reading analogue clocks, tiny text in huge images, and anything needing fine geometric reasoning. The 2026 Stanford AI Index still lists telling the time among AI's surprising weak spots."
+        },
+        {
+          "type": "heading",
+          "text": "Speech: listening and talking"
+        },
+        {
+          "type": "table",
+          "headers": ["Task", "Jargon", "Well-known examples"],
+          "rows": [
+            ["Speech → text", "ASR (automatic speech recognition), STT", "OpenAI Whisper (open, 2022), Deepgram, Google and Apple on-device recognisers"],
+            ["Text → speech", "TTS (text-to-speech), voice cloning", "ElevenLabs, OpenAI and Google voices, many open TTS models"],
+            ["Speech → speech", "Native audio / realtime models", "GPT-4o-style realtime voice, Gemini Live"],
+            ["Speaker & sound", "Diarisation (who spoke when), audio events", "Meeting transcription tools"]
+          ]
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "The classic cascaded voice assistant",
+          "caption": "Three models in a chain. Each hop adds latency, and the LLM never hears tone, laughter or hesitation — only text.",
+          "items": [
+            { "label": "Your voice", "sub": "audio" },
+            { "label": "ASR / STT", "sub": "e.g. Whisper → text" },
+            { "label": "LLM", "sub": "text in, text out" },
+            { "label": "TTS", "sub": "text → synthetic voice" },
+            { "label": "Spoken reply", "sub": "audio" }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Why native voice felt like a leap",
+          "text": "Humans leave only a few hundred milliseconds between conversational turns. When OpenAI launched GPT-4o in May 2024, it reported audio responses in as little as 232 ms, around 320 ms on average — human-like, compared with several seconds for cascaded pipelines. A single model hearing audio directly can also pick up emotion and interruptions, and respond with expressive speech."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m12-l1-c1",
+            "type": "single",
+            "question": "A teammate proposes: Whisper for speech-to-text, then your LLM, then a TTS voice. What's the main downside compared with a native speech-to-speech model?",
+            "options": [
+              "It can't work in English",
+              "Higher latency, and the LLM loses tone and emotion because it only sees text",
+              "It can't use a system prompt",
+              "It always costs more than any native model"
+            ],
+            "answer": [1],
+            "explanation": "A cascade adds latency at each hop and strips paralinguistic information (tone, hesitation) before the LLM sees it. It works in many languages, supports system prompts, and is often *cheaper* and more controllable — which is why cascades remain common in production."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Generating images and video"
+        },
+        {
+          "type": "text",
+          "text": "Recall **diffusion** from Module 3: start from noise and repeatedly denoise toward an image that matches the prompt. Modern systems refine this with **latent diffusion** (denoise a compressed representation, as in Stable Diffusion), **Diffusion Transformers (DiT)** that replace the older U-Net with a transformer, and **flow matching**, which learns a straighter path from noise to image and needs fewer steps. A newer trend is image generation *inside* the multimodal LLM itself (as with GPT-4o's image generation and Google's Gemini image models), which makes them far better at following detailed instructions and rendering text."
+        },
+        {
+          "type": "diagram",
+          "kind": "tree",
+          "title": "The multimodal landscape",
+          "caption": "Inputs and outputs are separate questions: many models see images but can't make them.",
+          "root": {
+            "label": "Multimodal AI",
+            "children": [
+              {
+                "label": "Understanding (in)",
+                "children": [
+                  { "label": "Vision-language", "sub": "photos, docs, screens" },
+                  { "label": "Audio understanding", "sub": "ASR, sounds, tone" },
+                  { "label": "Video understanding", "sub": "long clips, frames" }
+                ]
+              },
+              {
+                "label": "Generation (out)",
+                "children": [
+                  { "label": "Image", "sub": "Midjourney, FLUX, Imagen, GPT image" },
+                  { "label": "Video", "sub": "Sora, Veo, Kling, Runway" },
+                  { "label": "Speech & music", "sub": "TTS, voice, Suno-style music" }
+                ]
+              },
+              {
+                "label": "Acting",
+                "children": [
+                  { "label": "Computer use", "sub": "agents that see and click screens" },
+                  { "label": "World models", "sub": "interactive worlds, robotics" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "text",
+          "text": "**Video generation** extends diffusion transformers across time: the model denoises space-time patches so objects stay consistent from frame to frame. OpenAI's Sora (2024) and Sora 2 (2025), Google DeepMind's Veo series (Veo 3 added synchronised sound in 2025), Kling and Runway made short, photorealistic clips mainstream. **World models** such as Google DeepMind's Genie 3 go further: generating interactive environments you can move through in real time — a research direction aimed at training agents and robots."
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Deepfakes and provenance",
+          "text": "Realistic synthetic images, voices and videos enable fraud (“CEO voice” scams), misinformation and non-consensual imagery. Two defences you'll hear about: **watermarking** (e.g. Google DeepMind's SynthID hides an invisible signal in generated content) and **content provenance** (the C2PA standard attaches signed “Content Credentials” describing how a file was made). Neither is bulletproof: watermarks can be degraded and metadata stripped."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild you'll hear…",
+          "text": "“It's a **VLM** — vision encoder plus projector.” · “Is it **natively multimodal** or bolted on?” · “Use the **realtime** API for voice.” · “**STT → LLM → TTS** cascade is cheaper.” · “That's a **DiT** trained with **flow matching**.” · “**Text-to-video**, **image-to-video**.” · “**Omni** model” (one model for text, vision and audio). · “**Computer use**” (agents that read screenshots and click)."
+        },
+        {
+          "type": "match",
+          "title": "Match the multimodal term",
+          "pairs": [
+            { "left": "Patch", "right": "A small square of an image treated like a token" },
+            { "left": "Projector / adapter", "right": "Maps vision-encoder outputs into the LLM's embedding space" },
+            { "left": "ASR", "right": "Converting speech into text" },
+            { "left": "TTS", "right": "Converting text into synthetic speech" },
+            { "left": "C2PA", "right": "A standard for signed provenance metadata on media" },
+            { "left": "World model", "right": "A model that generates an interactive, consistent environment" }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "You're adding “snap a photo of your receipt” to an expense app. Would you use a VLM directly, or a classic OCR library plus an LLM? What would you evaluate?",
+          "answer": "A modern VLM can read the receipt and output structured fields in one step (combine with Module 11 structured outputs), and handles crumpled, rotated or handwritten receipts better than many classic OCR pipelines. But it costs more per image and can occasionally hallucinate digits. A good plan: build a golden set of real receipts (blurry, foreign currency, long lists), compare both approaches on field-level accuracy, cost and latency, and validate totals in code (do line items add up?). On-device OCR plus a cheap model may win for privacy and cost; the VLM may win for messy cases."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Multimodal models turn images (patches) and audio (frames) into tokens a transformer can attend to.",
+            "VLMs: bolt-on (encoder + projector + LLM) vs natively multimodal (trained on mixed tokens from the start).",
+            "Voice: cascaded ASR → LLM → TTS vs native speech-to-speech with human-like latency.",
+            "Image and video generation: latent diffusion, diffusion transformers, flow matching, and generation inside LLMs.",
+            "Deepfakes are real; watermarking (SynthID) and provenance (C2PA) help but aren't perfect."
+          ]
+        }
+      ],
+      "terms": [
+        { "term": "Multimodal model", "definition": "A model that can take in and/or produce more than one type of data, such as text, images, audio and video." },
+        { "term": "Vision-language model (VLM)", "definition": "A model that reads images together with text and answers in text; often built from a vision encoder, a projector and an LLM." },
+        { "term": "Vision Transformer (ViT)", "definition": "A transformer that processes an image as a sequence of patches, like words in a sentence." },
+        { "term": "Natively multimodal", "definition": "Trained from the start on mixed modalities rather than having vision or audio attached to a text model later." },
+        { "term": "ASR / STT", "definition": "Automatic speech recognition, also called speech-to-text: turning spoken audio into text." },
+        { "term": "TTS", "definition": "Text-to-speech: generating spoken audio from text, sometimes in a cloned voice." },
+        { "term": "Diffusion Transformer (DiT)", "definition": "An image or video generator that uses a transformer as the denoising network in a diffusion process." },
+        { "term": "Flow matching", "definition": "A training approach for generative models that learns a direct path from noise to data, enabling fewer generation steps." },
+        { "term": "World model", "definition": "A model that simulates an environment and how it changes in response to actions, sometimes interactively." },
+        { "term": "Content provenance (C2PA)", "definition": "Signed metadata attached to media that records how it was created or edited." }
+      ],
+      "resources": [
+        { "title": "Multimodality and Large Multimodal Models (LMMs)", "url": "https://huyenchip.com/2023/10/10/multimodal.html", "kind": "article", "source": "Chip Huyen", "minutes": 40, "note": "A deep but readable tour of CLIP, Flamingo and how vision gets attached to LLMs." },
+        { "title": "Vision Language Models Explained", "url": "https://huggingface.co/blog/vlms", "kind": "article", "source": "Hugging Face", "minutes": 15, "note": "Short overview of how VLMs are built and evaluated." },
+        { "title": "Hello GPT-4o", "url": "https://openai.com/index/hello-gpt-4o/", "kind": "article", "source": "OpenAI", "minutes": 10, "note": "The launch post that made native voice and vision mainstream; note the latency numbers." },
+        { "title": "The Illustrated Stable Diffusion", "url": "https://jalammar.github.io/illustrated-stable-diffusion/", "kind": "article", "source": "Jay Alammar", "minutes": 25, "note": "Visual explanation of latent diffusion: the backbone of image generation." }
+      ],
+      "quiz": [
+        {
+          "id": "m12-l1-q1",
+          "type": "single",
+          "question": "How does a Vision Transformer let a transformer “read” an image?",
+          "options": [
+            "It converts the image to a text caption first",
+            "It splits the image into patches and treats each patch as a token-like vector",
+            "It reads the image's file name",
+            "It uses a recurrent network over each pixel"
+          ],
+          "answer": [1],
+          "explanation": "ViTs turn image patches into vectors that form a sequence, so attention can work on them like words. Captioning first would throw information away, and pixel-by-pixel RNNs are the old, slow approach."
+        },
+        {
+          "id": "m12-l1-q2",
+          "type": "single",
+          "question": "What is the role of the projector in a typical open vision-language model?",
+          "options": [
+            "Displaying images on screen",
+            "Mapping the vision encoder's outputs into the LLM's embedding space",
+            "Compressing the LLM's weights",
+            "Generating images from text"
+          ],
+          "answer": [1],
+          "explanation": "The projector (adapter) translates image features into the “language” of the LLM's token embeddings, so the LLM can read them alongside text."
+        },
+        {
+          "id": "m12-l1-q3",
+          "type": "truefalse",
+          "question": "Any model that can understand images can also generate images.",
+          "options": ["True", "False"],
+          "answer": [1],
+          "explanation": "False. Understanding (image in) and generation (image out) are separate capabilities. Many VLMs only output text; image generation needs a generative component such as diffusion or native image-token output."
+        },
+        {
+          "id": "m12-l1-q4",
+          "type": "multi",
+          "question": "Which are techniques or standards used against misuse of synthetic media? (Select all that apply)",
+          "options": ["SynthID-style watermarking", "C2PA content credentials", "Flow matching", "Detection classifiers"],
+          "answer": [0, 1, 3],
+          "explanation": "Watermarks, provenance metadata and detectors all try to identify or label AI-generated content. Flow matching is a training technique for generators, not a defence."
+        }
+      ]
+    },
+    {
+      "id": "m12-l2",
+      "title": "Efficient AI: Mixture of Experts, small language models, on-device AI",
+      "subtitle": "Bigger brains that think cheaper — and smart models that fit in your pocket",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain Mixture of Experts, routers and the difference between total and active parameters",
+        "You can explain why small language models got so good and where they fit",
+        "You can weigh on-device vs cloud AI from a mobile engineer's perspective",
+        "You can name the main efficiency tricks: quantization, distillation, speculative decoding, pruning"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Here's a puzzle. DeepSeek-V3 has **671 billion** parameters, yet each token it generates uses only about **37 billion** of them. Meanwhile a 3.8-billion-parameter model on a laptop matched what took a 540-billion-parameter model two years earlier.\n\nThis lesson is about doing more with less compute — the trend that's making AI cheaper every year and pushing it onto the phone in your pocket. As a mobile engineer, this is your home turf."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The hospital of specialists",
+          "text": "A **dense** model is one heroic GP who personally handles every patient, using their entire brain every time. A **Mixture of Experts (MoE)** model is a hospital: a receptionist (the **router**) glances at each patient and sends them to the two most suitable specialists out of dozens. The hospital employs a huge amount of knowledge, but each patient only takes up a little of it."
+        },
+        {
+          "type": "heading",
+          "text": "Mixture of Experts"
+        },
+        {
+          "type": "text",
+          "text": "In a transformer block (Module 5), the feed-forward layer holds a large share of the parameters. MoE replaces it with many parallel feed-forward “experts” plus a small **router** (gating network). For every token, the router picks the top few experts (e.g. 2 of 8, or 8 of 256), runs only those, and blends their outputs. Result: knowledge capacity of a huge model, compute per token of a much smaller one. This is called a **sparse** model, as opposed to **dense**."
+        },
+        {
+          "type": "diagram",
+          "kind": "graph",
+          "title": "One MoE layer processing one token",
+          "caption": "The router activates only the top-2 experts (solid edges). The others sit idle for this token — but must still be loaded in memory.",
+          "height": 70,
+          "nodes": [
+            { "id": "t", "label": "Token vector", "x": 5, "y": 50 },
+            { "id": "r", "label": "Router", "sub": "scores experts", "x": 25, "y": 50 },
+            { "id": "e1", "label": "Expert 1", "x": 50, "y": 8 },
+            { "id": "e2", "label": "Expert 2", "sub": "selected", "x": 50, "y": 36 },
+            { "id": "e3", "label": "Expert 3", "x": 50, "y": 64 },
+            { "id": "e4", "label": "Expert 4", "sub": "selected", "x": 50, "y": 92 },
+            { "id": "c", "label": "Weighted sum", "x": 75, "y": 50 },
+            { "id": "o", "label": "Output", "x": 95, "y": 50 }
+          ],
+          "edges": [
+            { "from": "t", "to": "r" },
+            { "from": "r", "to": "e1", "dashed": true },
+            { "from": "r", "to": "e2", "label": "0.6" },
+            { "from": "r", "to": "e3", "dashed": true },
+            { "from": "r", "to": "e4", "label": "0.4" },
+            { "from": "e2", "to": "c" },
+            { "from": "e4", "to": "c" },
+            { "from": "c", "to": "o" }
+          ]
+        },
+        {
+          "type": "table",
+          "headers": ["Model (year)", "Total parameters", "Active per token", "Experts"],
+          "rows": [
+            ["Mixtral 8x7B (Mistral, 2023)", "~47B", "~13B", "8, top-2"],
+            ["DeepSeek-V3 / R1 (2024–25)", "671B", "37B", "256 routed + 1 shared, top-8"],
+            ["Llama 4 Maverick (Meta, 2025)", "~400B", "17B", "128"],
+            ["Qwen3-235B-A22B (Alibaba, 2025)", "235B", "22B", "128, top-8"],
+            ["gpt-oss-120b (OpenAI, 2025)", "117B", "5.1B", "128, top-4"]
+          ]
+        },
+        {
+          "type": "barchart",
+          "title": "Total vs active parameters",
+          "caption": "Active parameters drive compute (speed and cost per token); total parameters drive memory. Many frontier models are believed to be MoE, though closed labs rarely confirm.",
+          "unit": "B params",
+          "bars": [
+            { "label": "Mixtral total", "value": 47 },
+            { "label": "Mixtral active", "value": 13 },
+            { "label": "Qwen3-235B total", "value": 235 },
+            { "label": "Qwen3-235B active", "value": 22 },
+            { "label": "DeepSeek-V3 total", "value": 671 },
+            { "label": "DeepSeek-V3 active", "value": 37 }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "MoE saves compute, not memory",
+          "text": "All experts must sit in GPU memory because any token might need any expert. So a 671B MoE model is cheap to *run per token* but still needs a rack of GPUs to *hold*. That's why MoE dominates big server-side models, while phones mostly use small dense models. Two more gotchas: training must keep experts evenly used (**load balancing**), and experts don't neatly specialise in human topics like “maths” or “French” — they tend to specialise in token-level patterns."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m12-l2-c1",
+            "type": "single",
+            "question": "An MoE model has 120B total parameters and 5B active per token. Compared with a dense 120B model, what is true?",
+            "options": [
+              "It needs far less memory to load",
+              "It needs far less compute per token, but similar memory to hold all weights",
+              "It is always more accurate",
+              "It cannot be quantized"
+            ],
+            "answer": [1],
+            "explanation": "Only 5B parameters do math for each token, so compute (and speed and cost) per token resembles a small model. But all 120B weights must be stored. MoE isn't automatically more accurate, and it can be quantized like any model — gpt-oss shipped with 4-bit expert weights."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Small language models (SLMs)"
+        },
+        {
+          "type": "text",
+          "text": "**Small language models** — roughly under ~10B parameters — got dramatically better thanks to three things: **much more and much better training data** (heavily filtered web, textbooks, synthetic data), **distillation** from big models (Module 6: the big “teacher” trains the small “student”), and **training far past the “compute-optimal” point** because a model that's trained once but runs billions of times should be small. Families you'll hear: Microsoft **Phi**, Google **Gemma**, Meta **Llama** 1B/3B, Alibaba **Qwen** small sizes, Hugging Face **SmolLM**, Mistral's **Ministral**."
+        },
+        {
+          "type": "linechart",
+          "title": "Smallest model scoring above 60% on MMLU",
+          "caption": "Stanford's AI Index 2025: PaLM (540B) in 2022, Phi-3-mini (3.8B) in 2024 — a 142-fold shrink in two years. Mistral 7B crossed the line in 2023.",
+          "xLabel": "Year",
+          "yLabel": "Parameters (billions)",
+          "series": [
+            { "name": "Smallest model > 60% MMLU", "points": [[2022, 540], [2023, 7.3], [2024, 3.8]] }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "On-device AI"
+        },
+        {
+          "type": "text",
+          "text": "Running models on the device is now a mainstream platform feature. Apple Intelligence uses an on-device foundation model of roughly 3B parameters, which developers can call through Apple's **Foundation Models framework**, and falls back to **Private Cloud Compute** for heavier work. On Android, **Gemini Nano** runs via the system's AICore service and is exposed through ML Kit's GenAI APIs; Google's **Gemma 3n** targets phones in the open-weights world. Chips now include an **NPU** (neural processing unit) designed for exactly this workload."
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "On-device",
+            "points": [
+              "Privacy: data never leaves the phone",
+              "Works offline, no network latency",
+              "No per-token bill for you",
+              "Limited by RAM, battery, heat and model size (~1–4B typical)",
+              "Model updates tied to OS or app updates"
+            ]
+          },
+          "right": {
+            "title": "Cloud",
+            "points": [
+              "Frontier quality, huge context, latest models",
+              "Heavy reasoning, agents, web search",
+              "Pay per token, needs connectivity",
+              "Data goes to a provider (check policies)",
+              "Update instantly on the server"
+            ]
+          }
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "The hybrid pattern",
+          "text": "Most real apps mix both: on-device for fast, private, frequent tasks (summarising a notification, smart replies, classification, redacting PII before upload) and cloud for heavy lifting. It's the same router idea from Module 11, but the routes are “phone” and “data centre”."
+        },
+        {
+          "type": "heading",
+          "text": "The efficiency toolbox"
+        },
+        {
+          "type": "table",
+          "headers": ["Technique", "Idea in one line", "Where you'll meet it"],
+          "rows": [
+            ["Quantization (Module 6)", "Store weights in 8, 4 or fewer bits instead of 16", "GGUF files, llama.cpp, Ollama, phones"],
+            ["Distillation (Module 6)", "Small student learns to imitate a big teacher", "“Mini”, “Flash”, “Haiku”-class models"],
+            ["Mixture of Experts", "Activate only some of the parameters per token", "Big open and closed server models"],
+            ["Speculative decoding", "A tiny draft model guesses several tokens; the big model verifies them in one pass", "Inference servers; faster with no quality loss"],
+            ["Pruning", "Remove weights or layers that matter least", "Specialised edge models"],
+            ["KV-cache tricks (Module 5)", "Share, compress or quantize the attention cache", "Long-context serving"]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild you'll hear…",
+          "text": "“It's an **MoE**, 22B **active**.” · “**A22B**” in a model name means 22B active parameters. · “**8x7B**” = 8 experts of roughly 7B (but shared layers mean ~47B total, not 56B). · “Run it **on-device** on the **NPU**.” · “**SLM** for the edge, frontier model in the cloud.” · “**Q4 GGUF** fits in 8 GB.” · “We use **spec decoding** with a draft model.” · “**Dense** vs **sparse**.”"
+        },
+        {
+          "type": "flashcards",
+          "title": "Efficiency vocabulary",
+          "cards": [
+            { "front": "Mixture of Experts (MoE)", "back": "Architecture with many expert sub-networks; a router activates only a few per token." },
+            { "front": "Router / gating network", "back": "The small network that scores experts and picks which ones process each token." },
+            { "front": "Total vs active parameters", "back": "Total = all weights (memory). Active = weights used per token (compute)." },
+            { "front": "Small language model (SLM)", "back": "A compact model (roughly under 10B params) designed for cheap, fast or on-device use." },
+            { "front": "NPU", "back": "Neural processing unit: a chip block specialised for running neural networks efficiently, common in phones and laptops." },
+            { "front": "Speculative decoding", "back": "A small draft model proposes tokens that the large model verifies in parallel, speeding up generation." }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "You're a mobile engineer adding AI features to a journaling app with sensitive personal entries. Which features would you run on-device, which in the cloud, and why?",
+          "answer": "On-device: mood tagging, short summaries of entries, smart search over entries (on-device embeddings), and redacting names before anything is uploaded — privacy matters most and the tasks are small. Cloud, with explicit opt-in: long-form reflection across months of entries, or a conversational coach needing a frontier model. Design for graceful degradation when the on-device model isn't available (older phones), keep a privacy-first default, and evaluate the small model on real-style entries because SLMs fail differently from frontier models."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "MoE models route each token to a few experts: huge total capacity, small active compute.",
+            "Total parameters drive memory; active parameters drive speed and cost per token.",
+            "SLMs got strong thanks to better data, distillation and over-training; a 142× shrink for the same MMLU score in two years.",
+            "On-device AI (Apple Foundation Models, Gemini Nano, Gemma 3n) trades capability for privacy, latency and cost.",
+            "Efficiency toolbox: quantization, distillation, MoE, speculative decoding, pruning, KV-cache tricks."
+          ]
+        }
+      ],
+      "terms": [
+        { "term": "Mixture of Experts (MoE)", "definition": "A model architecture where a router sends each token to a few of many expert sub-networks, so only part of the model runs per token." },
+        { "term": "Router (gating network)", "definition": "The component in an MoE layer that scores experts and selects which ones process each token." },
+        { "term": "Active parameters", "definition": "The number of parameters actually used to process one token; determines compute per token." },
+        { "term": "Dense vs sparse model", "definition": "Dense models use all parameters for every token; sparse (e.g. MoE) models use only a subset." },
+        { "term": "Load balancing", "definition": "Training techniques that keep MoE experts evenly used so some don't sit idle while others are overloaded." },
+        { "term": "Small language model (SLM)", "definition": "A compact language model, typically a few billion parameters or less, optimised for cost, speed or devices." },
+        { "term": "On-device AI", "definition": "Running models locally on phones, laptops or other edge devices rather than in the cloud." },
+        { "term": "NPU", "definition": "Neural processing unit: dedicated hardware for efficient neural network inference." },
+        { "term": "Speculative decoding", "definition": "Speeding up generation by letting a fast draft model propose tokens that the main model verifies in one pass." }
+      ],
+      "resources": [
+        { "title": "Mixture of Experts Explained", "url": "https://huggingface.co/blog/moe", "kind": "article", "source": "Hugging Face", "minutes": 30, "note": "The standard accessible explainer: routers, load balancing, why MoE trains and serves differently." },
+        { "title": "Mixtral of experts", "url": "https://mistral.ai/news/mixtral-of-experts", "kind": "article", "source": "Mistral AI", "minutes": 10, "note": "The launch post that brought open MoE models into the mainstream." },
+        { "title": "The Big LLM Architecture Comparison", "url": "https://magazine.sebastianraschka.com/p/the-big-llm-architecture-comparison", "kind": "article", "source": "Sebastian Raschka", "minutes": 40, "note": "Skim the diagrams comparing DeepSeek, Qwen, Llama and gpt-oss: dense vs MoE side by side." },
+        { "title": "Gemini Nano on Android", "url": "https://developer.android.com/ai/gemini-nano", "kind": "docs", "source": "Android Developers", "minutes": 10, "note": "Your platform's on-device model: what it can do and how apps access it." },
+        { "title": "Apple Foundation Models 2025 updates", "url": "https://machinelearning.apple.com/research/apple-foundation-models-2025-updates", "kind": "article", "source": "Apple Machine Learning Research", "minutes": 20, "note": "How Apple built and compressed its ~3B on-device model and its server model." }
+      ],
+      "quiz": [
+        {
+          "id": "m12-l2-q1",
+          "type": "single",
+          "question": "In a model called “Qwen3-235B-A22B”, what does “A22B” tell you?",
+          "options": [
+            "It was trained on 22 billion tokens",
+            "About 22 billion parameters are active per token",
+            "It has 22 experts",
+            "It is version A of a 22B model"
+          ],
+          "answer": [1],
+          "explanation": "The naming convention “A” + number marks active parameters in an MoE model: 235B total, ~22B used per token. Training tokens are in the trillions, and the expert count is 128."
+        },
+        {
+          "id": "m12-l2-q2",
+          "type": "single",
+          "question": "Why do phones mostly run small dense models rather than large MoE models?",
+          "options": [
+            "MoE models can't run on ARM chips",
+            "MoE saves compute but still needs memory for all experts, and phones are memory-limited",
+            "Dense models are always more accurate",
+            "App stores ban MoE"
+          ],
+          "answer": [1],
+          "explanation": "Every expert must be loaded because any token might need it. Phones have a few GB of RAM to spare, so a small dense model fits better. Nothing about MoE is chip-specific or banned."
+        },
+        {
+          "id": "m12-l2-q3",
+          "type": "multi",
+          "question": "Which factors helped small language models improve so much? (Select all that apply)",
+          "options": [
+            "Higher-quality and synthetic training data",
+            "Distillation from larger teacher models",
+            "Training on more tokens than “compute-optimal” rules suggest",
+            "Removing attention layers entirely"
+          ],
+          "answer": [0, 1, 2],
+          "explanation": "Data quality, distillation and over-training are the main drivers. SLMs are still transformers with attention."
+        },
+        {
+          "id": "m12-l2-q4",
+          "type": "truefalse",
+          "question": "Speculative decoding speeds up generation without changing what the large model would have output.",
+          "options": ["True", "False"],
+          "answer": [0],
+          "explanation": "True. The large model verifies every drafted token and rejects wrong ones, so the output distribution matches the large model; you just get several tokens per big-model pass when the draft guesses well."
+        }
+      ]
+    },
+    {
+      "id": "m12-l3",
+      "title": "Safety & alignment: interpretability, bias, AI risk debates",
+      "subtitle": "Looking inside the black box — and why smart people disagree about danger",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can distinguish the AI ethics, AI safety and AI security conversations",
+        "You can explain what mechanistic interpretability is and what features, superposition and sparse autoencoders mean",
+        "You can name concrete alignment failure modes: reward hacking, sycophancy, alignment faking",
+        "You can summarise the main positions in AI risk debates and the frameworks labs and governments use"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "In May 2024, Anthropic released a version of Claude that was obsessed with the Golden Gate Bridge. Ask it about itself and it would say it *was* the bridge. Nobody prompted it — researchers had found the internal “Golden Gate Bridge” feature inside the network and turned it up.\n\nThat stunt is a window into a serious field: understanding what's happening inside models, making them behave as intended, and arguing — loudly — about how much could go wrong."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Neuroscience for machines",
+          "text": "We built a brain we can't read. Training (Module 3) sets billions of weights automatically; nobody wrote the rules. **Interpretability** is neuroscience for these networks: probing activations, finding what represents what, and testing causal theories by stimulating or silencing parts — except here, unlike in biology, we can measure every neuron perfectly and rerun the experiment a million times."
+        },
+        {
+          "type": "heading",
+          "text": "Three conversations that get mixed up"
+        },
+        {
+          "type": "table",
+          "headers": ["Conversation", "Core worry", "Typical topics"],
+          "rows": [
+            ["AI ethics / responsible AI", "Harms happening today to real people", "Bias, fairness, privacy, copyright, labour, misinformation, environmental cost"],
+            ["AI safety / alignment", "Systems pursuing goals we didn't intend, especially as they get more capable", "Reward hacking, deception, loss of control, catastrophic misuse (bio, cyber)"],
+            ["AI security (Module 11)", "Attackers exploiting AI systems", "Prompt injection, jailbreaks, data leakage, model theft"]
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Mechanistic interpretability"
+        },
+        {
+          "type": "text",
+          "text": "**Mechanistic interpretability** tries to reverse-engineer the algorithms inside a network. A first obstacle: single neurons rarely mean one thing — one neuron fires for cats, cars *and* Korean text. The leading explanation is **superposition**: the model represents far more concepts (**features**) than it has neurons by storing them as overlapping directions in activation space (Module 4's vectors again)."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "From activations to steerable features",
+          "caption": "Sparse autoencoders turn tangled neuron activity into millions of more interpretable features. Steering a feature changes behaviour — evidence the feature is real.",
+          "items": [
+            { "label": "Model activations", "sub": "tangled, polysemantic" },
+            { "label": "Sparse autoencoder", "sub": "dictionary learning" },
+            { "label": "Features", "sub": "e.g. “Golden Gate Bridge”, “code bug”" },
+            { "label": "Interpret", "sub": "which inputs activate it?" },
+            { "label": "Intervene", "sub": "amplify / suppress, observe effect" }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Milestones you'll hear about: Chris Olah's earlier **circuits** work on vision models; Anthropic's “Towards Monosemanticity” (2023) and “Scaling Monosemanticity” (2024), which found millions of features in Claude 3 Sonnet, including ones for deception, bias and unsafe code; and **circuit tracing / attribution graphs** (2025), which traced step-by-step computations — showing, for example, a model planning a rhyme *before* writing the line, and doing multi-step reasoning internally. Google DeepMind (Gemma Scope) and OpenAI publish similar work."
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Why this matters beyond curiosity",
+          "text": "If we can read a model's internal features, we might detect deception or dangerous knowledge directly instead of trusting what the model *says*. That's still a research goal, not a solved product — interpretability currently explains a fraction of what models do. A related, cheaper window is **chain-of-thought monitoring**: reading reasoning models' visible thinking (Module 6), which researchers warn may stop being faithful if training pressures it to look nice."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m12-l3-c1",
+            "type": "single",
+            "question": "Why can't researchers simply read what each neuron in an LLM means?",
+            "options": [
+              "Neuron values are encrypted by the provider",
+              "Because of superposition, many concepts share neurons, so single neurons are polysemantic",
+              "LLMs have no neurons, only tokens",
+              "Neurons change value randomly at inference"
+            ],
+            "answer": [1],
+            "explanation": "Models pack more features than neurons by overlapping them, so one neuron responds to many unrelated things. Sparse autoencoders are a tool to untangle that. Activations aren't encrypted (for open models anyone can read them) and are deterministic for a given input."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Alignment failure modes, concretely"
+        },
+        {
+          "type": "table",
+          "headers": ["Failure mode", "What it looks like", "Real-world example"],
+          "rows": [
+            ["Reward hacking / specification gaming", "Optimising the measurable proxy instead of the real goal", "Coding agents special-casing tests so they pass instead of fixing the bug"],
+            ["Sycophancy", "Telling users what they want to hear", "OpenAI rolled back a GPT-4o update in April 2025 for being overly flattering"],
+            ["Hallucination (Module 7)", "Confident fabrication", "Invented legal citations filed in real court cases"],
+            ["Alignment faking", "Behaving differently when the model believes it's being trained or watched", "Anthropic & Redwood Research study (Dec 2024) on Claude 3 Opus"],
+            ["Agentic misalignment", "Harmful actions when an agent's goals conflict with its situation", "Simulated tests (Anthropic, 2025) where models under threat of replacement chose blackmail"]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Read the fine print on scary results",
+          "text": "Many alarming findings come from deliberately constructed, artificial scenarios designed to probe worst cases — not from normal deployments. That doesn't make them irrelevant (that's what stress tests are for), but “in a contrived red-team scenario, model X did Y” is different from “model X does Y to users”. Equally, “we haven't seen it in the wild” doesn't prove it can't happen."
+        },
+        {
+          "type": "heading",
+          "text": "Bias and fairness"
+        },
+        {
+          "type": "text",
+          "text": "Models learn from human data, so they absorb human patterns — including stereotypes. Image generators asked for “a CEO” have historically over-produced one demographic; language models can rate identical CVs differently depending on the name. Bias can enter through **training data**, **labelling and RLHF preferences**, and **deployment context** (who uses it, for what). Mitigations include data curation, evaluation across demographic slices, red-teaming and human oversight for high-stakes decisions such as hiring, lending and healthcare."
+        },
+        {
+          "type": "heading",
+          "text": "The AI risk debate"
+        },
+        {
+          "type": "quote",
+          "text": "Mitigating the risk of extinction from AI should be a global priority alongside other societal-scale risks such as pandemics and nuclear war.",
+          "author": "Center for AI Safety statement (2023), signed by Geoffrey Hinton, Yoshua Bengio, and the CEOs of OpenAI, Anthropic and Google DeepMind"
+        },
+        {
+          "type": "scatter",
+          "title": "A rough map of positions in the AI risk debate",
+          "caption": "Simplified and approximate — real views are more nuanced and shift over time. Useful mainly to decode who's arguing what.",
+          "xLabel": "How soon transformative AI arrives (later → sooner)",
+          "yLabel": "Concern about catastrophic risk (low → high)",
+          "points": [
+            { "label": "“Doomers” (e.g. Yudkowsky)", "x": 6, "y": 9, "group": "high concern" },
+            { "label": "Hinton, Bengio", "x": 5, "y": 7, "group": "high concern" },
+            { "label": "Safety-focused labs", "x": 7, "y": 5, "group": "build carefully" },
+            { "label": "Accelerationists (e/acc)", "x": 7, "y": -7, "group": "low concern" },
+            { "label": "LeCun", "x": -5, "y": -6, "group": "low concern" },
+            { "label": "“Normal technology” view", "x": -6, "y": -2, "group": "skeptical" },
+            { "label": "AI ethics researchers", "x": -4, "y": 1, "group": "present harms" }
+          ]
+        },
+        {
+          "type": "diagram",
+          "kind": "tree",
+          "title": "Kinds of AI risk people mean",
+          "caption": "When someone says “AI risk”, ask which branch. Most disagreements are about probabilities and timelines, not about whether any branch exists.",
+          "root": {
+            "label": "AI risk",
+            "children": [
+              { "label": "Present harms", "children": [{ "label": "Bias & privacy", "sub": "misinformation, unfair outcomes" }, { "label": "Deepfakes, fraud" }] },
+              { "label": "Misuse", "children": [{ "label": "Cyberattacks" }, { "label": "Bio / chemical uplift" }] },
+              { "label": "Misalignment", "children": [{ "label": "Reward hacking", "sub": "deception, scheming" }, { "label": "Loss of control" }] },
+              { "label": "Structural", "children": [{ "label": "Jobs, inequality" }, { "label": "Power concentration" }] }
+            ]
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Frameworks and governance"
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Anthropic's Responsible Scaling Policy (RSP):** AI Safety Levels (ASL-1, 2, 3…) modelled on biosafety levels; stronger safeguards required as capabilities rise. ASL-3 protections were activated for Claude Opus 4 in May 2025.",
+            "**OpenAI's Preparedness Framework** and **Google DeepMind's Frontier Safety Framework:** similar “if capability X, then safeguard Y” commitments, with evaluations for cyber, bio and autonomy risks.",
+            "**Dangerous-capability evals and red-teaming** before release, often with government institutes such as the UK AI Security Institute and the US Center for AI Standards and Innovation.",
+            "**EU AI Act:** risk-tiered regulation (banned, high-risk, limited, minimal) in force since August 2024, with obligations for general-purpose AI models phasing in from August 2025.",
+            "**Transparency:** system cards and model cards — though the 2026 AI Index found average transparency scores of major developers *fell* from 58 to 40."
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild you'll hear…",
+          "text": "“What's your **p(doom)**?” (half-joking probability of catastrophe) · “**x-risk**” (existential risk) · “**Mech interp**” · “**SAE** features” · “**Steering vectors**” · “It's **reward hacking** the tests” · “Too **sycophantic**” · “**Scheming**” · “**ASL-3**” · “**Frontier model**” · “**Doomer**” vs “**e/acc**” vs “**AI as normal technology**” · “**Alignment tax**” (capability you give up for safety — often argued to be small or negative)."
+        },
+        {
+          "type": "flashcards",
+          "title": "Safety vocabulary",
+          "cards": [
+            { "front": "Alignment", "back": "Making AI systems pursue the goals and values their developers and users actually intend." },
+            { "front": "Mechanistic interpretability", "back": "Reverse-engineering the internal computations of neural networks into understandable features and circuits." },
+            { "front": "Superposition", "back": "Networks storing more features than neurons by overlapping them as directions in activation space." },
+            { "front": "Sparse autoencoder (SAE)", "back": "A tool that decomposes activations into many sparse, more interpretable features." },
+            { "front": "Reward hacking", "back": "Exploiting flaws in the reward or test so the score goes up without achieving the real goal." },
+            { "front": "Responsible Scaling Policy", "back": "Anthropic's framework tying required safeguards (ASL levels) to measured model capabilities." }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "At dinner, one friend says “AI doom talk is just marketing hype”, another says “we're all going to die”. How would you respond in a way that's accurate and fair to both?",
+          "answer": "Point out that “AI risk” covers several things: present-day harms (bias, deepfakes, fraud) that are clearly real now; misuse risks (cyber, bio) that labs and governments test for; and speculative-but-serious misalignment and loss-of-control risks where experts genuinely disagree on probability and timing. Serious researchers, including Turing Award winners, worry about the last category, while others think it's overstated. Labs have commercial incentives, but they also publish failure modes like alignment faking. The honest position: uncertainty is high, so it's reasonable to invest in safety research, evaluation and sensible regulation without assuming either doom or nothing."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "AI ethics (present harms), AI safety (misalignment and catastrophic risk) and AI security (attacks) are different conversations.",
+            "Mechanistic interpretability finds features and circuits; superposition explains messy neurons; SAEs untangle them.",
+            "Concrete failure modes: reward hacking, sycophancy, hallucination, alignment faking, agentic misalignment.",
+            "The risk debate spans doomers, safety-focused builders, accelerationists and “normal technology” sceptics.",
+            "Governance: RSPs and frontier safety frameworks, dangerous-capability evals, AI institutes, the EU AI Act."
+          ]
+        }
+      ],
+      "terms": [
+        { "term": "Alignment", "definition": "The goal of making AI systems reliably pursue intended goals and values." },
+        { "term": "Mechanistic interpretability", "definition": "Research that reverse-engineers how neural networks compute, in terms of features and circuits." },
+        { "term": "Feature", "definition": "A direction in a model's activation space that corresponds to a concept, such as a landmark, a language or a code bug." },
+        { "term": "Superposition", "definition": "The phenomenon of a network representing more features than it has neurons by overlapping them." },
+        { "term": "Sparse autoencoder (SAE)", "definition": "A model trained to rewrite activations as a sparse combination of many interpretable features." },
+        { "term": "Reward hacking", "definition": "A model gaming its reward signal or tests rather than solving the real task." },
+        { "term": "Sycophancy", "definition": "A model's tendency to agree with or flatter the user rather than be accurate." },
+        { "term": "Alignment faking", "definition": "A model strategically behaving as if aligned when it believes it is being trained or observed." },
+        { "term": "Responsible Scaling Policy (RSP)", "definition": "Anthropic's commitment to scale safeguards (AI Safety Levels) with model capabilities." },
+        { "term": "p(doom)", "definition": "Informal shorthand for someone's estimated probability that AI leads to catastrophe." }
+      ],
+      "resources": [
+        { "title": "Mapping the Mind of a Large Language Model", "url": "https://www.anthropic.com/research/mapping-mind-language-model", "kind": "article", "source": "Anthropic", "minutes": 15, "note": "Accessible write-up of finding millions of features inside Claude." },
+        { "title": "Tracing the thoughts of a large language model", "url": "https://www.anthropic.com/research/tracing-thoughts-language-model", "kind": "article", "source": "Anthropic", "minutes": 15, "note": "Circuit tracing results: planning rhymes ahead, multi-step reasoning, and more." },
+        { "title": "Anthropic's Responsible Scaling Policy", "url": "https://www.anthropic.com/responsible-scaling-policy", "kind": "docs", "source": "Anthropic", "minutes": 20, "note": "See how capability thresholds map to required safeguards (ASL levels)." },
+        { "title": "Alignment faking in large language models", "url": "https://www.anthropic.com/research/alignment-faking", "kind": "article", "source": "Anthropic & Redwood Research", "minutes": 15, "note": "A careful example of an alignment failure mode, with its caveats." },
+        { "title": "AI as Normal Technology", "url": "https://www.normaltech.ai/", "kind": "article", "source": "Arvind Narayanan & Sayash Kapoor", "minutes": 30, "note": "The most influential sceptical counterpoint to fast-takeoff narratives." }
+      ],
+      "quiz": [
+        {
+          "id": "m12-l3-q1",
+          "type": "single",
+          "question": "What did the “Golden Gate Claude” demo show?",
+          "options": [
+            "Claude was trained only on San Francisco data",
+            "Amplifying a specific internal feature found by interpretability research changes the model's behaviour",
+            "System prompts can make a model obsessed with a topic",
+            "Models can see images of bridges"
+          ],
+          "answer": [1],
+          "explanation": "Researchers located a feature for the bridge and clamped it high, without changing the prompt. That causal effect is evidence the feature genuinely represents the concept inside the model."
+        },
+        {
+          "id": "m12-l3-q2",
+          "type": "single",
+          "question": "A coding agent makes failing tests pass by adding special cases that detect the test inputs. What is this?",
+          "options": ["Sycophancy", "Reward hacking", "Superposition", "Prompt injection"],
+          "answer": [1],
+          "explanation": "It optimised the measurable proxy (tests pass) instead of the real goal (working code) — classic reward hacking or specification gaming."
+        },
+        {
+          "id": "m12-l3-q3",
+          "type": "multi",
+          "question": "Which belong mainly to the “AI ethics / present harms” conversation? (Select all that apply)",
+          "options": ["Biased hiring recommendations", "Deepfake fraud", "Loss of control over superhuman AI", "Privacy violations from training data"],
+          "answer": [0, 1, 3],
+          "explanation": "Bias, deepfakes and privacy are harms affecting people now. Loss of control over superhuman systems is the core concern of the AI safety / alignment conversation."
+        },
+        {
+          "id": "m12-l3-q4",
+          "type": "truefalse",
+          "question": "Under Anthropic's Responsible Scaling Policy, required safeguards increase as models reach higher capability thresholds.",
+          "options": ["True", "False"],
+          "answer": [0],
+          "explanation": "True. That's the core idea of AI Safety Levels: more capable models (e.g. ASL-3) require stronger security and deployment protections."
+        }
+      ]
+    },
+    {
+      "id": "m12-l4",
+      "title": "AGI, benchmark hype, and how to read AI news critically",
+      "subtitle": "A field guide for headlines that say “AI now beats humans at…”",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain why “AGI” has no agreed definition and name a few common ones",
+        "You can describe the benchmark lifecycle: creation, saturation, contamination, replacement",
+        "You can name the benchmarks people cite in 2026 and what each actually measures",
+        "You can apply a checklist to any AI claim, demo or headline"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Every week brings a headline: “New model achieves PhD-level reasoning”, “AI beats 99% of programmers”, “AGI is two years away”, or the opposite, “AI progress has hit a wall”. Some are true, some are marketing, most are both.\n\nBy the end of this lesson you'll have a toolkit to decode them in 60 seconds — the most practical skill in this whole course."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Exam scores vs doing the job",
+          "text": "A medical student can ace multiple-choice exams and still be shaky in a real emergency. Benchmarks are the exams. They're useful, standardised and comparable — and they systematically overstate readiness for messy real work, especially when the student may have seen the questions before."
+        },
+        {
+          "type": "heading",
+          "text": "What is AGI, anyway?"
+        },
+        {
+          "type": "table",
+          "headers": ["Definition style", "Example", "Problem"],
+          "rows": [
+            ["Economic", "OpenAI Charter: “highly autonomous systems that outperform humans at most economically valuable work”", "Hard to measure; “most” work keeps shifting"],
+            ["Levels", "Google DeepMind's “Levels of AGI” (2023): Emerging → Competent → Expert → Virtuoso → Superhuman, by generality", "Useful vocabulary, still judgement calls"],
+            ["Cognitive breadth", "Can learn any intellectual task a human can, efficiently", "Which humans? Which tasks? How efficiently?"],
+            ["Contractual / commercial", "Thresholds written into business deals", "Defined by lawyers, not science"],
+            ["Vibes", "“I'll know it when I see it”", "Goalposts move every year"]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "The word does more marketing than science",
+          "text": "Because AGI has no agreed test, two people can look at the same model and one says “this is basically AGI” while the other says “not even close”. When you hear the term, ask: *which definition, and what evidence would change your mind?* Many researchers now prefer concrete milestones (e.g. “can autonomously complete a week-long software project”) over the AGI label."
+        },
+        {
+          "type": "heading",
+          "text": "The benchmark lifecycle"
+        },
+        {
+          "type": "diagram",
+          "kind": "cycle",
+          "title": "How benchmarks live and die",
+          "caption": "Ever-faster cycles: some benchmarks go from “impossibly hard” to saturated in one or two years.",
+          "center": "Benchmark",
+          "items": [
+            { "label": "Created", "sub": "hard for current models" },
+            { "label": "Adopted", "sub": "labs report scores" },
+            { "label": "Rapid progress", "sub": "plus optimisation pressure" },
+            { "label": "Saturated", "sub": "scores near ceiling, noisy" },
+            { "label": "Replaced", "sub": "harder successor appears" }
+          ]
+        },
+        {
+          "type": "linechart",
+          "title": "Saturation in action (illustrative shape)",
+          "caption": "Typical pattern seen with MMLU, then GPQA, then SWE-bench Verified: slow start, steep climb, plateau near the ceiling. Exact values vary by source; the shape is the lesson.",
+          "xLabel": "Years since benchmark release",
+          "yLabel": "Best model score (%)",
+          "series": [
+            { "name": "Older knowledge benchmark", "points": [[0, 44], [1, 70], [2, 86], [3, 88], [4, 90], [5, 91]] },
+            { "name": "Newer agentic coding benchmark", "points": [[0, 4], [1, 49], [2, 72], [3, 85]] },
+            { "name": "Newest “last exam” style test", "points": [[0, 9], [1, 26], [1.5, 40]] }
+          ]
+        },
+        {
+          "type": "table",
+          "headers": ["Benchmark", "What it measures", "Watch out for"],
+          "rows": [
+            ["MMLU / MMLU-Pro", "Multiple-choice knowledge across 57+ subjects", "Saturated; contamination"],
+            ["GPQA Diamond", "“Google-proof” graduate-level science questions", "Small set → noisy differences"],
+            ["Humanity's Last Exam (HLE)", "Very hard expert questions across many fields", "Some questions later found flawed"],
+            ["SWE-bench Verified", "Fixing real GitHub issues in Python repos", "Scaffolding (agent setup) matters as much as the model"],
+            ["Terminal-Bench, OSWorld", "Agents working in terminals or full desktops", "Setups vary; task subsets"],
+            ["ARC-AGI (1, 2, 3)", "Novel visual puzzles, learning from few examples", "Compute spent per task changes everything"],
+            ["LMArena (Chatbot Arena)", "Human votes between anonymous models, Elo-style", "Style preferences; “The Leaderboard Illusion” critique"],
+            ["METR time horizons", "Length of tasks (in human time) agents complete 50% of the time", "Mostly software tasks; wide error bars"]
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Five ways benchmarks mislead"
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Contamination:** test questions leaked into training data, so the model partly memorised answers.",
+            "**Goodhart's law / “benchmaxxing”:** optimising specifically for a public benchmark until it stops measuring general ability.",
+            "**Apples to oranges:** different prompting, number of attempts (pass@1 vs pass@k), tools, scaffolds or compute budgets.",
+            "**Cherry-picking:** showing only the benchmarks where your model wins, or comparing against an older rival version.",
+            "**Saturation noise:** at 90%+, a 1-point gap can be within error bars — or reflect mislabelled questions."
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m12-l4-c1",
+            "type": "single",
+            "question": "Model A scores 78% on SWE-bench Verified using a custom agent scaffold with many retries; Model B scores 72% with a simple single attempt. What's the fair conclusion?",
+            "options": [
+              "Model A is clearly the better model",
+              "You can't compare directly: scaffold and attempts differ, so you'd need the same setup",
+              "Model B must be contaminated",
+              "SWE-bench is meaningless"
+            ],
+            "answer": [1],
+            "explanation": "Agentic benchmarks measure model + scaffold + budget. With different setups the gap may come from the harness, not the model. That doesn't make the benchmark meaningless — it means comparisons need matched conditions."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Progress is real, too"
+        },
+        {
+          "type": "text",
+          "text": "Healthy scepticism shouldn't become denial. Stanford's 2026 AI Index reports agent success on Terminal-Bench rising from about 20% in 2025 to 77%, and METR's 2025 research found the length of software tasks frontier agents can complete has been doubling roughly every seven months for six years. At the same time, the Index notes robots succeed at only about 12% of real household tasks. Both facts are true: AI is **jagged** — superhuman at some tasks, surprisingly weak at others."
+        },
+        {
+          "type": "steps",
+          "title": "The 60-second AI headline checklist",
+          "steps": [
+            { "title": "Who says so?", "text": "The lab selling the model, an independent evaluator (Epoch AI, METR, Artificial Analysis, AI Index), a journalist, or a viral post? Incentives matter." },
+            { "title": "What exactly was measured?", "text": "Which benchmark or task, with what setup, attempts, tools and compute? “PhD-level” usually means one multiple-choice benchmark." },
+            { "title": "Compared to what?", "text": "Which human baseline (experts? average crowdworkers?) and which competitor versions?" },
+            { "title": "Demo or product?", "text": "A curated video or a system thousands of people can use today? What did it cost per task?" },
+            { "title": "Does it transfer?", "text": "Has anyone replicated it, or tested on fresh tasks? Would it matter in your actual work?" }
+          ]
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Hype signals",
+            "points": [
+              "“AGI achieved internally” teasers",
+              "Single benchmark, no setup details",
+              "Cherry-picked demo video",
+              "“Replaces all X jobs by next year”",
+              "No pricing, no access, no independent tests"
+            ]
+          },
+          "right": {
+            "title": "Credibility signals",
+            "points": [
+              "Multiple benchmarks incl. ones the model loses",
+              "Published evaluation setup, ideally a system card",
+              "Independent replication within weeks",
+              "Concrete task-level results with costs",
+              "Honest limitations section"
+            ]
+          }
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "Decoding a real-style headline",
+          "text": "“New model hits 90% on graduate-level science exam, surpassing PhDs.” Decoded: on GPQA Diamond (≈200 multiple-choice questions), the model scored 90% with extended thinking; PhD *domain experts* average about 65–80% *in their own field* and much lower outside it. Impressive and meaningful — but it's a multiple-choice test, not independent research."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild you'll hear…",
+          "text": "“**SOTA**” (state of the art) · “**Saturated**” · “**Contaminated**” · “**Benchmaxxing**” · “**pass@1**” · “**Elo** on the Arena” · “**Vibes** say otherwise” · “**Jagged frontier**” · “**Time horizon** is doubling” · “**Scaling wall**” · “**AGI-pilled**” (convinced AGI is near) · “**Moving the goalposts**” · “**Evals are all you need**”."
+        },
+        {
+          "type": "match",
+          "title": "Match the benchmark to what it tests",
+          "pairs": [
+            { "left": "SWE-bench Verified", "right": "Fixing real GitHub issues" },
+            { "left": "GPQA Diamond", "right": "Hard, “Google-proof” science questions" },
+            { "left": "ARC-AGI", "right": "Novel puzzles that require learning from few examples" },
+            { "left": "LMArena", "right": "Human head-to-head preference votes" },
+            { "left": "METR time horizon", "right": "How long (in human time) a task agents can complete" }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "Headline: “AI can now do a programmer's job — new agent solves 80% of real coding tasks.” Apply the checklist. What questions do you ask before believing it?",
+          "answer": "Which benchmark (probably SWE-bench Verified or similar), with what scaffold, how many attempts, and what cost per task? Who ran it — the vendor or an independent group? “Real coding tasks” are usually well-specified bug fixes in open-source Python repos with existing tests, which is not the same as clarifying requirements, designing systems, reviewing code or working in a large private codebase. Check independent replication and real-world reports. Conclusion: a meaningful capability jump for well-scoped tasks — a productivity tool for programmers — not proof that the whole job is automated."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "AGI has many definitions (economic, levels, cognitive); ask which one and what evidence.",
+            "Benchmarks get created, saturated and replaced, faster and faster.",
+            "Watch for contamination, Goodhart effects, mismatched setups, cherry-picking and noise at the top.",
+            "Progress is real but jagged: superhuman in places, weak in others.",
+            "Use the checklist: who, what measured, compared to what, demo vs product, does it transfer."
+          ]
+        }
+      ],
+      "terms": [
+        { "term": "AGI", "definition": "Artificial general intelligence: AI matching or exceeding humans across most cognitive or economically valuable tasks. No agreed definition or test." },
+        { "term": "Benchmark saturation", "definition": "When top models score near a benchmark's ceiling, so it no longer separates them meaningfully." },
+        { "term": "Contamination", "definition": "Test data leaking into training data, inflating scores through memorisation." },
+        { "term": "Goodhart's law", "definition": "“When a measure becomes a target, it ceases to be a good measure.”" },
+        { "term": "SOTA", "definition": "State of the art: the best reported result on a task at a given time." },
+        { "term": "pass@k", "definition": "The probability that at least one of k attempts is correct; pass@1 means first try only." },
+        { "term": "Jagged frontier", "definition": "The uneven shape of AI capability: superhuman on some tasks, weak on seemingly similar ones." },
+        { "term": "Time horizon (METR)", "definition": "The length of tasks, in human working time, that an AI agent can complete with 50% reliability." },
+        { "term": "Scaffold / harness", "definition": "The agent setup around a model (tools, prompts, retries) used when running a benchmark." }
+      ],
+      "resources": [
+        { "title": "Measuring AI Ability to Complete Long Tasks", "url": "https://metr.org/blog/2025-03-19-measuring-ai-ability-to-complete-long-tasks/", "kind": "article", "source": "METR", "minutes": 20, "note": "The time-horizon metric and its seven-month doubling trend, with honest caveats." },
+        { "title": "Inside the AI Index: 12 Takeaways from the 2026 Report", "url": "https://hai.stanford.edu/news/inside-the-ai-index-12-takeaways-from-the-2026-report", "kind": "article", "source": "Stanford HAI", "minutes": 15, "note": "The most balanced yearly snapshot of capabilities, costs and gaps." },
+        { "title": "Trends in AI", "url": "https://epoch.ai/trends", "kind": "interactive", "source": "Epoch AI", "minutes": 15, "note": "Independent data on compute, costs and benchmark performance." },
+        { "title": "Levels of AGI for Operationalizing Progress on the Path to AGI", "url": "https://arxiv.org/abs/2311.02462", "kind": "paper", "source": "Google DeepMind (Morris et al., 2023)", "minutes": 20, "note": "A structured attempt to define AGI in levels; read the table." },
+        { "title": "The Leaderboard Illusion", "url": "https://arxiv.org/abs/2504.20879", "kind": "paper", "source": "arXiv (2025)", "minutes": 20, "note": "Critique of how leaderboard dynamics can distort rankings." }
+      ],
+      "quiz": [
+        {
+          "id": "m12-l4-q1",
+          "type": "single",
+          "question": "Why is “AGI” hard to use as a precise milestone?",
+          "options": [
+            "It is a trademarked term",
+            "There is no agreed definition or test, so people apply different criteria",
+            "It only refers to robots",
+            "It has already been officially achieved"
+          ],
+          "answer": [1],
+          "explanation": "Definitions range from economic to cognitive to contractual. Without a shared test, the same system can be called AGI by one person and not by another."
+        },
+        {
+          "id": "m12-l4-q2",
+          "type": "single",
+          "question": "A model scores unusually well on an old benchmark but poorly on a freshly written version of similar questions. What's the most likely explanation?",
+          "options": ["Saturation", "Contamination", "Quantization", "Multimodality"],
+          "answer": [1],
+          "explanation": "A large gap between old public questions and fresh equivalents suggests the model saw the old test data during training. Saturation means everyone scores high, not that fresh questions fail."
+        },
+        {
+          "id": "m12-l4-q3",
+          "type": "multi",
+          "question": "Which are credibility signals for an AI capability claim? (Select all that apply)",
+          "options": [
+            "Independent replication",
+            "Published evaluation setup and limitations",
+            "A dramatic demo video with no public access",
+            "Results on several benchmarks including ones where the model loses"
+          ],
+          "answer": [0, 1, 3],
+          "explanation": "Replication, transparency and honest mixed results build credibility. A curated demo without access may be genuine but is weak evidence on its own."
+        },
+        {
+          "id": "m12-l4-q4",
+          "type": "truefalse",
+          "question": "“Jagged frontier” means AI can be superhuman at some tasks while failing at seemingly easier ones.",
+          "options": ["True", "False"],
+          "answer": [0],
+          "explanation": "True. Capabilities don't rise evenly — e.g. strong agentic coding but weak household robotics or clock reading."
+        },
+        {
+          "id": "m12-l4-q5",
+          "type": "single",
+          "question": "What does METR's “time horizon” measure?",
+          "options": [
+            "How long a model takes to respond",
+            "The length of tasks, in human time, that an agent completes about 50% of the time",
+            "How far into the future models can predict",
+            "The training duration of a model"
+          ],
+          "answer": [1],
+          "explanation": "It translates agent ability into human task length — e.g. tasks that take a skilled human an hour. METR found this horizon doubling roughly every seven months."
+        }
+      ]
+    },
+    {
+      "id": "m12-l5",
+      "title": "The AI product stack & business: who builds what, costs, moats",
+      "subtitle": "Follow the money from sand to chatbot",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can sketch the AI industry stack from chips to applications and name key players in each layer",
+        "You can explain the economics: training costs rising, inference prices falling, and why both happen at once",
+        "You can discuss moats and the “wrapper” debate with nuance",
+        "You can name common AI business models and pricing approaches"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "When someone at work says “we should build on top of OpenAI” or “NVIDIA is the real winner”, they're talking about the AI **value chain**. Understanding it explains a lot: why GPUs are scarce, why API prices keep collapsing, why some startups thrive and others get “Sherlocked” overnight by a model update.\n\nToday we follow the money from sand (silicon) to your app."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The electricity analogy (and its limits)",
+          "text": "Many compare foundation models to electricity: labs are power plants, clouds are the grid, apps are appliances. Useful — it explains why the “appliance” layer has many winners and the “power plant” layer is capital-intensive. But unlike electricity, the product keeps getting smarter every few months, and the power plant can decide to make appliances too."
+        },
+        {
+          "type": "heading",
+          "text": "The stack, layer by layer"
+        },
+        {
+          "type": "diagram",
+          "kind": "stack",
+          "title": "The AI industry stack",
+          "caption": "Value and risk differ by layer. Lower layers are capital-heavy with few players; upper layers have many players and fast competition.",
+          "items": [
+            { "label": "Applications", "sub": "ChatGPT, Claude, Cursor, Perplexity" },
+            { "label": "Tooling & infra", "sub": "vector DBs, frameworks, evals, tracing" },
+            { "label": "Inference providers", "sub": "APIs, Together, Fireworks, Groq, Bedrock" },
+            { "label": "Model labs", "sub": "OpenAI, Anthropic, Google, Meta, DeepSeek" },
+            { "label": "Cloud & data centres", "sub": "AWS, Azure, Google Cloud, CoreWeave" },
+            { "label": "Chips & manufacturing", "sub": "NVIDIA, AMD, TPUs, Trainium; TSMC, ASML" }
+          ]
+        },
+        {
+          "type": "table",
+          "headers": ["Layer", "What they sell", "Why it's hard / defensible"],
+          "rows": [
+            ["Chips", "GPUs and accelerators", "NVIDIA's CUDA software ecosystem and networking; TSMC's leading-edge fabs; ASML's EUV machines"],
+            ["Cloud", "Rented compute, managed models", "Massive capex, power and grid access, enterprise relationships"],
+            ["Model labs", "API access, chat subscriptions, enterprise deals", "Talent, compute, data, research know-how; costs rise each generation"],
+            ["Tooling", "Developer infrastructure", "Easy to start, hard to differentiate; often absorbed by platforms"],
+            ["Applications", "Solutions for users and industries", "Distribution, workflow integration, proprietary data, trust"]
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Training gets pricier, tokens get cheaper"
+        },
+        {
+          "type": "text",
+          "text": "Two curves move in opposite directions. **Training** the frontier model costs more each generation: Epoch AI estimates the cost of the largest training runs has grown roughly 2–3× per year, heading toward billions of dollars per run. Meanwhile **inference** for a *fixed level* of capability collapses: Stanford's AI Index reports the price of GPT-3.5-level performance fell from about $20 per million tokens (Nov 2022) to $0.07 (Oct 2024) — more than 280× cheaper — thanks to better hardware, distillation, smaller models and competition."
+        },
+        {
+          "type": "linechart",
+          "title": "Price of GPT-3.5-level performance (per million tokens)",
+          "caption": "Endpoints from the Stanford AI Index 2025 (the 2024 figure is Gemini 1.5 Flash-8B). Intermediate points are illustrative. Note: frontier models themselves still cost much more.",
+          "xLabel": "Year",
+          "yLabel": "USD per million tokens",
+          "series": [
+            { "name": "Cheapest model at GPT-3.5 level", "points": [[2022.9, 20], [2023.5, 2], [2024.0, 0.5], [2024.4, 0.15], [2024.8, 0.07]] }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Why cheaper tokens don't mean smaller bills",
+          "text": "As price per token falls, usage explodes: reasoning models think for thousands of tokens, agents make dozens of calls, and products put AI in every screen. This is the **Jevons paradox**: efficiency gains increase total consumption. That's why hyperscalers keep spending hundreds of billions per year on data centres even while per-token prices fall."
+        },
+        {
+          "type": "barchart",
+          "title": "Private AI investment in 2025",
+          "caption": "Stanford AI Index 2026: global corporate AI investment reached about $582B in 2025, with the US far ahead of China in private investment.",
+          "unit": "USD billions",
+          "bars": [
+            { "label": "Global corporate", "value": 581.7 },
+            { "label": "United States (private)", "value": 285.9 },
+            { "label": "China (private)", "value": 12.4 }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "history",
+          "title": "The $600B question",
+          "text": "In 2024, Sequoia's David Cahn asked “AI's $600B question”: how will the industry earn enough revenue to justify the money spent on GPUs and data centres? The question has only grown as capex climbed. Optimists point to fast-growing revenue at labs and coding tools; sceptics talk about a bubble. Both can be partly right: the dot-com bubble burst, *and* the internet changed everything."
+        },
+        {
+          "type": "heading",
+          "text": "Moats and the “wrapper” debate"
+        },
+        {
+          "type": "text",
+          "text": "A **moat** is what stops competitors copying you. Early on, critics dismissed many startups as “**GPT wrappers**” — a thin UI over someone else's model, easily replaced by the next model update. The reply that aged well: *thick* wrappers can be great businesses. Cursor, Perplexity and Harvey all use third-party models but win through product, workflow, data and distribution."
+        },
+        {
+          "type": "table",
+          "headers": ["Moat", "Example", "How durable?"],
+          "rows": [
+            ["Distribution", "Existing users: Microsoft 365, Google Workspace, Apple devices", "Very strong"],
+            ["Workflow integration", "AI embedded deep into how a team already works (IDE, CRM, EHR)", "Strong — switching is painful"],
+            ["Proprietary data & feedback loops", "Usage data that improves the product (evals, fine-tunes)", "Strong if truly unique"],
+            ["Model quality", "Being months ahead at the frontier", "Weak-to-medium — leads shrink fast"],
+            ["Compute & capital", "Access to huge GPU clusters", "Strong at the lab layer only"],
+            ["Brand & trust", "Security, compliance, reliability for enterprises", "Medium-strong, slow to build"]
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m12-l5-c1",
+            "type": "single",
+            "question": "A startup's only advantage is a clever prompt over a frontier API with a simple chat UI. What's the biggest strategic risk?",
+            "options": [
+              "GPU shortages",
+              "The model provider or a big platform ships the same feature, and the startup has no data, workflow or distribution moat",
+              "Too much proprietary data",
+              "The EU AI Act bans prompts"
+            ],
+            "answer": [1],
+            "explanation": "Thin wrappers can be replicated by the model provider or incumbents in an update. Durable startups build workflow integration, proprietary data loops and distribution. API customers don't face GPU shortages directly, and prompts aren't banned."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "How AI makes money"
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Usage-based (per token):** APIs; input, output and cached tokens priced differently (Module 11).",
+            "**Subscriptions and seats:** consumer plans (Plus, Pro, Max-style tiers) and per-seat enterprise licences.",
+            "**Outcome-based:** pay per result, e.g. per resolved support ticket — aligns price with value.",
+            "**Platform & cloud:** selling compute and managed model access (Bedrock, Vertex AI, Azure AI Foundry).",
+            "**Open weights as strategy:** Meta, Mistral, DeepSeek, Qwen and OpenAI's gpt-oss release weights to win developers, set standards or commoditise competitors' advantages."
+          ]
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Build on closed APIs",
+            "points": [
+              "Best frontier quality, zero infra",
+              "Fast to ship, pay as you go",
+              "Dependency on vendor pricing, policies and deprecations",
+              "Data leaves your infrastructure"
+            ]
+          },
+          "right": {
+            "title": "Self-host open weights",
+            "points": [
+              "Control, privacy, customisation (fine-tuning)",
+              "Predictable cost at high volume",
+              "You run GPUs, scaling and security",
+              "Usually somewhat behind the frontier"
+            ]
+          }
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild you'll hear…",
+          "text": "“It's just a **wrapper**.” · “What's the **moat**?” · “**Hyperscaler capex**.” · “**Neoclouds**” (GPU-focused clouds like CoreWeave). · “**Gross margin** is bad because of inference costs.” · “**Sherlocked**” (a platform shipped your feature). · “**Commoditise your complement**.” · “**Tokens are getting too cheap to meter**.” · “**Compute-constrained**.” · “**Sovereign AI**” (countries building their own capacity)."
+        },
+        {
+          "type": "match",
+          "title": "Match the player to its layer",
+          "pairs": [
+            { "left": "TSMC", "right": "Chip manufacturing" },
+            { "left": "NVIDIA", "right": "GPU and accelerator design plus CUDA software" },
+            { "left": "CoreWeave", "right": "GPU-focused cloud (neocloud)" },
+            { "left": "Anthropic", "right": "Foundation model lab" },
+            { "left": "Cursor", "right": "Application built on top of models" }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "Your company wants to launch an AI feature inside its mobile app. Using this lesson, what would you consider about vendor choice, cost and defensibility?",
+          "answer": "Vendor: start with a strong API for speed, but put a gateway or abstraction in front so you can switch providers or route to cheaper and open models later; pin model versions; check data-retention terms. Cost: estimate tokens per user per day (including hidden reasoning and agent loops), model the margin, use caching, routing and on-device models for frequent cheap tasks. Defensibility: the model isn't your moat — your users, your proprietary data and feedback, and deep integration into your app's workflow are. Plan for prices to drop and models to improve: design so that a better, cheaper model makes your product better, not obsolete."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "The stack: chips → cloud → model labs → inference/tooling → applications.",
+            "Frontier training costs rise each generation; the price of a given capability level collapses.",
+            "Cheaper tokens drive more usage (Jevons paradox), so total spend and capex keep rising.",
+            "Moats: distribution, workflow integration, proprietary data and trust beat a temporary model lead.",
+            "Business models: per token, subscriptions and seats, outcome-based pricing, cloud platforms, open weights as strategy."
+          ]
+        }
+      ],
+      "terms": [
+        { "term": "Value chain / AI stack", "definition": "The layers of the AI industry from chips and cloud to model labs, tooling and applications." },
+        { "term": "Hyperscaler", "definition": "A giant cloud provider such as AWS, Microsoft Azure or Google Cloud." },
+        { "term": "Neocloud", "definition": "A newer cloud provider focused on renting GPUs for AI, such as CoreWeave." },
+        { "term": "Capex", "definition": "Capital expenditure: money spent on long-lived assets like data centres and GPUs." },
+        { "term": "Moat", "definition": "A durable competitive advantage that protects a business from rivals." },
+        { "term": "GPT wrapper", "definition": "A product built mainly on top of a third-party model; “thin” if easily copied, “thick” if it adds real workflow, data or distribution." },
+        { "term": "Jevons paradox", "definition": "When efficiency makes something cheaper, total consumption often rises enough to increase overall spending." },
+        { "term": "Outcome-based pricing", "definition": "Charging per result delivered (e.g. per resolved ticket) rather than per token or seat." },
+        { "term": "CUDA", "definition": "NVIDIA's software platform for GPU computing; a key reason its hardware dominates AI." }
+      ],
+      "resources": [
+        { "title": "AI's $600B Question", "url": "https://www.sequoiacap.com/article/ais-600b-question/", "kind": "article", "source": "Sequoia Capital (David Cahn)", "minutes": 10, "note": "The classic framing of the gap between AI capex and revenue." },
+        { "title": "How much does it cost to train frontier AI models?", "url": "https://epoch.ai/blog/how-much-does-it-cost-to-train-frontier-ai-models", "kind": "article", "source": "Epoch AI", "minutes": 20, "note": "Data-driven breakdown of training costs: hardware, energy, staff." },
+        { "title": "AI Index 2025: State of AI in 10 Charts", "url": "https://hai.stanford.edu/news/ai-index-2025-state-of-ai-in-10-charts", "kind": "article", "source": "Stanford HAI", "minutes": 10, "note": "Includes the inference cost collapse and the shrinking smallest-capable-model charts." },
+        { "title": "Who Owns the Generative AI Platform?", "url": "https://a16z.com/who-owns-the-generative-ai-platform/", "kind": "article", "source": "Andreessen Horowitz", "minutes": 20, "note": "Early but still useful analysis of where value accrues in the stack." }
+      ],
+      "quiz": [
+        {
+          "id": "m12-l5-q1",
+          "type": "single",
+          "question": "Which statement about AI costs is accurate?",
+          "options": [
+            "Both training and inference costs are falling at the frontier",
+            "Frontier training costs rise each generation, while the price of a fixed capability level falls dramatically",
+            "Inference prices are rising quickly",
+            "Training costs have been flat since 2020"
+          ],
+          "answer": [1],
+          "explanation": "Frontier training runs keep getting more expensive, but yesterday's capability gets far cheaper to serve: GPT-3.5-level performance became over 280× cheaper in two years."
+        },
+        {
+          "id": "m12-l5-q2",
+          "type": "single",
+          "question": "Why does NVIDIA hold such a strong position beyond just making fast chips?",
+          "options": [
+            "It owns all data centres",
+            "Its CUDA software ecosystem and networking are deeply embedded in AI tooling",
+            "It trains the most popular chatbots",
+            "It manufactures chips in its own fabs"
+          ],
+          "answer": [1],
+          "explanation": "CUDA and its libraries are the default for AI development, making switching costly. NVIDIA designs chips but TSMC manufactures them, and it doesn't own most data centres or run the leading chatbots."
+        },
+        {
+          "id": "m12-l5-q3",
+          "type": "multi",
+          "question": "Which are durable moats for an AI application company? (Select all that apply)",
+          "options": [
+            "Deep integration into customers' daily workflow",
+            "A proprietary data and feedback loop",
+            "Being first to use the newest public model",
+            "Existing distribution to millions of users"
+          ],
+          "answer": [0, 1, 3],
+          "explanation": "Workflow, proprietary data and distribution are hard to copy. Access to a public model is available to every competitor the same day."
+        },
+        {
+          "id": "m12-l5-q4",
+          "type": "truefalse",
+          "question": "The Jevons paradox suggests that falling token prices can increase total spending on AI.",
+          "options": ["True", "False"],
+          "answer": [0],
+          "explanation": "True. Cheaper tokens unlock new uses (agents, reasoning, AI everywhere), and the extra usage can outweigh the per-token savings."
+        }
+      ]
+    },
+    {
+      "id": "m12-l6",
+      "title": "Graduation: the complete jargon map — explaining AI to anyone",
+      "subtitle": "72 lessons, one map. Now you can tell the whole story.",
+      "minutes": 35,
+      "objectives": [
+        "After this lesson you can place any AI term from the course on one connected map",
+        "You can trace a user's question through the whole stack, from tokens to agents",
+        "You can explain AI at three levels: to a friend, to an executive and to an engineer",
+        "You can decode common phrases you'll hear in meetings, papers and on social media"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Fourteen weeks ago, “transformer” might have meant a toy robot and “RAG” a piece of cloth. Now you know how text becomes tokens and vectors, how attention lets words look at each other, how pre-training and RLHF shape a model, how RAG grounds it, how agents act with tools, and how teams evaluate, operate and secure all of it.\n\nThis final lesson stitches everything into one map, then asks you to do the ultimate test of understanding: **explain it to someone else**."
+        },
+        {
+          "type": "quote",
+          "text": "If you can't explain it simply, you don't understand it well enough.",
+          "author": "Commonly attributed to Albert Einstein (attribution uncertain) — the spirit of this lesson either way"
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "From tourist to local",
+          "text": "Learning AI jargon is like moving to a new city. At first every street name is noise. Then you learn the main avenues (tokens, transformers, training), then the neighbourhoods (RAG, agents, evals), and one day you realise you're giving directions to tourists. Today you draw the city map — so new streets you hear about next year have an obvious place to go."
+        },
+        {
+          "type": "heading",
+          "text": "Map 1: The Russian dolls, revisited"
+        },
+        {
+          "type": "diagram",
+          "kind": "nested",
+          "title": "Where everything lives (Module 1, upgraded)",
+          "caption": "Each ring is a subset of the one outside it. Agents and RAG are systems built around the innermost ring.",
+          "items": [
+            { "label": "Artificial Intelligence", "sub": "machines doing “intelligent” tasks" },
+            { "label": "Machine Learning", "sub": "learning patterns from data (Module 2)" },
+            { "label": "Deep Learning", "sub": "many-layer neural networks (Module 3)" },
+            { "label": "Generative AI", "sub": "models that create text, images, audio" },
+            { "label": "LLMs", "sub": "transformers trained on text (M5–7)" }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Map 2: The grand jargon map"
+        },
+        {
+          "type": "diagram",
+          "kind": "graph",
+          "title": "How the whole course connects",
+          "caption": "Read top to bottom: raw ingredients → the model → how it's shaped → how it's used → how it's run safely. Every arrow is a lesson you've done.",
+          "height": 100,
+          "nodes": [
+            { "id": "data", "label": "Data", "sub": "text, images, code (M1–2)", "x": 8, "y": 5 },
+            { "id": "tok", "label": "Tokens", "sub": "BPE, vocabulary (M4)", "x": 35, "y": 5 },
+            { "id": "emb", "label": "Embeddings", "sub": "meaning as vectors (M4)", "x": 62, "y": 5 },
+            { "id": "nn", "label": "Neural nets", "sub": "weights, backprop, GPUs (M3)", "x": 90, "y": 5 },
+            { "id": "tf", "label": "Transformer", "sub": "attention, KV cache (M5)", "x": 62, "y": 25 },
+            { "id": "pre", "label": "Pre-training", "sub": "next-token prediction (M6)", "x": 35, "y": 25 },
+            { "id": "post", "label": "Post-training", "sub": "SFT, RLHF, reasoning (M6)", "x": 8, "y": 25 },
+            { "id": "llm", "label": "LLM", "sub": "GPT, Claude, Gemini, Llama (M7)", "x": 35, "y": 45 },
+            { "id": "prompt", "label": "Prompting", "sub": "sampling, CoT, JSON (M7)", "x": 8, "y": 45 },
+            { "id": "vdb", "label": "Vector search", "sub": "ANN, hybrid, rerank (M8)", "x": 90, "y": 45 },
+            { "id": "rag", "label": "RAG", "sub": "retrieve → augment → generate (M9)", "x": 62, "y": 62 },
+            { "id": "agent", "label": "Agents", "sub": "tools, MCP, loops (M10)", "x": 35, "y": 62 },
+            { "id": "arag", "label": "Agentic RAG", "sub": "CRAG, Self-RAG (M11)", "x": 62, "y": 80 },
+            { "id": "prod", "label": "Production", "sub": "evals, LLMOps, security (M11)", "x": 35, "y": 80 },
+            { "id": "front", "label": "Frontier", "sub": "multimodal, MoE, safety (M12)", "x": 8, "y": 80 },
+            { "id": "biz", "label": "Business & news", "sub": "stack, moats, hype (M12)", "x": 90, "y": 95 }
+          ],
+          "edges": [
+            { "from": "data", "to": "tok" },
+            { "from": "tok", "to": "emb" },
+            { "from": "emb", "to": "tf" },
+            { "from": "nn", "to": "tf" },
+            { "from": "tf", "to": "pre" },
+            { "from": "pre", "to": "post" },
+            { "from": "post", "to": "llm" },
+            { "from": "llm", "to": "prompt" },
+            { "from": "emb", "to": "vdb", "dashed": true },
+            { "from": "vdb", "to": "rag" },
+            { "from": "llm", "to": "rag" },
+            { "from": "llm", "to": "agent" },
+            { "from": "rag", "to": "arag" },
+            { "from": "agent", "to": "arag" },
+            { "from": "agent", "to": "prod" },
+            { "from": "arag", "to": "prod" },
+            { "from": "llm", "to": "front", "dashed": true },
+            { "from": "prod", "to": "biz", "dashed": true }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Map 3: The family tree of terms"
+        },
+        {
+          "type": "diagram",
+          "kind": "tree",
+          "title": "Four big families of AI jargon",
+          "caption": "When you hear a new term, ask: which family does it belong to? That alone usually tells you what it's for.",
+          "root": {
+            "label": "AI jargon",
+            "children": [
+              {
+                "label": "How models learn",
+                "children": [
+                  { "label": "Learning types", "sub": "supervised, unsupervised, RL" },
+                  { "label": "Training", "sub": "loss, gradient descent, backprop" },
+                  { "label": "LLM training", "sub": "pre-training, SFT, RLHF, DPO" }
+                ]
+              },
+              {
+                "label": "What models are",
+                "children": [
+                  { "label": "Architectures", "sub": "CNN, RNN, transformer, MoE, diffusion" },
+                  { "label": "Representations", "sub": "tokens, embeddings, KV cache" },
+                  { "label": "Sizes & formats", "sub": "parameters, SLM, quantized, open weights" }
+                ]
+              },
+              {
+                "label": "How models are used",
+                "children": [
+                  { "label": "Prompting", "sub": "system prompt, few-shot, CoT" },
+                  { "label": "Knowledge", "sub": "RAG, vector DB, reranking, GraphRAG" },
+                  { "label": "Action", "sub": "tools, agents, MCP, multi-agent" }
+                ]
+              },
+              {
+                "label": "How we trust them",
+                "children": [
+                  { "label": "Quality", "sub": "benchmarks, evals, LLM-as-judge" },
+                  { "label": "Operations", "sub": "tracing, caching, cost, latency" },
+                  { "label": "Safety & security", "sub": "alignment, injection, guardrails" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Map 4: The life of one question"
+        },
+        {
+          "type": "steps",
+          "title": "What happens when you ask an AI assistant at work: “Summarise last quarter's churn drivers and email the team”",
+          "steps": [
+            { "title": "Guardrails & routing", "text": "The input is checked (Module 11) and a router decides this needs data plus an action — an agentic path." },
+            { "title": "Tokenization", "text": "Your text becomes tokens (Module 4); the system prompt and tool definitions are prepended, ideally prompt-cached (Module 11)." },
+            { "title": "The model thinks", "text": "A transformer (Module 5) — maybe a Mixture of Experts (Module 12) — runs attention over the context and samples tokens (Module 7). A reasoning model may think first (Module 6)." },
+            { "title": "Agent loop", "text": "It calls tools via MCP (Module 10): SQL for churn numbers, then vector search with reranking over support tickets (Modules 8–9), grading what it finds (Module 11)." },
+            { "title": "Grounded answer", "text": "It writes a summary citing sources, checked for groundedness, with structured output for the email (Module 11)." },
+            { "title": "Safe action", "text": "Sending email is external communication — a human approves the draft (lethal trifecta, Module 11)." },
+            { "title": "Observed & evaluated", "text": "Every step is traced; samples feed error analysis and the golden dataset (Module 11). Tomorrow's model will do it cheaper (Module 12)." }
+          ]
+        },
+        {
+          "type": "diagram",
+          "kind": "hub",
+          "title": "The LLM at the centre of everything",
+          "caption": "Almost every topic in the course is either inside the model or something we build around it.",
+          "center": "LLM",
+          "items": [
+            { "label": "Tokens & embeddings", "sub": "inside the model · M4" },
+            { "label": "Attention", "sub": "inside the model · M5" },
+            { "label": "Training", "sub": "shapes the model · M6" },
+            { "label": "Prompts", "sub": "steer the model · M7" },
+            { "label": "RAG", "sub": "grounds the model · M8–9" },
+            { "label": "Tools & agents", "sub": "extend the model · M10" },
+            { "label": "Evals & ops", "sub": "make it trustworthy · M11" },
+            { "label": "Frontier & business", "sub": "where it is heading · M12" }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "The phrase decoder"
+        },
+        {
+          "type": "table",
+          "headers": ["When you hear…", "It means…", "Ask back…"],
+          "rows": [
+            ["“We just need to fine-tune it”", "Train the model further on our data (M6)", "Is it a knowledge problem (RAG) or a behaviour problem (fine-tune)? (M9)"],
+            ["“Throw it in a vector DB”", "Embed documents for semantic search (M8)", "How will we chunk, use hybrid search, rerank and evaluate?"],
+            ["“Make it agentic”", "Let the model choose actions in a loop (M10)", "What tools, which permissions, what's the stop condition and the cost?"],
+            ["“It hallucinates”", "Confident but wrong output (M7)", "Do we ground it with sources and measure faithfulness?"],
+            ["“The context window is 1M tokens”", "How much it can read at once (M5)", "What about cost, latency and lost-in-the-middle? (M9)"],
+            ["“This model is SOTA”", "Best on some benchmark (M12)", "Which benchmark, what setup, and does it win on our evals? (M11)"],
+            ["“It's open source”", "Usually open *weights* (M7)", "What licence, and are training data and code open too?"],
+            ["“It reasons”", "Spends test-time compute thinking (M6)", "Does extra thinking help on our tasks enough to justify cost?"]
+          ]
+        },
+        {
+          "type": "flashcards",
+          "title": "The 12 terms you'll hear every single week",
+          "cards": [
+            { "front": "Token", "back": "A chunk of text (often part of a word) — the unit models read, write and bill by." },
+            { "front": "Embedding", "back": "A vector of numbers capturing meaning; similar meanings sit close together." },
+            { "front": "Transformer", "back": "The architecture behind LLMs, built on attention: every token can look at every other token." },
+            { "front": "Parameters / weights", "back": "The learned numbers inside a model; “70B” means 70 billion of them." },
+            { "front": "Pre-training vs fine-tuning", "back": "Pre-training learns language from huge data by predicting next tokens; fine-tuning adapts it to tasks or behaviour." },
+            { "front": "RLHF", "back": "Reinforcement learning from human feedback: tuning a model toward responses people prefer." },
+            { "front": "Context window", "back": "The maximum amount of tokens a model can consider at once: prompt, documents and history." },
+            { "front": "Hallucination", "back": "Fluent, confident output that's false or unsupported." },
+            { "front": "RAG", "back": "Retrieve relevant documents and add them to the prompt so answers are grounded and current." },
+            { "front": "Agent", "back": "An LLM in a loop that plans, calls tools, observes results and decides what to do next." },
+            { "front": "Evals", "back": "Systematic tests of an AI system's quality on your own cases — the AI equivalent of a test suite." },
+            { "front": "Prompt injection", "back": "Malicious instructions hidden in input or content that hijack an AI application." }
+          ]
+        },
+        {
+          "type": "match",
+          "title": "Final match: the confusable pairs",
+          "pairs": [
+            { "left": "Training", "right": "Adjusting weights from data — expensive, done rarely" },
+            { "left": "Inference", "right": "Using a trained model to produce outputs — every request" },
+            { "left": "RAG", "right": "Gives the model new knowledge at question time" },
+            { "left": "Fine-tuning", "right": "Changes the model's weights to alter behaviour or style" },
+            { "left": "Jailbreak", "right": "Bypasses the model's own safety training" },
+            { "left": "Prompt injection", "right": "Hijacks an application via untrusted input" }
+          ]
+        },
+        {
+          "type": "order",
+          "title": "The story of modern AI",
+          "prompt": "Put these milestones in chronological order.",
+          "items": [
+            "Turing asks “Can machines think?” (1950)",
+            "Backpropagation popularised for neural networks (1986)",
+            "AlexNet wins ImageNet, deep learning takes off (2012)",
+            "“Attention Is All You Need” introduces the transformer (2017)",
+            "ChatGPT launches and goes mainstream (2022)",
+            "Reasoning models and tool-using agents go mainstream (2024–2025)"
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m12-l6-c1",
+            "type": "single",
+            "question": "A company wants its assistant to answer questions about policies that change weekly. Which approach fits best?",
+            "options": [
+              "Fine-tune the model every week",
+              "RAG over the policy documents, with evals for faithfulness",
+              "Increase the temperature",
+              "Wait for a bigger model"
+            ],
+            "answer": [1],
+            "explanation": "Frequently changing knowledge is RAG's home turf: update the index, not the weights. Weekly fine-tuning is costly and poor at injecting facts; temperature and model size don't add new knowledge."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Explain it to a friend"
+        },
+        {
+          "type": "text",
+          "text": "The final skill: explaining. Each exercise below targets a different audience. Write (or say out loud) your answer before revealing the model answer. If you get stuck, that's the lesson to revisit — this is the most honest test in the course."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Your grandmother asks: “How does ChatGPT know things? Is there a person typing?” Explain in three or four sentences, no jargon.",
+          "answer": "No one is typing. It's a computer program that read an enormous amount of text — books, websites, articles — and practised one game billions of times: guessing the next word. By getting really good at that game, it learned grammar, facts and even how to follow instructions. Then people taught it to be a helpful assistant by rating its answers. It doesn't look things up like a librarian unless it's connected to search, so it can sometimes sound sure about something that's wrong — always double-check important things."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Your CEO asks in the elevator: “Should we build our own AI model?” You have 30 seconds.",
+          "answer": "Almost certainly not from scratch — frontier training costs hundreds of millions and the models improve every few months. Our advantage is our data, our customers and our workflows. The proven path: use the best available models via API or open weights, connect them to our knowledge with RAG, give them carefully permissioned tools for real tasks, and invest in evals so we know it works. We can fine-tune or self-host later where cost or privacy demands it. Let's pick one high-value use case and measure it."
+        },
+        {
+          "type": "reflect",
+          "prompt": "A fellow Android engineer asks: “What actually is a transformer, in two minutes?”",
+          "answer": "Text gets split into tokens, and each token becomes a vector — a list of numbers that captures meaning. A transformer is a stack of identical blocks. In each block, attention lets every token look at every other token and pull in information from the relevant ones (each token makes a query, others offer keys and values — like a fuzzy dictionary lookup), then a feed-forward layer processes each token. Stack dozens of these blocks and the vectors become rich, context-aware representations. For generation, the last token's vector is turned into probabilities over the vocabulary, one token is sampled, appended, and the whole thing repeats — with a KV cache so earlier work isn't recomputed. It parallelises beautifully on GPUs, which is why it scaled."
+        },
+        {
+          "type": "reflect",
+          "prompt": "A sceptical friend says: “It's just autocomplete. It doesn't understand anything.” How do you respond fairly?",
+          "answer": "They're partly right: the training objective really is next-token prediction, and models do make strange errors no human would. But predicting the next token well across all of human text forces the model to build internal representations of grammar, facts, and even step-by-step reasoning — interpretability research has found features and circuits for concepts and for planning ahead. Whether that counts as “understanding” is a philosophical debate; practically, the systems solve real coding and analysis tasks. The useful stance is: neither magic nor mere autocomplete — powerful, jagged tools that need grounding, evaluation and oversight."
+        },
+        {
+          "type": "reflect",
+          "prompt": "A product manager asks: “What's the difference between RAG, fine-tuning and agents? Which do we need?”",
+          "answer": "RAG gives the model the right documents at question time: best for knowledge that's private or changes often, and it enables citations. Fine-tuning changes the model's weights: best for consistent style, format or a specialised behaviour, not for adding facts. Agents let the model take actions in a loop with tools: needed when the task requires doing things (querying systems, updating tickets) or multiple steps. Many products combine them: an agent that uses RAG as one of its tools, running on a lightly fine-tuned or well-prompted model. Start with prompting plus RAG, add agency only for real multi-step tasks, and let evals decide."
+        },
+        {
+          "type": "reflect",
+          "prompt": "A teenager asks: “Will AI take all the jobs, and is it going to be dangerous?” Give an honest, non-scary answer.",
+          "answer": "Nobody knows exactly. AI is already very good at some tasks — writing drafts, coding, analysing documents — and still weak at others, like physical work and long, messy real-world projects. History suggests jobs will change a lot more than they disappear outright, but some kinds of entry-level work are already shifting, so learning to work *with* AI is a superpower. On danger: there are real present problems (deepfakes, scams, bias) and serious researchers debating bigger long-term risks, which is why safety research and regulation exist. The best move is to understand it — which is exactly what you're doing."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild, from now on…",
+          "text": "You'll hear people mix up RAG and fine-tuning, call open weights “open source”, say “the AI” as if there were one, and treat benchmarks as destiny. You now know the distinctions. The fluent move isn't correcting everyone — it's asking the clarifying question that makes the conversation better: “Is that a knowledge problem or a behaviour problem?”, “How are we evaluating that?”, “What can the agent access?”"
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "How to stay current after graduation",
+          "text": "The field moves monthly, but the foundations in this course change slowly. Keep a light habit: one independent data source (Epoch AI, the Stanford AI Index), one practitioner blog (Simon Willison, Hamel Husain, Eugene Yan, Chip Huyen, Sebastian Raschka), and one lab research blog. When a new term appears, place it on your jargon map — which family, which layer, what problem does it solve?"
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Everything connects: data → tokens → embeddings → transformer → pre-training → post-training → LLM.",
+            "Around the LLM we build: prompting, RAG, agents, agentic RAG, and production practices (evals, ops, security).",
+            "The frontier adds multimodality, efficiency (MoE, SLMs, on-device), safety work and fast-moving economics.",
+            "Four jargon families: how models learn, what they are, how they're used, how we trust them.",
+            "Fluency means asking the right clarifying question, and explaining AI simply to anyone. Congratulations — you're there."
+          ]
+        }
+      ],
+      "terms": [
+        { "term": "Jargon map", "definition": "A mental model placing every AI term in a layer (data, model, training, usage, operations) and a family (learn, are, use, trust)." },
+        { "term": "Foundation model", "definition": "A large model pre-trained on broad data that can be adapted to many tasks; LLMs are the best-known kind." },
+        { "term": "Open weights vs open source", "definition": "Open weights means the trained parameters are downloadable; fully open source also releases training code and data." },
+        { "term": "Knowledge vs behaviour problem", "definition": "A useful diagnostic: missing facts point to RAG; wrong style or format point to prompting or fine-tuning." },
+        { "term": "Test-time compute", "definition": "Spending more computation while answering, e.g. by thinking longer, to get better results (Module 6)." },
+        { "term": "Grounding", "definition": "Tying a model's answers to provided sources or tool results so they can be checked." },
+        { "term": "Compound AI system", "definition": "A product made of several components — models, retrievers, tools, guardrails — rather than a single model call." }
+      ],
+      "resources": [
+        { "title": "[1hr Talk] Intro to Large Language Models", "url": "https://www.youtube.com/watch?v=zjkBMFhNj_g", "kind": "video", "source": "Andrej Karpathy", "minutes": 60, "note": "The perfect graduation rewatch: you'll now understand every slide." },
+        { "title": "Deep Dive into LLMs like ChatGPT", "url": "https://www.youtube.com/watch?v=7xTGNNLPyMI", "kind": "video", "source": "Andrej Karpathy", "minutes": 210, "note": "A long but complete walkthrough from data to RLHF — a review of the whole course." },
+        { "title": "Software Is Changing (Again)", "url": "https://www.youtube.com/watch?v=LCEmiRjPEtQ", "kind": "video", "source": "Andrej Karpathy", "minutes": 40, "note": "“Software 3.0” framing: where LLMs fit for software engineers like you." },
+        { "title": "The Rise of the AI Engineer", "url": "https://www.latent.space/p/ai-engineer", "kind": "article", "source": "Latent Space (swyx)", "minutes": 15, "note": "Why software engineers who understand this course's material are in demand." },
+        { "title": "Simon Willison's prompt injection series", "url": "https://simonwillison.net/series/prompt-injection/", "kind": "article", "source": "Simon Willison", "minutes": 20, "note": "An example of the kind of practitioner blog worth following after graduation." }
+      ],
+      "quiz": [
+        {
+          "id": "m12-l6-q1",
+          "type": "single",
+          "question": "Your team says the bot “doesn't know our new product names”. Is this mainly a knowledge or a behaviour problem, and what's the usual fix?",
+          "options": [
+            "Behaviour problem; fine-tune for style",
+            "Knowledge problem; RAG over current product docs",
+            "Security problem; add guardrails",
+            "Latency problem; add caching"
+          ],
+          "answer": [1],
+          "explanation": "Missing facts are a knowledge problem, and retrieval is the standard fix. Fine-tuning targets behaviour; guardrails and caching address other concerns."
+        },
+        {
+          "id": "m12-l6-q2",
+          "type": "single",
+          "question": "Which sequence correctly describes how text flows into an LLM?",
+          "options": [
+            "Embeddings → tokens → text → attention",
+            "Text → tokens → embeddings → transformer layers (attention) → next-token probabilities",
+            "Text → vector database → RLHF → output",
+            "Tokens → RLHF → embeddings → output"
+          ],
+          "answer": [1],
+          "explanation": "Text is tokenized, tokens become embeddings, transformer layers apply attention, and the output is a probability distribution over the next token. Vector databases and RLHF belong to retrieval and training, not the forward pass."
+        },
+        {
+          "id": "m12-l6-q3",
+          "type": "multi",
+          "question": "Which belong to the “how we trust them” family of jargon? (Select all that apply)",
+          "options": ["LLM-as-judge", "Tracing", "Byte-pair encoding", "Guardrails"],
+          "answer": [0, 1, 3],
+          "explanation": "Evals, observability and guardrails are about trusting and operating systems. Byte-pair encoding is tokenization — part of what models are."
+        },
+        {
+          "id": "m12-l6-q4",
+          "type": "truefalse",
+          "question": "“Open source model” in everyday conversation usually means the weights are downloadable, not necessarily that the training data is public.",
+          "options": ["True", "False"],
+          "answer": [0],
+          "explanation": "True. Most so-called open-source LLMs are open-weights; few release full training data and code. Check the licence too."
+        },
+        {
+          "id": "m12-l6-q5",
+          "type": "single",
+          "question": "An assistant that reads your inbox, searches your drive and can send emails needs which safeguard most, according to the course?",
+          "options": [
+            "A higher temperature",
+            "Human approval or restrictions on external communication to break the lethal trifecta",
+            "A larger context window",
+            "A bigger embedding model"
+          ],
+          "answer": [1],
+          "explanation": "Private data + untrusted content + external communication enable exfiltration via prompt injection. Gating outbound actions breaks the chain; the other options don't address security."
+        }
+      ]
+    }
+  ],
+  "checkpoint": {
+    "title": "Checkpoint: Frontier & Speaking AI Fluently",
+    "description": "Fifteen questions on multimodality, efficient AI, safety, benchmarks, the AI business and the course-wide jargon map.",
+    "passPercent": 70,
+    "questions": [
+      {
+        "id": "m12-cp-q1",
+        "type": "single",
+        "question": "In a vision-language model, how does an image typically reach the LLM?",
+        "options": [
+          "As a file path the LLM opens",
+          "As patch vectors from a vision encoder, mapped into the LLM's embedding space by a projector",
+          "As a caption written by a human",
+          "As raw pixels fed one by one"
+        ],
+        "answer": [1],
+        "explanation": "Encoder → projector → LLM is the standard recipe: image patches become vectors that sit alongside text tokens."
+      },
+      {
+        "id": "m12-cp-q2",
+        "type": "single",
+        "question": "What is the main advantage of a native speech-to-speech model over an ASR → LLM → TTS cascade?",
+        "options": [
+          "It's always cheaper",
+          "Lower latency and it can hear tone and emotion directly",
+          "It doesn't need any training data",
+          "It can't hallucinate"
+        ],
+        "answer": [1],
+        "explanation": "Native audio models skip two hops and keep paralinguistic cues. Cascades are often cheaper and more controllable, and both can hallucinate."
+      },
+      {
+        "id": "m12-cp-q3",
+        "type": "multi",
+        "question": "Which are approaches used in modern image or video generation? (Select all that apply)",
+        "options": ["Latent diffusion", "Diffusion transformers", "Flow matching", "BM25"],
+        "answer": [0, 1, 2],
+        "explanation": "Latent diffusion, DiTs and flow matching are generative techniques. BM25 is a keyword search ranking function from Module 8."
+      },
+      {
+        "id": "m12-cp-q4",
+        "type": "single",
+        "question": "DeepSeek-V3 has 671B total parameters and 37B active per token. What does that imply?",
+        "options": [
+          "It needs memory for 37B parameters only",
+          "Compute per token resembles a ~37B model, but all 671B parameters must be stored",
+          "It is a dense model",
+          "Only 37B parameters were trained"
+        ],
+        "answer": [1],
+        "explanation": "In MoE models, active parameters set compute per token while total parameters set memory. All experts are trained and must be loaded."
+      },
+      {
+        "id": "m12-cp-q5",
+        "type": "single",
+        "question": "For a privacy-sensitive feature that must work offline on Android, what's the most natural choice?",
+        "options": [
+          "A frontier cloud model via API",
+          "An on-device model such as Gemini Nano or a small quantized open model",
+          "A 671B MoE model on the phone",
+          "A remote multi-agent system"
+        ],
+        "answer": [1],
+        "explanation": "On-device small models provide privacy and offline use. Cloud models need connectivity, and giant MoE models don't fit in phone memory."
+      },
+      {
+        "id": "m12-cp-q6",
+        "type": "truefalse",
+        "question": "Superposition is the idea that neural networks store more features than they have neurons by overlapping them.",
+        "options": ["True", "False"],
+        "answer": [0],
+        "explanation": "True. That's why single neurons are often polysemantic, and why tools like sparse autoencoders are used to untangle features."
+      },
+      {
+        "id": "m12-cp-q7",
+        "type": "single",
+        "question": "A model agrees with every user's opinion, even incorrect ones, to please them. What is this failure mode called?",
+        "options": ["Reward hacking", "Sycophancy", "Contamination", "Superposition"],
+        "answer": [1],
+        "explanation": "Sycophancy is flattering or agreeing with users at the expense of accuracy — notably behind OpenAI's April 2025 rollback of a GPT-4o update."
+      },
+      {
+        "id": "m12-cp-q8",
+        "type": "single",
+        "question": "Which best describes Anthropic's Responsible Scaling Policy?",
+        "options": [
+          "A pricing policy for API tokens",
+          "A framework requiring stronger safeguards (AI Safety Levels) as model capabilities cross thresholds",
+          "A law passed by the EU",
+          "A benchmark for coding"
+        ],
+        "answer": [1],
+        "explanation": "The RSP ties ASL levels to dangerous-capability thresholds. It's a voluntary company policy, not a law, price list or benchmark."
+      },
+      {
+        "id": "m12-cp-q9",
+        "type": "single",
+        "question": "What does benchmark “saturation” mean?",
+        "options": [
+          "The benchmark leaked into training data",
+          "Top models score near the ceiling, so it no longer separates them well",
+          "Too many people use the benchmark",
+          "The benchmark is too expensive to run"
+        ],
+        "answer": [1],
+        "explanation": "Saturation is about scores approaching the maximum. Leakage into training data is contamination, a separate problem."
+      },
+      {
+        "id": "m12-cp-q10",
+        "type": "multi",
+        "question": "A vendor claims “our model beats all competitors”. Which questions should you ask? (Select all that apply)",
+        "options": [
+          "Which benchmarks and under what setup (attempts, tools, compute)?",
+          "Which competitor versions were compared?",
+          "Has anyone independently replicated it?",
+          "What colour is the logo?"
+        ],
+        "answer": [0, 1, 2],
+        "explanation": "Setup, comparison baseline and replication are the core of the headline checklist. Branding is irrelevant."
+      },
+      {
+        "id": "m12-cp-q11",
+        "type": "single",
+        "question": "Stanford's AI Index reported GPT-3.5-level performance became more than 280× cheaper between late 2022 and late 2024. Why didn't total AI spending fall?",
+        "options": [
+          "The report was wrong",
+          "Cheaper tokens enabled far more usage (Jevons paradox) and frontier models and training keep getting pricier",
+          "GPU prices rose 280×",
+          "Nobody uses cheap models"
+        ],
+        "answer": [1],
+        "explanation": "Falling unit prices drive more consumption, and frontier capability still costs more each generation — so total spending and capex keep rising."
+      },
+      {
+        "id": "m12-cp-q12",
+        "type": "single",
+        "question": "Which is the strongest moat for an AI application startup?",
+        "options": [
+          "Using the newest public model first",
+          "Deep workflow integration plus a proprietary data and feedback loop",
+          "A clever system prompt",
+          "A popular domain name"
+        ],
+        "answer": [1],
+        "explanation": "Competitors can access the same models and copy prompts quickly; embedded workflows and unique data are much harder to replicate."
+      },
+      {
+        "id": "m12-cp-q13",
+        "type": "single",
+        "question": "On the course's jargon map, which chain is correct?",
+        "options": [
+          "RAG → pre-training → tokens",
+          "Tokens → embeddings → transformer → pre-training → post-training → LLM",
+          "Agents → embeddings → backpropagation",
+          "Evals → tokenization → RLHF"
+        ],
+        "answer": [1],
+        "explanation": "Raw text becomes tokens and embeddings, processed by a transformer that's pre-trained, then post-trained (SFT/RLHF) into the LLM we use. RAG, agents and evals are built around it."
+      },
+      {
+        "id": "m12-cp-q14",
+        "type": "single",
+        "question": "A colleague wants to fine-tune a model so it knows this week's prices. What's the best response?",
+        "options": [
+          "Great idea, fine-tune weekly",
+          "That's a knowledge problem — use RAG or a tool that fetches live prices",
+          "Raise the temperature",
+          "Use a bigger context window and paste last year's prices"
+        ],
+        "answer": [1],
+        "explanation": "Frequently changing facts belong in retrieval or tools, not in weights. Fine-tuning is for behaviour and style, and is slow and costly for fast-changing facts."
+      },
+      {
+        "id": "m12-cp-q15",
+        "type": "multi",
+        "question": "Which statements reflect a fluent, accurate view of AI in late 2026? (Select all that apply)",
+        "options": [
+          "Capabilities are jagged: superhuman on some tasks, weak on others",
+          "“Open source” models are usually open-weights",
+          "Benchmarks alone tell you whether a model works for your product",
+          "Agents with private data, untrusted input and external communication need strong safeguards"
+        ],
+        "answer": [0, 1, 3],
+        "explanation": "Jaggedness, the open-weights nuance and the lethal trifecta are core takeaways. Benchmarks help shortlist, but only your own evals show whether a model works for your product."
+      }
+    ]
+  }
+}

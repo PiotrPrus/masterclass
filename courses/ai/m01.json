@@ -1,0 +1,3478 @@
+{
+  "id": "m01",
+  "number": 1,
+  "title": "The AI Landscape",
+  "subtitle": "Your map of the territory before the deep dive.",
+  "description": "You'll be able to explain how AI, machine learning, deep learning and generative AI relate, tell the story of AI from Turing to ChatGPT, and use the core vocabulary – data, features, labels, parameters, training, inference – with confidence. You'll also know who the major labs are and what ‘open weights’ really means.",
+  "icon": "🧭",
+  "color": "#7C5CFF",
+  "lessons": [
+    {
+      "id": "m01-l1",
+      "title": "AI, ML, Deep Learning, GenAI – the Russian dolls",
+      "subtitle": "Four words people use interchangeably – and why they shouldn't.",
+      "minutes": 30,
+      "objectives": [
+        "Explain how AI, Machine Learning, Deep Learning and Generative AI nest inside each other",
+        "Classify real products (spam filters, chess engines, ChatGPT, Face ID) into the right ‘doll’",
+        "Tell the difference between generative and predictive (discriminative) AI",
+        "Place buzzwords like LLM, foundation model and AGI on the map"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Sit in any product meeting in 2026 and you'll hear ‘AI’, ‘ML’, ‘deep learning’, ‘GenAI’ and ‘LLM’ thrown around as if they were synonyms. They are not. They are **nested**: each one is a more specific subset of the one before it.\n\nGet this map into your head today and every later lesson – neural networks, transformers, RAG, agents – will have an obvious place to live."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Matryoshka dolls",
+          "text": "Picture a set of Russian dolls. The biggest doll is **Artificial Intelligence**. Open it and you find **Machine Learning**. Inside that, **Deep Learning**. Inside that, the doll everyone is talking about right now: **Generative AI** (ChatGPT, Claude, Gemini, Midjourney). Every GenAI system is deep learning, every deep learning system is ML, every ML system is AI – but not the other way round."
+        },
+        {
+          "type": "diagram",
+          "kind": "nested",
+          "title": "The Russian dolls of AI",
+          "caption": "Each ring is a subset of the ring around it. Today's headlines live in the innermost two.",
+          "items": [
+            {
+              "label": "Artificial Intelligence",
+              "sub": "Machines doing tasks that seem to need intelligence"
+            },
+            {
+              "label": "Machine Learning",
+              "sub": "Behaviour learned from data, not hand-coded"
+            },
+            {
+              "label": "Deep Learning",
+              "sub": "ML with many-layered neural networks"
+            },
+            {
+              "label": "Generative AI",
+              "sub": "Deep models that create text, images, audio…"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Doll 1: Artificial Intelligence – the umbrella"
+        },
+        {
+          "type": "text",
+          "text": "**Artificial Intelligence (AI)** is the broadest term: any technique that makes a machine do something we'd call ‘intelligent’ if a human did it – playing chess, planning a route, understanding speech, recognising a face.\n\nCrucially, AI does *not* have to learn. A 1980s **expert system** with 10,000 hand-written `IF symptom THEN diagnosis` rules is AI. So is the path-finding algorithm in a video game, and so was IBM's **Deep Blue**, which beat world chess champion Garry Kasparov in 1997 mostly through brute-force search and hand-tuned evaluation rules."
+        },
+        {
+          "type": "callout",
+          "style": "history",
+          "title": "Where the name came from",
+          "text": "The term ‘artificial intelligence’ was coined by **John McCarthy** in the 1955 proposal for the **Dartmouth Summer Research Project** (1956), co-organised with Marvin Minsky, Nathaniel Rochester and Claude Shannon. They optimistically believed a ‘significant advance’ could be made in one summer. It took a bit longer."
+        },
+        {
+          "type": "quote",
+          "text": "AI is whatever hasn't been done yet.",
+          "author": "Popular paraphrase of ‘Tesler's Theorem’ (Larry Tesler)"
+        },
+        {
+          "type": "text",
+          "text": "That quote captures the **AI effect**: once something works reliably (spell-check, route planning, OCR), people stop calling it AI and just call it ‘software’. Keep this in mind when someone claims a product ‘has AI’ – it can mean almost anything."
+        },
+        {
+          "type": "heading",
+          "text": "Doll 2: Machine Learning – learning from examples"
+        },
+        {
+          "type": "text",
+          "text": "**Machine Learning (ML)** is the part of AI where the behaviour is **learned from data** instead of written as explicit rules. You don't tell a spam filter ‘emails containing FREE!!! are spam’; you show it 100,000 emails labelled spam / not spam and let it figure out the patterns.\n\nA classic definition, commonly attributed to Arthur Samuel (who built a self-improving checkers program at IBM in the 1950s): ML is the field that gives computers the ability to learn without being explicitly programmed."
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "Classical ML is everywhere",
+          "text": "Credit-card fraud detection, Netflix and Spotify recommendations, house-price estimates, the ‘estimated delivery time’ in a food app – much of this runs on **classical ML** methods like decision trees, gradient-boosted trees (XGBoost, LightGBM) and logistic regression. No neural network needed, and often they beat one on tabular, spreadsheet-like data."
+        },
+        {
+          "type": "heading",
+          "text": "Doll 3: Deep Learning – neural networks with many layers"
+        },
+        {
+          "type": "text",
+          "text": "**Deep Learning (DL)** is ML that uses **artificial neural networks** with many stacked layers (that's the ‘deep’). Its superpower: it learns its own **features**. In classical ML, a human engineer often had to decide what to measure (edge counts, word frequencies). A deep network takes raw pixels, audio or text and discovers useful intermediate patterns by itself.\n\nDeep learning took off around **2012**, when a network called AlexNet crushed an image-recognition competition. It now powers Face ID, speech recognition, translation, and every modern chatbot. You'll build a full intuition for it in Module 3."
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Classical Machine Learning",
+            "points": [
+              "Humans design the features (‘feature engineering’)",
+              "Works great on tables / structured data",
+              "Small to medium data, trains on a laptop",
+              "Often more interpretable",
+              "Examples: linear regression, decision trees, XGBoost"
+            ]
+          },
+          "right": {
+            "title": "Deep Learning",
+            "points": [
+              "Learns features from raw data by itself",
+              "Dominates images, audio, text, video",
+              "Hungry for data and GPU compute",
+              "Harder to interpret (‘black box’)",
+              "Examples: CNNs, transformers, diffusion models"
+            ]
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Doll 4: Generative AI – models that create"
+        },
+        {
+          "type": "text",
+          "text": "Most ML historically was **predictive** (also called **discriminative**): given an input, output a label or number. ‘Is this a cat?’ ‘What will this house sell for?’\n\n**Generative AI** produces *new content* that resembles its training data: paragraphs, code, images, music, video, voices. ChatGPT, Claude and Gemini generate text (and more); Midjourney, DALL·E and Stable Diffusion generate images; Suno generates songs. Under the hood these are deep learning models – mainly **transformers** (Module 5) and **diffusion models** (Module 3)."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Predictive (discriminative) AI",
+            "Generative AI"
+          ],
+          "rows": [
+            [
+              "Answers: ‘Which category? What number?’",
+              "Answers: ‘Make me something new’"
+            ],
+            [
+              "Spam or not spam",
+              "Write a polite reply to this email"
+            ],
+            [
+              "Is there a tumour in this scan?",
+              "Generate a synthetic scan for training"
+            ],
+            [
+              "Predict tomorrow's sales",
+              "Draft the quarterly sales report"
+            ],
+            [
+              "Output: a label or a score",
+              "Output: text, image, audio, code, video"
+            ]
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Where do LLMs and ‘foundation models’ fit?"
+        },
+        {
+          "type": "text",
+          "text": "A **Large Language Model (LLM)** – GPT, Claude, Gemini, Llama, Mistral, Qwen, DeepSeek – is a generative deep-learning model trained on huge amounts of text to predict the next word-piece. It's one (very important) kind of GenAI. Image generators are GenAI but not LLMs.\n\n**Foundation model** is a term coined by Stanford researchers in 2021 for a big model trained on broad data that can be *adapted* to many tasks. Most LLMs are foundation models; so are big vision and multimodal models."
+        },
+        {
+          "type": "diagram",
+          "kind": "tree",
+          "title": "The family tree of AI approaches",
+          "caption": "AI also has a non-learning branch. Today's GenAI sits deep on the learning branch.",
+          "root": {
+            "label": "Artificial Intelligence",
+            "children": [
+              {
+                "label": "Symbolic AI",
+                "sub": "Hand-written rules & search",
+                "children": [
+                  {
+                    "label": "Expert systems",
+                    "sub": "IF-THEN rule bases"
+                  },
+                  {
+                    "label": "Search & planning",
+                    "sub": "Deep Blue, route finders"
+                  }
+                ]
+              },
+              {
+                "label": "Machine Learning",
+                "sub": "Learned from data",
+                "children": [
+                  {
+                    "label": "Classical ML",
+                    "sub": "Trees, regression, SVMs"
+                  },
+                  {
+                    "label": "Deep Learning",
+                    "sub": "Many-layer neural nets",
+                    "children": [
+                      {
+                        "label": "Predictive DL",
+                        "sub": "Face ID, speech-to-text"
+                      },
+                      {
+                        "label": "Generative AI",
+                        "sub": "LLMs, image & video models"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m01-l1-c1",
+            "type": "single",
+            "question": "IBM's Deep Blue beat Kasparov in 1997 using massive search plus hand-tuned evaluation rules. Which is the most specific correct label?",
+            "options": [
+              "Generative AI",
+              "Deep Learning",
+              "Machine Learning",
+              "AI (but not ML)"
+            ],
+            "answer": [
+              3
+            ],
+            "explanation": "Deep Blue's strength came from brute-force search and evaluation functions largely crafted by experts – not from learning patterns in data. So it is AI in the broad sense, but not really ML, and certainly not deep learning or GenAI. (Contrast with AlphaGo in 2016, which used deep learning.)"
+          }
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Narrow AI vs AGI",
+          "text": "Everything that exists today is technically **narrow AI** (or ‘weak AI’): systems built for a set of tasks. **AGI – Artificial General Intelligence** – means AI that matches humans across essentially all cognitive tasks. There is no agreed definition and no consensus on when (or whether) it arrives; labs like OpenAI, Anthropic and Google DeepMind openly aim for it. We'll dissect the AGI debate in Module 12."
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Marketing vs reality",
+          "text": "‘AI-powered’ on a product page might mean a frontier LLM, a decision tree from 2015, or a handful of IF statements. When it matters, ask: *Is it learned from data? What kind of model? Trained on what?* Those three questions cut through most hype."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "‘**We're an AI company**’ – usually means they use LLMs via an API. ‘**Classical ML**’ or ‘**traditional ML**’ – anything that isn't deep learning (XGBoost, random forests). ‘**GenAI**’ – said by execs and consultants; engineers more often just say ‘**LLMs**’. ‘**Foundation model**’ / ‘**frontier model**’ – the biggest, most capable models from top labs. ‘**DL**’ is rarely spoken aloud; people say ‘neural nets’ or ‘deep learning’."
+        },
+        {
+          "type": "match",
+          "title": "Match the system to its most specific doll",
+          "pairs": [
+            {
+              "left": "1980s medical expert system with 10,000 rules",
+              "right": "AI (symbolic, no learning)"
+            },
+            {
+              "left": "Bank fraud model built with gradient-boosted trees",
+              "right": "Classical Machine Learning"
+            },
+            {
+              "left": "Face ID recognising your face",
+              "right": "Deep Learning (predictive)"
+            },
+            {
+              "left": "Claude drafting your release notes",
+              "right": "Generative AI (LLM)"
+            },
+            {
+              "left": "Midjourney painting a dragon",
+              "right": "Generative AI (image model)"
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "Open your phone mentally. Pick three features (e.g. keyboard autocorrect, photo search for ‘dog’, maps ETA, voice assistant). For each, guess which doll it lives in and why.",
+          "answer": "Photo search for ‘dog’ is deep learning (predictive): a vision network classifies images. Keyboard next-word suggestions are now a small on-device language model – deep learning, arguably generative. Maps ETA is ML (often a mix of classical models and neural nets on traffic data). A modern voice assistant chains several: speech recognition (DL), an LLM to understand and respond (GenAI), and text-to-speech (generative audio). Notice how real products stack multiple dolls together."
+        },
+        {
+          "type": "flashcards",
+          "title": "Lock in the vocabulary",
+          "cards": [
+            {
+              "front": "Artificial Intelligence",
+              "back": "Umbrella term: machines doing tasks that seem to need intelligence. Can be rule-based or learned."
+            },
+            {
+              "front": "Machine Learning",
+              "back": "AI whose behaviour is learned from data instead of hand-coded rules."
+            },
+            {
+              "front": "Deep Learning",
+              "back": "ML using many-layered neural networks that learn their own features."
+            },
+            {
+              "front": "Generative AI",
+              "back": "Deep models that create new content: text, code, images, audio, video."
+            },
+            {
+              "front": "LLM",
+              "back": "Large Language Model – a generative model trained on vast text to predict the next token."
+            },
+            {
+              "front": "Discriminative / predictive model",
+              "back": "Outputs a label or number for an input (spam? price?) rather than creating new content."
+            }
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "AI ⊃ ML ⊃ Deep Learning ⊃ Generative AI – each is a subset of the previous.",
+            "AI doesn't have to learn: rule-based expert systems and search (Deep Blue) count as AI.",
+            "ML learns patterns from data; classical ML still rules tabular business data.",
+            "Deep learning = many-layered neural networks that learn features from raw data.",
+            "GenAI creates new content; LLMs are the text-centric branch of GenAI.",
+            "Everything today is ‘narrow AI’; AGI is a contested goal, not a product."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Artificial Intelligence (AI)",
+          "definition": "The broad field of making machines perform tasks that seem to require intelligence, by any method – rules, search or learning."
+        },
+        {
+          "term": "Machine Learning (ML)",
+          "definition": "A subset of AI where systems learn patterns from data rather than following hand-written rules."
+        },
+        {
+          "term": "Deep Learning (DL)",
+          "definition": "A subset of ML that uses neural networks with many layers, able to learn useful features directly from raw data."
+        },
+        {
+          "term": "Generative AI (GenAI)",
+          "definition": "AI models that produce new content – text, images, audio, code, video – resembling their training data."
+        },
+        {
+          "term": "Large Language Model (LLM)",
+          "definition": "A huge generative neural network trained on text to predict the next token; the engine behind ChatGPT, Claude, Gemini."
+        },
+        {
+          "term": "Foundation model",
+          "definition": "A large model trained on broad data that can be adapted to many downstream tasks (term from Stanford, 2021)."
+        },
+        {
+          "term": "Symbolic AI",
+          "definition": "The ‘classic’ approach to AI based on explicit rules, logic and search, rather than learning from data. Also called GOFAI (‘good old-fashioned AI’)."
+        },
+        {
+          "term": "Discriminative (predictive) model",
+          "definition": "A model that maps inputs to labels or numbers – e.g. spam vs not spam – instead of generating new data."
+        },
+        {
+          "term": "Narrow AI vs AGI",
+          "definition": "Narrow AI handles specific tasks; Artificial General Intelligence would match humans across virtually all cognitive tasks. AGI has no agreed definition."
+        },
+        {
+          "term": "AI effect",
+          "definition": "The tendency to stop calling a capability ‘AI’ once it works reliably and becomes ordinary software."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Elements of AI – Chapter 1: What is AI?",
+          "url": "https://course.elementsofai.com/1",
+          "kind": "course",
+          "source": "University of Helsinki / MinnaLearn",
+          "minutes": 45,
+          "note": "The friendliest free intro to what ‘AI’ actually means, with exercises. Excellent on why AI is hard to define."
+        },
+        {
+          "title": "AI vs. Machine Learning vs. Deep Learning vs. Neural Networks",
+          "url": "https://www.ibm.com/think/topics/ai-vs-machine-learning-vs-deep-learning-vs-neural-networks",
+          "kind": "article",
+          "source": "IBM Think",
+          "minutes": 10,
+          "note": "A clear written walk through the nesting, with a slightly more technical angle."
+        },
+        {
+          "title": "Introduction to Machine Learning",
+          "url": "https://developers.google.com/machine-learning/intro-to-ml",
+          "kind": "course",
+          "source": "Google for Developers",
+          "minutes": 20,
+          "note": "Google's short primer on what ML is and the main types – a preview of Modules 1–2."
+        },
+        {
+          "title": "But what is a neural network? | Deep learning chapter 1",
+          "url": "https://www.youtube.com/watch?v=aircAruvnKk",
+          "kind": "video",
+          "source": "3Blue1Brown",
+          "minutes": 19,
+          "note": "Gorgeous visual teaser for the ‘deep learning’ doll. Don't worry about the maths yet – just enjoy the picture."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m01-l1-q1",
+          "type": "single",
+          "question": "Which statement correctly describes how the four terms relate?",
+          "options": [
+            "Generative AI ⊂ Deep Learning ⊂ Machine Learning ⊂ AI",
+            "Machine Learning ⊂ Deep Learning ⊂ AI ⊂ Generative AI",
+            "AI and ML are synonyms; deep learning is a separate field",
+            "Generative AI is a separate field that does not use machine learning"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "GenAI is the innermost doll: it is built with deep learning, which is a kind of ML, which is a kind of AI. AI and ML are not synonyms – AI also includes non-learning rule-based systems – and modern GenAI is very much machine learning."
+        },
+        {
+          "id": "m01-l1-q2",
+          "type": "single",
+          "question": "A colleague says: ‘Our churn predictor is classical ML – XGBoost on customer tables.’ What are they telling you?",
+          "options": [
+            "It's a rule-based system without learning",
+            "It's a machine-learning model that is not a deep neural network",
+            "It's a generative model that writes churn reports",
+            "It's a deep learning model running on GPUs"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "‘Classical’ or ‘traditional’ ML means learned-from-data methods that aren't deep learning – like gradient-boosted trees (XGBoost). It does learn (so not rule-based) and predicts a label (so not generative)."
+        },
+        {
+          "id": "m01-l1-q3",
+          "type": "truefalse",
+          "question": "Every AI system learns from data.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. Symbolic AI – expert systems, search algorithms like Deep Blue's, game AI path-finding – follows hand-written rules. Learning from data is what makes something *machine learning*, which is only one part of AI."
+        },
+        {
+          "id": "m01-l1-q4",
+          "type": "multi",
+          "question": "Which of these are examples of generative AI? (Select all that apply.)",
+          "options": [
+            "Claude writing a summary of a meeting transcript",
+            "A model that flags a transaction as fraudulent",
+            "Stable Diffusion producing an image from a prompt",
+            "An LLM drafting unit-test descriptions"
+          ],
+          "answer": [
+            0,
+            2,
+            3
+          ],
+          "explanation": "Summaries, images and drafted text are newly created content – generative. Flagging fraud is a classification: it outputs a label, which makes it a predictive (discriminative) model, even if it uses deep learning."
+        },
+        {
+          "id": "m01-l1-q5",
+          "type": "single",
+          "question": "What does deep learning do that classical ML typically doesn't?",
+          "options": [
+            "It works without any training data",
+            "It learns useful features directly from raw data like pixels or text",
+            "It is always more accurate on spreadsheet-style data",
+            "It is fully interpretable by design"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Deep networks learn their own intermediate features, removing much manual feature engineering. They still need lots of data, are often *not* the best on tabular data (boosted trees frequently win there), and are notoriously hard to interpret."
+        }
+      ]
+    },
+    {
+      "id": "m01-l2",
+      "title": "A short history: from Turing to ChatGPT",
+      "subtitle": "Seventy years of boom, bust, and one very surprising comeback.",
+      "minutes": 30,
+      "objectives": [
+        "Tell the story of AI from Turing (1950) to the ChatGPT moment (2022) and beyond",
+        "Explain what the ‘AI winters’ were and why they happened",
+        "Explain why ImageNet/AlexNet (2012) and the Transformer (2017) were turning points",
+        "Recognise the key people and milestones that come up in AI conversations"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "AI is not new. People have been promising thinking machines since the 1950s, and twice the field crashed so hard that researchers avoided saying ‘AI’ in grant proposals.\n\nKnowing the history gives you a superpower in conversations: when someone says ‘this time is different’ or ‘it's just hype’, you'll know which past episodes they're echoing – and what actually changed."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "Four eras of AI",
+          "caption": "Each era's big idea didn't vanish – it got absorbed into the next.",
+          "items": [
+            {
+              "label": "Symbolic AI",
+              "sub": "1950s–1980s: logic, rules, search"
+            },
+            {
+              "label": "Statistical ML",
+              "sub": "1990s–2000s: learn from data"
+            },
+            {
+              "label": "Deep Learning",
+              "sub": "2012–: big neural nets + GPUs"
+            },
+            {
+              "label": "Foundation models",
+              "sub": "2017/2020–: transformers at scale"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "1950–1970: the optimistic birth"
+        },
+        {
+          "type": "text",
+          "text": "In 1950, **Alan Turing** published ‘Computing Machinery and Intelligence’, asking ‘Can machines think?’ and proposing the **imitation game** – now called the **Turing test**: if a judge chatting by text can't tell machine from human, does it matter whether the machine ‘really’ thinks?\n\nIn 1956 the **Dartmouth workshop** gave the field its name. Early programs proved logic theorems and played checkers. In 1958 **Frank Rosenblatt** built the **perceptron**, a tiny single-layer neural network that learned to recognise simple patterns; the New York Times reported the Navy expected it to eventually ‘walk, talk, see, write, reproduce itself and be conscious of its existence’."
+        },
+        {
+          "type": "callout",
+          "style": "history",
+          "title": "ELIZA (1966) – the first chatbot illusion",
+          "text": "Joseph Weizenbaum's **ELIZA** at MIT mimicked a psychotherapist by reflecting your words back (‘Why do you say you feel sad?’). It had zero understanding, yet users confided in it emotionally. The **ELIZA effect** – our tendency to attribute understanding to fluent text – is worth remembering every time a chatbot sounds wise."
+        },
+        {
+          "type": "heading",
+          "text": "The AI winters"
+        },
+        {
+          "type": "text",
+          "text": "An **AI winter** is a period when hype collapses and funding dries up. The **first winter** (roughly 1974–1980) followed broken promises: machine translation was far harder than expected, the UK's critical **Lighthill Report** (1973) slashed funding, and Minsky & Papert's book *Perceptrons* (1969) highlighted what single-layer networks couldn't do, cooling neural-network research for years.\n\nThe 1980s brought a boom in **expert systems** – rule-based programs for configuring computers or diagnosing problems – and big national projects like Japan's Fifth Generation. They proved brittle and expensive to maintain, the specialised Lisp-machine market collapsed in 1987, and the **second winter** set in (late 1980s to mid-1990s)."
+        },
+        {
+          "type": "linechart",
+          "title": "Boom and bust (stylised)",
+          "caption": "An illustrative ‘enthusiasm index’, not measured data – but the shape of the story is real: two winters, then a sustained rise since 2012.",
+          "xLabel": "Year",
+          "yLabel": "Hype & funding (illustrative)",
+          "series": [
+            {
+              "name": "AI enthusiasm",
+              "points": [
+                [
+                  1956,
+                  30
+                ],
+                [
+                  1965,
+                  55
+                ],
+                [
+                  1970,
+                  50
+                ],
+                [
+                  1974,
+                  25
+                ],
+                [
+                  1980,
+                  20
+                ],
+                [
+                  1985,
+                  60
+                ],
+                [
+                  1987,
+                  55
+                ],
+                [
+                  1990,
+                  20
+                ],
+                [
+                  1995,
+                  18
+                ],
+                [
+                  2000,
+                  25
+                ],
+                [
+                  2006,
+                  30
+                ],
+                [
+                  2012,
+                  45
+                ],
+                [
+                  2016,
+                  65
+                ],
+                [
+                  2020,
+                  70
+                ],
+                [
+                  2022,
+                  85
+                ],
+                [
+                  2024,
+                  95
+                ],
+                [
+                  2026,
+                  98
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "1986–2011: quiet progress"
+        },
+        {
+          "type": "text",
+          "text": "While ‘AI’ was out of fashion, the foundations were laid. In 1986 **Rumelhart, Hinton and Williams** popularised **backpropagation**, the algorithm that lets multi-layer networks learn (Module 3). In 1989 **Yann LeCun** used convolutional networks to read handwritten digits on cheques. In 1997 Deep Blue beat Kasparov, and **LSTM** networks (Hochreiter & Schmidhuber) were invented for sequences.\n\nMeanwhile statistical ML – spam filters, search ranking, recommendations – quietly took over the internet. In 2009 **Fei-Fei Li**'s team released **ImageNet**, a dataset of millions of labelled images, and launched a yearly competition."
+        },
+        {
+          "type": "heading",
+          "text": "2012: the deep learning big bang"
+        },
+        {
+          "type": "text",
+          "text": "In 2012, **AlexNet** – by Alex Krizhevsky, Ilya Sutskever and Geoffrey Hinton – won the ImageNet challenge with a top-5 error of about 15%, versus about 26% for the runner-up. The secret ingredients were not new ideas so much as a new combination: a deep convolutional network, **lots of labelled data**, and training on **gaming GPUs** from NVIDIA. Within a few years, nearly every vision system went deep."
+        },
+        {
+          "type": "barchart",
+          "title": "ImageNet top-5 error of winning entries",
+          "caption": "Deep learning arrived in 2012 and errors collapsed. By 2015, ResNet was below the ~5% estimated for a trained human (Andrej Karpathy's estimate).",
+          "unit": "%",
+          "bars": [
+            {
+              "label": "2010",
+              "value": 28.2
+            },
+            {
+              "label": "2011",
+              "value": 25.8
+            },
+            {
+              "label": "2012 AlexNet",
+              "value": 15.3
+            },
+            {
+              "label": "2013",
+              "value": 11.7
+            },
+            {
+              "label": "2014 GoogLeNet",
+              "value": 6.7
+            },
+            {
+              "label": "2015 ResNet",
+              "value": 3.6
+            },
+            {
+              "label": "Human (est.)",
+              "value": 5.1
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "2016–2022: from Go to GPT"
+        },
+        {
+          "type": "steps",
+          "title": "The milestones everyone references",
+          "steps": [
+            {
+              "title": "2016 – AlphaGo",
+              "text": "DeepMind's AlphaGo beat Go champion Lee Sedol 4–1. Go was thought to be a decade away. Its famous ‘Move 37’ in game 2 looked like a mistake to experts – and turned out brilliant."
+            },
+            {
+              "title": "2017 – The Transformer",
+              "text": "Google researchers (Vaswani et al.) published ‘Attention Is All You Need’, introducing the transformer architecture. Nearly every modern LLM is built on it (Module 5)."
+            },
+            {
+              "title": "2018–2020 – GPT & BERT",
+              "text": "OpenAI's GPT (2018), Google's BERT (2018), GPT-2 (2019) and GPT-3 (2020, 175 billion parameters) showed that bigger transformers trained on more text kept getting better – the era of ‘scaling’."
+            },
+            {
+              "title": "2020 – AlphaFold 2",
+              "text": "DeepMind's AlphaFold 2 essentially solved protein-structure prediction at the CASP14 competition, a 50-year-old grand challenge in biology."
+            },
+            {
+              "title": "2022 – Image generators",
+              "text": "DALL·E 2, Midjourney and the open Stable Diffusion made text-to-image generation a public phenomenon."
+            },
+            {
+              "title": "30 Nov 2022 – ChatGPT",
+              "text": "OpenAI released ChatGPT as a ‘research preview’. It reached an estimated 100 million users in about two months – then the fastest-growing consumer app ever."
+            }
+          ]
+        },
+        {
+          "type": "barchart",
+          "title": "Months to reach ~100 million users",
+          "caption": "Widely cited estimates (UBS analysis, early 2023). This is the ‘ChatGPT moment’ people talk about.",
+          "unit": "months",
+          "bars": [
+            {
+              "label": "ChatGPT",
+              "value": 2
+            },
+            {
+              "label": "TikTok",
+              "value": 9
+            },
+            {
+              "label": "Instagram",
+              "value": 30
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "2023 to today: the race"
+        },
+        {
+          "type": "text",
+          "text": "After ChatGPT came a sprint: **GPT-4** (March 2023), Anthropic's **Claude**, Google's **Gemini**, Meta's openly downloadable **Llama** models, Mistral in France, and strong Chinese models like **Qwen** and **DeepSeek**. Models became **multimodal** (seeing images, hearing and speaking), and from late 2024 **reasoning models** (OpenAI's o1, DeepSeek-R1 and successors) learned to ‘think’ step by step before answering. The 2025–2026 focus shifted to **agents**: models that use tools and complete multi-step tasks, like coding agents.\n\nRecognition followed: the 2018 Turing Award went to **Hinton, LeCun and Bengio** (the ‘godfathers of deep learning’), and in 2024 Nobel Prizes went to **Hopfield and Hinton** (Physics) and to **Hassabis and Jumper** for AlphaFold, shared with David Baker (Chemistry)."
+        },
+        {
+          "type": "quote",
+          "text": "The biggest lesson that can be read from 70 years of AI research is that general methods that leverage computation are ultimately the most effective, and by a large margin.",
+          "author": "Rich Sutton, ‘The Bitter Lesson’ (2019)"
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "What actually changed this time?",
+          "text": "Three ingredients arrived together: **data** (the internet, ImageNet), **compute** (GPUs, then massive clusters), and **algorithms that scale** (deep networks, then transformers). Sutton's ‘bitter lesson’ is that clever hand-crafted knowledge kept losing to simple methods given more data and compute. That's why ‘scale’ is the most-used word in AI strategy debates."
+        },
+        {
+          "type": "order",
+          "title": "Put history in order",
+          "prompt": "Arrange these milestones from earliest to latest.",
+          "items": [
+            "Turing proposes the imitation game",
+            "Dartmouth workshop names the field ‘AI’",
+            "Backpropagation popularised by Rumelhart, Hinton & Williams",
+            "Deep Blue beats Kasparov",
+            "AlexNet wins ImageNet",
+            "‘Attention Is All You Need’ introduces the Transformer",
+            "ChatGPT launches"
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m01-l2-c1",
+            "type": "single",
+            "question": "Why is AlexNet (2012) considered the start of the deep-learning era?",
+            "options": [
+              "It was the first neural network ever built",
+              "It invented backpropagation",
+              "It showed a deep network trained on GPUs with big labelled data could crush traditional methods",
+              "It was the first model to pass the Turing test"
+            ],
+            "answer": [
+              2
+            ],
+            "explanation": "Neural networks existed since the 1950s and backprop since the 1980s. AlexNet's breakthrough was showing that depth + big data (ImageNet) + GPU training beat the best hand-engineered systems by a huge margin, triggering an industry-wide shift."
+          }
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "‘**Are we heading for another AI winter?**’ – a question about whether the hype bubble will burst. ‘**ChatGPT moment**’ – the instant a technology goes mainstream overnight (‘robotics is waiting for its ChatGPT moment’). ‘**The bitter lesson**’ – shorthand for ‘scale beats cleverness’. ‘**Godfathers of AI**’ – Hinton, LeCun, Bengio. ‘**Move 37**’ – an AI doing something creative that humans didn't foresee."
+        },
+        {
+          "type": "reflect",
+          "prompt": "The first two AI winters followed big promises that weren't met. Based on what you've learned, name one reason today might be different and one reason a downturn is still possible.",
+          "answer": "Different: today's AI already earns real money in widely used products (coding assistants, search, customer support), and progress has been driven by scaling data and compute, which kept delivering for over a decade. Still possible: costs of training and running models are enormous, some business returns are unproven, scaling may hit limits (data, energy), and over-promising on AGI timelines could cause a ‘correction’ – more likely a cooling of investment than a full winter."
+        },
+        {
+          "type": "flashcards",
+          "title": "Names & dates",
+          "cards": [
+            {
+              "front": "Turing test (1950)",
+              "back": "Turing's ‘imitation game’: can a machine's text conversation be indistinguishable from a human's?"
+            },
+            {
+              "front": "Dartmouth (1956)",
+              "back": "Workshop where McCarthy, Minsky, Shannon and Rochester launched ‘artificial intelligence’ as a field."
+            },
+            {
+              "front": "AI winter",
+              "back": "A period of collapsed funding and interest after over-hyped promises (roughly 1974–80 and late 1980s–mid 1990s)."
+            },
+            {
+              "front": "AlexNet (2012)",
+              "back": "Deep CNN by Krizhevsky, Sutskever & Hinton that won ImageNet by a landslide – starting the deep-learning boom."
+            },
+            {
+              "front": "Transformer (2017)",
+              "back": "Architecture from ‘Attention Is All You Need’ (Vaswani et al., Google) underlying nearly all modern LLMs."
+            },
+            {
+              "front": "ChatGPT (Nov 2022)",
+              "back": "OpenAI's chatbot launch that brought LLMs to the mainstream – the ‘ChatGPT moment’."
+            }
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Turing (1950) asked if machines can think; Dartmouth (1956) named the field.",
+            "Over-promising led to two AI winters (~1974–80, late 80s–mid 90s).",
+            "Backprop (1986), CNNs and LSTMs laid groundwork during the quiet years.",
+            "AlexNet (2012) = deep nets + ImageNet data + GPUs → the deep-learning boom.",
+            "AlphaGo (2016), the Transformer (2017), GPT-3 (2020) and ChatGPT (2022) are the milestones to know.",
+            "The ‘bitter lesson’: general methods that scale with data and compute win."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Turing test",
+          "definition": "Alan Turing's 1950 ‘imitation game’: a machine passes if a human judge can't reliably tell it apart from a person in text conversation."
+        },
+        {
+          "term": "AI winter",
+          "definition": "A period when AI hype collapses and funding and interest dry up, as in the 1970s and late 1980s."
+        },
+        {
+          "term": "Expert system",
+          "definition": "A 1980s-style AI program built from many hand-written IF-THEN rules capturing a specialist's knowledge."
+        },
+        {
+          "term": "Perceptron",
+          "definition": "Frank Rosenblatt's 1958 single-layer artificial neural network – the ancestor of today's deep networks."
+        },
+        {
+          "term": "ImageNet",
+          "definition": "A dataset of millions of labelled images (Fei-Fei Li et al., 2009) whose yearly competition sparked the deep-learning revolution."
+        },
+        {
+          "term": "AlexNet",
+          "definition": "The 2012 deep convolutional network that won ImageNet by a wide margin using GPUs."
+        },
+        {
+          "term": "Transformer",
+          "definition": "The neural network architecture introduced in 2017 (‘Attention Is All You Need’) that powers modern LLMs."
+        },
+        {
+          "term": "ELIZA effect",
+          "definition": "The human tendency to read understanding and feelings into fluent computer-generated text."
+        },
+        {
+          "term": "The Bitter Lesson",
+          "definition": "Rich Sutton's 2019 essay arguing that general methods that scale with computation beat hand-crafted human knowledge in the long run."
+        }
+      ],
+      "resources": [
+        {
+          "title": "History of artificial intelligence",
+          "url": "https://en.wikipedia.org/wiki/History_of_artificial_intelligence",
+          "kind": "article",
+          "source": "Wikipedia",
+          "minutes": 30,
+          "note": "Comprehensive, well-sourced timeline. Skim the section headings to see the boom-bust rhythm."
+        },
+        {
+          "title": "AI winter",
+          "url": "https://en.wikipedia.org/wiki/AI_winter",
+          "kind": "article",
+          "source": "Wikipedia",
+          "minutes": 15,
+          "note": "The details behind the Lighthill report, Lisp-machine collapse and lessons for today's hype."
+        },
+        {
+          "title": "AlphaGo – The Movie (full documentary)",
+          "url": "https://www.youtube.com/watch?v=WXuK6gekU1Y",
+          "kind": "video",
+          "source": "Google DeepMind",
+          "minutes": 90,
+          "note": "Award-winning, genuinely moving film about the 2016 match against Lee Sedol. Watch on a weekend."
+        },
+        {
+          "title": "Attention Is All You Need (2017)",
+          "url": "https://arxiv.org/abs/1706.03762",
+          "kind": "paper",
+          "source": "arXiv – Vaswani et al.",
+          "minutes": 10,
+          "note": "Just look at the abstract and the author list for now – you'll understand the paper by Module 5."
+        },
+        {
+          "title": "Computing Machinery and Intelligence",
+          "url": "https://en.wikipedia.org/wiki/Computing_Machinery_and_Intelligence",
+          "kind": "article",
+          "source": "Wikipedia",
+          "minutes": 10,
+          "note": "Summary of Turing's 1950 paper, including the objections he anticipated – many still echo in today's debates."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m01-l2-q1",
+          "type": "single",
+          "question": "What best describes an ‘AI winter’?",
+          "options": [
+            "A season when AI models are retrained",
+            "A period when over-hyped expectations collapse and funding and interest dry up",
+            "The period before the 1956 Dartmouth workshop",
+            "A slowdown caused by GPU shortages"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "AI winters (roughly 1974–80 and late 1980s–mid 1990s) followed broken promises: funding was cut and ‘AI’ became an unfashionable word. GPU shortages are a modern supply issue, not what the term refers to."
+        },
+        {
+          "id": "m01-l2-q2",
+          "type": "single",
+          "question": "Which combination best explains why deep learning took off around 2012?",
+          "options": [
+            "A brand-new learning algorithm nobody had seen before",
+            "Big labelled datasets + GPU compute + deep neural networks",
+            "Expert systems finally becoming cheap",
+            "The Turing test being passed"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Neural nets and backprop already existed. What was new was the combination of large datasets like ImageNet and cheap parallel compute (GPUs), which let deeper networks finally shine."
+        },
+        {
+          "id": "m01-l2-q3",
+          "type": "truefalse",
+          "question": "The Transformer architecture was introduced by OpenAI in the paper that launched ChatGPT.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. The Transformer came from Google researchers (Vaswani et al.) in the 2017 paper ‘Attention Is All You Need’. OpenAI built its GPT models on top of it from 2018; ChatGPT launched in November 2022."
+        },
+        {
+          "id": "m01-l2-q4",
+          "type": "single",
+          "question": "Someone says, ‘That's the bitter lesson again.’ What are they most likely arguing?",
+          "options": [
+            "AI research always ends in disappointment",
+            "General methods that scale with data and compute beat carefully hand-engineered knowledge",
+            "Neural networks can never be interpretable",
+            "Open-source models will always lose to closed ones"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Rich Sutton's 2019 essay observes that across 70 years, approaches leveraging more computation (search, learning) eventually beat human-designed cleverness. It's about scale vs hand-crafting, not pessimism."
+        },
+        {
+          "id": "m01-l2-q5",
+          "type": "multi",
+          "question": "Which of these were achievements of DeepMind? (Select all that apply.)",
+          "options": [
+            "AlphaGo beating Lee Sedol",
+            "AlphaFold 2 predicting protein structures",
+            "Deep Blue beating Kasparov",
+            "Releasing ChatGPT"
+          ],
+          "answer": [
+            0,
+            1
+          ],
+          "explanation": "AlphaGo (2016) and AlphaFold (2020) are DeepMind's. Deep Blue was IBM's (1997), and ChatGPT was OpenAI's (2022)."
+        }
+      ]
+    },
+    {
+      "id": "m01-l3",
+      "title": "How machines ‘learn’: rules vs data",
+      "subtitle": "The paradigm shift that turned programmers into data curators.",
+      "minutes": 30,
+      "objectives": [
+        "Contrast traditional programming (rules in) with machine learning (rules out)",
+        "Explain what ‘learning’ means mechanically: tuning a function's knobs to fit examples",
+        "Decide when a problem calls for ML and when plain code is better",
+        "Preview the main learning paradigms: supervised, unsupervised, self-supervised, reinforcement"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "As a mobile engineer you write rules all day: `if (user.isLoggedIn) showHome() else showLogin()`. You know exactly why the app does what it does.\n\nNow try writing the rules for ‘is there a cat in this photo?’. Pointy ears? Some cats have folded ears. Whiskers? So do dogs. Four legs? Not if it's curled up. After an hour you'll have 200 rules and a classifier that's still wrong half the time. This lesson is about the trick that solves this: **stop writing the rules – let the machine find them from examples**."
+        },
+        {
+          "type": "diagram",
+          "kind": "graph",
+          "title": "The paradigm flip",
+          "caption": "Traditional programming: rules + data → answers. Machine learning: data + answers → rules (a model).",
+          "height": 70,
+          "nodes": [
+            {
+              "id": "r1",
+              "label": "Rules",
+              "sub": "written by you",
+              "x": 10,
+              "y": 15
+            },
+            {
+              "id": "d1",
+              "label": "Data",
+              "x": 10,
+              "y": 40
+            },
+            {
+              "id": "p1",
+              "label": "Program",
+              "sub": "traditional",
+              "x": 45,
+              "y": 27
+            },
+            {
+              "id": "a1",
+              "label": "Answers",
+              "x": 85,
+              "y": 27
+            },
+            {
+              "id": "d2",
+              "label": "Data",
+              "x": 10,
+              "y": 65
+            },
+            {
+              "id": "a2",
+              "label": "Answers",
+              "sub": "examples / labels",
+              "x": 10,
+              "y": 88
+            },
+            {
+              "id": "p2",
+              "label": "Training",
+              "sub": "machine learning",
+              "x": 45,
+              "y": 76
+            },
+            {
+              "id": "r2",
+              "label": "Rules = Model",
+              "sub": "learned",
+              "x": 85,
+              "y": 76
+            }
+          ],
+          "edges": [
+            {
+              "from": "r1",
+              "to": "p1"
+            },
+            {
+              "from": "d1",
+              "to": "p1"
+            },
+            {
+              "from": "p1",
+              "to": "a1"
+            },
+            {
+              "from": "d2",
+              "to": "p2"
+            },
+            {
+              "from": "a2",
+              "to": "p2"
+            },
+            {
+              "from": "p2",
+              "to": "r2"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Teaching a child vs writing a manual",
+          "text": "Nobody teaches a toddler ‘a dog is a quadruped mammal of the family Canidae’. You point: ‘dog… dog… cat… dog’. After enough examples the child just *knows*, even for breeds they've never seen. ML works the same way: show many labelled examples, and the system builds its own internal sense of the pattern."
+        },
+        {
+          "type": "heading",
+          "text": "Why rules break down"
+        },
+        {
+          "type": "text",
+          "text": "Rules work when the logic is **explicit and stable**: tax calculations, form validation, sorting. They fail when the logic is **tacit** – things humans do effortlessly but can't explain. The philosopher Michael Polanyi put it as ‘we know more than we can tell’ (**Polanyi's paradox**). Recognising faces, understanding sarcasm, or judging whether a review is positive are all like this."
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Moravec's paradox",
+          "text": "In the 1980s Hans Moravec noticed something odd: computers found ‘hard’ things easy (chess, calculus) and ‘easy’ things hard (walking, seeing, picking up a cup). What a 1-year-old does without thinking is the result of millions of years of evolution – and we can't write it down as rules. Learning from data is how AI finally started cracking the ‘easy’ things."
+        },
+        {
+          "type": "heading",
+          "text": "What ‘learning’ actually means"
+        },
+        {
+          "type": "text",
+          "text": "Strip away the mystique and a machine-learning **model** is just a **mathematical function with adjustable knobs** (called **parameters**). It takes an input (an email, a photo, a sentence) and produces an output (spam probability, ‘cat’, next word).\n\n**Training** means: show the model examples, measure how wrong its outputs are, and nudge the knobs to be a little less wrong. Repeat millions of times. That's it. No understanding is required for this process to work – just lots of examples and an automatic way to adjust the knobs (gradient descent, Module 2)."
+        },
+        {
+          "type": "steps",
+          "title": "One lap of the learning loop",
+          "steps": [
+            {
+              "title": "Start dumb",
+              "text": "The model's knobs are set randomly. Its predictions are garbage."
+            },
+            {
+              "title": "Predict",
+              "text": "Feed it an example, e.g. an email. It outputs ‘72% spam’."
+            },
+            {
+              "title": "Compare",
+              "text": "The true answer (the label) is ‘not spam’. Measure the error – the *loss*."
+            },
+            {
+              "title": "Adjust",
+              "text": "Nudge every knob slightly in the direction that would have reduced that error."
+            },
+            {
+              "title": "Repeat",
+              "text": "Do this over many examples, many times. The knobs settle into values that capture the pattern."
+            }
+          ]
+        },
+        {
+          "type": "scatter",
+          "title": "What a spam filter ‘sees’",
+          "caption": "Each dot is an email described by two numbers. Training finds a boundary that separates the groups – rules nobody wrote by hand. The two dots near the middle are the hard cases.",
+          "xLabel": "Number of links / promo words",
+          "yLabel": "How often you've emailed the sender",
+          "points": [
+            {
+              "label": "Newsletter",
+              "x": 2,
+              "y": -3,
+              "group": "spam"
+            },
+            {
+              "label": "Lottery win",
+              "x": 8,
+              "y": -8,
+              "group": "spam"
+            },
+            {
+              "label": "Crypto offer",
+              "x": 7,
+              "y": -6,
+              "group": "spam"
+            },
+            {
+              "label": "Fake invoice",
+              "x": 5,
+              "y": -7,
+              "group": "spam"
+            },
+            {
+              "label": "Pharmacy ad",
+              "x": 9,
+              "y": -4,
+              "group": "spam"
+            },
+            {
+              "label": "Mum",
+              "x": -7,
+              "y": 8,
+              "group": "not spam"
+            },
+            {
+              "label": "Team standup",
+              "x": -5,
+              "y": 6,
+              "group": "not spam"
+            },
+            {
+              "label": "Code review",
+              "x": -6,
+              "y": 4,
+              "group": "not spam"
+            },
+            {
+              "label": "Friend's link",
+              "x": 1,
+              "y": 5,
+              "group": "not spam"
+            },
+            {
+              "label": "Shop receipt",
+              "x": 0,
+              "y": -1,
+              "group": "not spam"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "The goal is never to memorise the training emails – it's to **generalise**: make good predictions on emails the model has never seen. Generalisation is *the* central idea of ML, and we'll spend a whole lesson in Module 2 on what goes wrong when a model memorises instead (overfitting)."
+        },
+        {
+          "type": "callout",
+          "style": "history",
+          "title": "Software 2.0",
+          "text": "In 2017 Andrej Karpathy (then at Tesla, an OpenAI co-founder) wrote ‘Software 2.0’: in classic software (1.0) humans write the code; in 2.0, humans curate **datasets** and the ‘code’ is the trained weights of a neural network. Tesla's Autopilot team famously replaced large chunks of hand-written C++ with learned networks. Engineers became curators of data and evaluators of behaviour."
+        },
+        {
+          "type": "heading",
+          "text": "Should you use ML? A quick test"
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Write normal code when…",
+            "points": [
+              "You can state the rules precisely (VAT, permissions)",
+              "You need 100% guaranteed, auditable behaviour",
+              "You have little or no example data",
+              "Mistakes are catastrophic and rare cases matter",
+              "A simple heuristic gets you 95% of the value"
+            ]
+          },
+          "right": {
+            "title": "Reach for ML when…",
+            "points": [
+              "The pattern is real but hard to articulate (faces, tone, intent)",
+              "You have lots of examples – or a pretrained model",
+              "The world changes and rules would need constant updating (fraud, spam)",
+              "Approximately right, most of the time, is valuable",
+              "Per-user personalisation at scale is needed"
+            ]
+          }
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Rule #1 of ML at Google",
+          "text": "Google's famous ‘Rules of Machine Learning’ guide opens with: **don't be afraid to launch a product without machine learning**. Ship the heuristic first, collect data, then bring in ML when it clearly beats the heuristic. In the LLM era the same wisdom applies: don't call a model for something a regex can do."
+        },
+        {
+          "type": "heading",
+          "text": "The main ways machines learn"
+        },
+        {
+          "type": "text",
+          "text": "‘Learning from data’ comes in a few flavours, depending on what kind of feedback the model gets. You'll study each in Module 2 – here's the map so the names are familiar."
+        },
+        {
+          "type": "diagram",
+          "kind": "tree",
+          "title": "Learning paradigms",
+          "caption": "The key question: what signal tells the model it's getting better?",
+          "root": {
+            "label": "Machine Learning",
+            "children": [
+              {
+                "label": "Supervised",
+                "sub": "Learn from labelled examples",
+                "children": [
+                  {
+                    "label": "Spam filter",
+                    "sub": "email → spam / not spam"
+                  }
+                ]
+              },
+              {
+                "label": "Unsupervised",
+                "sub": "Find structure, no labels",
+                "children": [
+                  {
+                    "label": "Customer segments",
+                    "sub": "group similar users"
+                  }
+                ]
+              },
+              {
+                "label": "Self-supervised",
+                "sub": "Labels hidden in the data itself",
+                "children": [
+                  {
+                    "label": "LLM pre-training",
+                    "sub": "predict the next word"
+                  }
+                ]
+              },
+              {
+                "label": "Reinforcement",
+                "sub": "Learn from rewards by acting",
+                "children": [
+                  {
+                    "label": "AlphaGo",
+                    "sub": "win = reward"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "The trick behind LLMs",
+          "text": "Labelling data by hand is slow and expensive. **Self-supervised learning** sidesteps it: take any text, hide the next word, and ask the model to predict it. The ‘label’ is just the real next word – free, and available for trillions of words of internet text. That one idea is why LLMs could be trained at such enormous scale (Module 6)."
+        },
+        {
+          "type": "match",
+          "title": "Which paradigm fits?",
+          "pairs": [
+            {
+              "left": "10,000 X-rays each tagged ‘pneumonia’ or ‘healthy’",
+              "right": "Supervised learning"
+            },
+            {
+              "left": "Grouping app users by behaviour, no tags given",
+              "right": "Unsupervised learning"
+            },
+            {
+              "left": "Predicting the next word of Wikipedia articles",
+              "right": "Self-supervised learning"
+            },
+            {
+              "left": "A robot arm rewarded each time it grasps a cup",
+              "right": "Reinforcement learning"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m01-l3-c1",
+            "type": "single",
+            "question": "Your PM wants ‘AI’ to decide whether a user is old enough to buy alcohol, based on the birth date they entered. What's the best approach?",
+            "options": [
+              "Train a supervised model on past purchases",
+              "Use an LLM to judge each case",
+              "Write a simple rule comparing the birth date with today's date",
+              "Use unsupervised clustering of users"
+            ],
+            "answer": [
+              2
+            ],
+            "explanation": "The rule is explicit, stable, legally precise and must be 100% correct. That's the textbook case for normal code. ML adds cost, uncertainty and occasional errors for zero benefit here. (Estimating age from a *selfie*, by contrast, would be an ML problem.)"
+          }
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "‘**Let the model learn it**’ / ‘**end-to-end**’ – replace hand-crafted steps with one learned system. ‘**Heuristic**’ – a hand-written rule of thumb (often said slightly dismissively, but heuristics are frequently the right call). ‘**Data flywheel**’ – more users → more data → better model → more users. ‘**Software 2.0**’ – Karpathy's term for learned code. ‘**Generalise**’ – does it work on data it hasn't seen?"
+        },
+        {
+          "type": "reflect",
+          "prompt": "Think of a feature in an app you've built. Where did you write complex IF/ELSE heuristics that kept growing (e.g. sorting a feed, detecting fake accounts, guessing a category)? Could ML replace them – and what data would you need?",
+          "answer": "Typical candidates: feed ranking (data: what users clicked/ignored), spam or fake-account detection (data: accounts later confirmed as fake), auto-categorising transactions or support tickets (data: items users or agents categorised manually). The pattern is always the same: you need many examples of input + the ‘right answer’. If those examples don't exist yet, the first step is often to log them – or to use a pretrained model or LLM that already knows the domain."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Traditional programming: you write rules. ML: you provide examples, the machine infers the rules.",
+            "A model is a function with adjustable knobs (parameters); training tunes them to reduce error.",
+            "The goal is generalisation – good predictions on unseen data, not memorisation.",
+            "Use ML for tacit, fuzzy, changing patterns; use code for explicit, must-be-exact logic.",
+            "Paradigms: supervised (labels), unsupervised (no labels), self-supervised (labels from the data itself), reinforcement (rewards).",
+            "Self-supervised learning on raw text is what made LLMs possible at scale."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Model",
+          "definition": "The learned function that maps inputs to outputs – the ‘rules’ an ML system discovers from data."
+        },
+        {
+          "term": "Training",
+          "definition": "The process of adjusting a model's parameters using example data so its outputs become less wrong."
+        },
+        {
+          "term": "Generalisation",
+          "definition": "A model's ability to make good predictions on new data it never saw during training."
+        },
+        {
+          "term": "Heuristic",
+          "definition": "A hand-written rule of thumb – useful, simple, but not learned from data."
+        },
+        {
+          "term": "Supervised learning",
+          "definition": "Learning from examples paired with correct answers (labels)."
+        },
+        {
+          "term": "Unsupervised learning",
+          "definition": "Finding structure (groups, patterns) in data that has no labels."
+        },
+        {
+          "term": "Self-supervised learning",
+          "definition": "Creating labels automatically from the data itself, e.g. hiding the next word and predicting it – how LLMs are pre-trained."
+        },
+        {
+          "term": "Reinforcement learning (RL)",
+          "definition": "Learning by acting in an environment and receiving rewards or penalties."
+        },
+        {
+          "term": "Software 2.0",
+          "definition": "Andrej Karpathy's 2017 term for software whose behaviour is defined by learned neural-network weights rather than hand-written code."
+        },
+        {
+          "term": "Moravec's paradox",
+          "definition": "The observation that tasks easy for humans (perception, movement) are hard for computers, and vice versa."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Elements of AI – Chapter 4: Machine learning",
+          "url": "https://course.elementsofai.com/4",
+          "kind": "course",
+          "source": "University of Helsinki / MinnaLearn",
+          "minutes": 60,
+          "note": "Gentle, exercise-driven explanation of supervised vs unsupervised learning and the nearest-neighbour idea."
+        },
+        {
+          "title": "What is Machine Learning?",
+          "url": "https://developers.google.com/machine-learning/intro-to-ml/what-is-ml",
+          "kind": "course",
+          "source": "Google for Developers",
+          "minutes": 10,
+          "note": "A concise, authoritative definition with the rules-vs-data framing used throughout the industry."
+        },
+        {
+          "title": "Software 2.0",
+          "url": "https://karpathy.medium.com/software-2-0-a64152b37c35",
+          "kind": "article",
+          "source": "Andrej Karpathy",
+          "minutes": 12,
+          "note": "The influential essay that reframed neural networks as a new kind of software. Very relatable for engineers."
+        },
+        {
+          "title": "Rules of Machine Learning",
+          "url": "https://developers.google.com/machine-learning/guides/rules-of-ml",
+          "kind": "docs",
+          "source": "Google (Martin Zinkevich)",
+          "minutes": 20,
+          "note": "Read just the overview and the first few rules – battle-tested product wisdom on when and how to introduce ML."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m01-l3-q1",
+          "type": "single",
+          "question": "Which description best captures the ML paradigm shift?",
+          "options": [
+            "Programmers write more detailed rules, faster",
+            "You provide data and desired answers; the system learns the rules",
+            "Computers no longer need any human input",
+            "Rules are replaced by a database lookup"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "In traditional programming, rules + data → answers. In ML, data + answers (examples) → rules (the model). Humans are still very much involved: choosing data, labels, objectives and evaluation."
+        },
+        {
+          "id": "m01-l3-q2",
+          "type": "single",
+          "question": "What happens to a model's parameters during training?",
+          "options": [
+            "They are typed in by engineers",
+            "They are copied from the training data",
+            "They are repeatedly nudged to reduce the error on examples",
+            "They stay fixed while the data changes"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "Training starts with random knobs and iteratively adjusts them to make predictions less wrong. Parameters are not hand-typed, and they are not a copy of the data – they're a compressed pattern extracted from it."
+        },
+        {
+          "id": "m01-l3-q3",
+          "type": "multi",
+          "question": "Which problems are good candidates for ML rather than hand-written rules? (Select all that apply.)",
+          "options": [
+            "Detecting whether a product review is sarcastic",
+            "Calculating shipping cost from a fixed price table",
+            "Flagging new fraud patterns that change monthly",
+            "Transcribing voice notes to text"
+          ],
+          "answer": [
+            0,
+            2,
+            3
+          ],
+          "explanation": "Sarcasm, evolving fraud and speech are tacit or shifting patterns that are nearly impossible to capture with rules. A fixed price table is explicit logic – ordinary code is cheaper, exact and auditable."
+        },
+        {
+          "id": "m01-l3-q4",
+          "type": "single",
+          "question": "Why was self-supervised learning crucial for LLMs?",
+          "options": [
+            "It removes the need for any data",
+            "It lets models learn from rewards in games",
+            "It creates training labels automatically from raw text, enabling training on trillions of words",
+            "It guarantees the model never makes mistakes"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "By predicting hidden or next words, every piece of text becomes its own labelled example – no human labelling needed. That made internet-scale training feasible. It still needs data, and it certainly doesn't prevent mistakes."
+        },
+        {
+          "id": "m01-l3-q5",
+          "type": "truefalse",
+          "question": "A model that scores perfectly on its training examples has, by definition, learned the pattern well.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. It may simply have memorised them. What matters is generalisation – performance on new, unseen data. A perfect training score with poor real-world performance is called overfitting (Module 2)."
+        }
+      ]
+    },
+    {
+      "id": "m01-l4",
+      "title": "Data, features, labels, models, parameters – the core vocabulary",
+      "subtitle": "The ten words that appear in every ML conversation, explained once and properly.",
+      "minutes": 30,
+      "objectives": [
+        "Define dataset, example, feature, label, model, parameter and hyperparameter precisely",
+        "Read a dataset as a table and point out features vs labels",
+        "Explain what ‘a 70B model’ means and what ‘weights’ are",
+        "Distinguish structured from unstructured data and explain why data quality dominates"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Every field has its core nouns. In Android you have Activities, ViewModels, Flows. In ML the core nouns are **data, features, labels, model, parameters** – and people use them constantly without defining them.\n\nWe'll use one running example all lesson: predicting the **sale price of a flat** from its details. Simple enough to picture, and the exact same vocabulary scales all the way up to GPT-class models."
+        },
+        {
+          "type": "heading",
+          "text": "Datasets, examples, features and labels"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Size (m²)",
+            "Rooms",
+            "Floor",
+            "Distance to metro (km)",
+            "Price (€k) ← label"
+          ],
+          "rows": [
+            [
+              "48",
+              "2",
+              "3",
+              "0.4",
+              "310"
+            ],
+            [
+              "75",
+              "3",
+              "1",
+              "1.2",
+              "420"
+            ],
+            [
+              "32",
+              "1",
+              "7",
+              "0.2",
+              "245"
+            ],
+            [
+              "110",
+              "4",
+              "2",
+              "3.5",
+              "510"
+            ],
+            [
+              "64",
+              "3",
+              "5",
+              "0.9",
+              "?? (predict me)"
+            ]
+          ]
+        },
+        {
+          "type": "text",
+          "text": "This table is a **dataset**. Each row is one **example** (also called a sample, instance, record or data point). Each input column – size, rooms, floor, distance – is a **feature**: a measurable property the model can use. The column we want to predict, price, is the **label** (also called the **target** or ground truth).\n\nThe last row has no label: that's a real-world case where we want the model to fill in the answer. Making that prediction is called **inference**."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Features are the clues, the label is the verdict",
+          "text": "Think of a detective. Features are the clues (muddy boots, a tan line, a train ticket). The label is the verdict (‘just back from Afghanistan’). Training is the detective studying thousands of solved cases; inference is solving a new one. Good clues make the verdict easy; missing or misleading clues doom even Sherlock."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "From raw data to a prediction",
+          "caption": "The same pipeline shape appears in every ML system, from flat prices to chatbots.",
+          "items": [
+            {
+              "label": "Raw data",
+              "sub": "Listings, photos, text"
+            },
+            {
+              "label": "Features",
+              "sub": "Numbers the model can use"
+            },
+            {
+              "label": "Model",
+              "sub": "Function with learned parameters"
+            },
+            {
+              "label": "Prediction",
+              "sub": "Price ≈ €372k"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Everything becomes numbers"
+        },
+        {
+          "type": "text",
+          "text": "Models only understand **numbers**. The list of numbers describing one example is its **feature vector** – e.g. `[64, 3, 5, 0.9]` for our flat. Text, images and audio must be turned into numbers too: an image is a grid of pixel brightness values; text gets split into tokens and mapped to vectors (Module 4).\n\nIn classical ML, deciding *which* numbers to compute is **feature engineering** – e.g. adding ‘price per m² in this district’ or ‘is it a weekend?’. Deep learning largely automates this by learning its own internal features."
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Structured data",
+            "points": [
+              "Rows and columns: databases, spreadsheets, logs",
+              "Features are obvious (each column)",
+              "Classical ML (e.g. XGBoost) shines",
+              "Examples: transactions, sensor readings, app events"
+            ]
+          },
+          "right": {
+            "title": "Unstructured data",
+            "points": [
+              "Text, images, audio, video, PDFs",
+              "Features must be learned or extracted",
+              "Deep learning and LLMs shine",
+              "Roughly 80–90% of enterprise data is commonly estimated to be unstructured"
+            ]
+          }
+        },
+        {
+          "type": "heading",
+          "text": "The model and its parameters"
+        },
+        {
+          "type": "text",
+          "text": "The **model** is the function that turns features into a prediction. The simplest model for flat prices is a straight line: `price = w × size + b`. Here `w` (the slope) and `b` (the starting value) are the **parameters** – the knobs that training adjusts.\n\nIn neural networks, most parameters are called **weights** (and a smaller number are **biases**). People use ‘parameters’ and ‘weights’ almost interchangeably. When you download an ‘open-weights model’ like Llama, you're literally downloading a big file of these learned numbers."
+        },
+        {
+          "type": "linechart",
+          "title": "A two-parameter model",
+          "caption": "Training picks w (slope) and b (intercept) so the line passes as close as possible to the real examples. Here roughly w ≈ 3.4 (€k per m²) and b ≈ 150.",
+          "xLabel": "Size (m²)",
+          "yLabel": "Price (€k)",
+          "series": [
+            {
+              "name": "Real sales",
+              "points": [
+                [
+                  32,
+                  245
+                ],
+                [
+                  40,
+                  270
+                ],
+                [
+                  48,
+                  310
+                ],
+                [
+                  55,
+                  330
+                ],
+                [
+                  63,
+                  355
+                ],
+                [
+                  75,
+                  420
+                ],
+                [
+                  88,
+                  440
+                ],
+                [
+                  110,
+                  510
+                ]
+              ]
+            },
+            {
+              "name": "Learned line",
+              "points": [
+                [
+                  30,
+                  252
+                ],
+                [
+                  50,
+                  320
+                ],
+                [
+                  70,
+                  388
+                ],
+                [
+                  90,
+                  456
+                ],
+                [
+                  110,
+                  524
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "From 2 knobs to hundreds of billions",
+          "text": "Our line has **2** parameters. A modern LLM has **billions**: when someone says ‘Llama 3 70B’, the 70B means about 70 billion parameters. The idea is identical – a function with knobs tuned to fit data – just with an astronomically more flexible function and a vastly larger dataset."
+        },
+        {
+          "type": "barchart",
+          "title": "Parameter counts of famous models (billions)",
+          "caption": "Publicly reported sizes. Many frontier labs no longer disclose parameter counts for their top models, so treat any number you hear for GPT-5 or Claude as speculation.",
+          "unit": "B params",
+          "bars": [
+            {
+              "label": "AlexNet (2012)",
+              "value": 0.06
+            },
+            {
+              "label": "BERT-base (2018)",
+              "value": 0.11
+            },
+            {
+              "label": "GPT-2 (2019)",
+              "value": 1.5
+            },
+            {
+              "label": "Llama 3 8B (2024)",
+              "value": 8
+            },
+            {
+              "label": "Llama 3 70B (2024)",
+              "value": 70
+            },
+            {
+              "label": "GPT-3 (2020)",
+              "value": 175
+            },
+            {
+              "label": "Llama 3.1 405B (2024)",
+              "value": 405
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Parameters vs hyperparameters"
+        },
+        {
+          "type": "text",
+          "text": "**Parameters** are learned *by* training. **Hyperparameters** are settings chosen *before* training by the engineer: how big the model is, how fast it learns (the **learning rate**), how many passes over the data (**epochs**). Think of it this way: hyperparameters are the build configuration; parameters are what the build produces."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "",
+            "Parameters",
+            "Hyperparameters"
+          ],
+          "rows": [
+            [
+              "Who sets them?",
+              "The training algorithm",
+              "The engineer (or an automated search)"
+            ],
+            [
+              "When?",
+              "During training",
+              "Before training"
+            ],
+            [
+              "Examples",
+              "Weights, biases, w and b in our line",
+              "Learning rate, number of layers, epochs, batch size"
+            ],
+            [
+              "How many?",
+              "2 to trillions",
+              "Usually a handful to a few dozen"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Watch out: ‘parameters’ in the LLM API sense",
+          "text": "When you call an LLM API, settings like `temperature` and `max_tokens` are sometimes loosely called ‘parameters’. They're really **inference settings** (sampling parameters) – they don't change the model's learned weights at all. You'll master them in Module 7."
+        },
+        {
+          "type": "heading",
+          "text": "Data quality: the unglamorous king"
+        },
+        {
+          "type": "text",
+          "text": "A model can only be as good as its data – **garbage in, garbage out**. Common traps: labels that are wrong or inconsistent (two annotators disagree), data that doesn't represent real users (trained only on city flats, used in villages), and **data leakage** – a feature that secretly contains the answer (e.g. a ‘final sale tax’ column that's computed from the price). Whole companies exist just to label data (Scale AI, Surge AI, Labelbox), and LLM labs pay experts to write and rate training examples."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m01-l4-c1",
+            "type": "single",
+            "question": "In a dataset for predicting whether a user will cancel their subscription, which column is the label?",
+            "options": [
+              "Days since last login",
+              "Number of support tickets",
+              "Subscription plan type",
+              "Did the user cancel within 30 days? (yes/no)"
+            ],
+            "answer": [
+              3
+            ],
+            "explanation": "The label is the thing you want to predict – cancellation. The other columns are features: clues the model uses to make that prediction."
+          }
+        },
+        {
+          "type": "match",
+          "title": "Match the term to the flat-price example",
+          "pairs": [
+            {
+              "left": "Feature",
+              "right": "Distance to metro: 0.9 km"
+            },
+            {
+              "left": "Label",
+              "right": "Sale price: €420k"
+            },
+            {
+              "left": "Example",
+              "right": "One row describing one flat"
+            },
+            {
+              "left": "Parameter",
+              "right": "The learned slope w ≈ 3.4"
+            },
+            {
+              "left": "Hyperparameter",
+              "right": "Learning rate chosen before training"
+            },
+            {
+              "left": "Inference",
+              "right": "Predicting the price of a new listing"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "‘**What are your features?**’ – what inputs does the model see? ‘**Ground truth**’ – the verified correct labels. ‘**It's a 7B model**’ – 7 billion parameters. ‘**Ship the weights**’ / ‘**open weights**’ – release the learned parameter file. ‘**Hyperparameter tuning**’ / ‘**sweep**’ – trying many configurations to find the best. ‘**Data is the moat**’ – the claim that proprietary data, not the model, is the real competitive advantage. ‘**Golden dataset**’ – a carefully curated, trusted set used for evaluation."
+        },
+        {
+          "type": "flashcards",
+          "title": "Core vocabulary",
+          "cards": [
+            {
+              "front": "Feature",
+              "back": "An input variable the model uses – a column like ‘size in m²’. Also a learned internal pattern in deep nets."
+            },
+            {
+              "front": "Label (target)",
+              "back": "The correct answer you want the model to predict for each training example."
+            },
+            {
+              "front": "Feature vector",
+              "back": "The list of numbers that describes one example, e.g. [64, 3, 5, 0.9]."
+            },
+            {
+              "front": "Parameters / weights",
+              "back": "The numbers inside a model that training learns. ‘70B’ = 70 billion of them."
+            },
+            {
+              "front": "Hyperparameters",
+              "back": "Settings chosen before training: model size, learning rate, epochs, batch size."
+            },
+            {
+              "front": "Data leakage",
+              "back": "When information about the answer sneaks into the features, making the model look great in testing but fail in reality."
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "Imagine you want to predict whether a push notification will be opened. List four features you'd use, define the label, and name one possible source of data leakage.",
+          "answer": "Features: hour of day sent, user's historical open rate, notification category, days since last app open, device OS. Label: was the notification opened within, say, 24 hours (yes/no)? Leakage example: including ‘time spent in app after notification’ – that is only known after the user opens it, so it secretly encodes the answer and won't be available at prediction time."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Dataset = table of examples; columns are features, the thing to predict is the label.",
+            "Models only see numbers: each example becomes a feature vector.",
+            "Parameters (weights) are learned; hyperparameters are chosen before training.",
+            "‘70B model’ = ~70 billion learned parameters; ‘open weights’ = you can download them.",
+            "Structured data favours classical ML; unstructured data (text, images) favours deep learning.",
+            "Data quality and leakage matter more than clever algorithms in most real projects."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Dataset",
+          "definition": "A collection of examples used to train or evaluate a model."
+        },
+        {
+          "term": "Example (sample, data point)",
+          "definition": "One item in a dataset – e.g. one flat, one email, one image."
+        },
+        {
+          "term": "Feature",
+          "definition": "A measurable input property of an example that a model uses to make predictions."
+        },
+        {
+          "term": "Label (target, ground truth)",
+          "definition": "The correct output for an example, which a supervised model learns to predict."
+        },
+        {
+          "term": "Feature vector",
+          "definition": "The list of numeric features representing one example."
+        },
+        {
+          "term": "Parameters (weights)",
+          "definition": "The internal numbers of a model that are learned during training; their count describes model size (e.g. 70B)."
+        },
+        {
+          "term": "Hyperparameters",
+          "definition": "Configuration choices set before training, such as learning rate, number of layers or epochs."
+        },
+        {
+          "term": "Feature engineering",
+          "definition": "Manually designing useful input features from raw data – central to classical ML, largely automated by deep learning."
+        },
+        {
+          "term": "Data leakage",
+          "definition": "When features contain information that wouldn't be available at prediction time (often the answer itself), producing misleadingly good results."
+        },
+        {
+          "term": "Unstructured data",
+          "definition": "Data without a fixed tabular schema – text, images, audio, video – the natural domain of deep learning."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Supervised Learning – core concepts",
+          "url": "https://developers.google.com/machine-learning/intro-to-ml/supervised",
+          "kind": "course",
+          "source": "Google for Developers",
+          "minutes": 15,
+          "note": "Defines data, features, labels, models, training and evaluation with clear examples – the same vocabulary as this lesson."
+        },
+        {
+          "title": "Machine Learning Glossary",
+          "url": "https://developers.google.com/machine-learning/glossary",
+          "kind": "docs",
+          "source": "Google for Developers",
+          "minutes": 10,
+          "note": "Bookmark this. Whenever you hit an unfamiliar ML term, look it up here."
+        },
+        {
+          "title": "Working with numerical data",
+          "url": "https://developers.google.com/machine-learning/crash-course/numerical-data",
+          "kind": "course",
+          "source": "Google ML Crash Course",
+          "minutes": 30,
+          "note": "How raw data becomes feature vectors, and why cleaning and scaling matter."
+        },
+        {
+          "title": "Rules of Machine Learning",
+          "url": "https://developers.google.com/machine-learning/guides/rules-of-ml",
+          "kind": "docs",
+          "source": "Google (Martin Zinkevich)",
+          "minutes": 20,
+          "note": "The sections on features and data pipelines are gold for an engineer."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m01-l4-q1",
+          "type": "single",
+          "question": "In a model that predicts a photo's category, the pixel values of the image are…",
+          "options": [
+            "The label",
+            "The features (inputs)",
+            "The hyperparameters",
+            "The parameters"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Pixels are the raw inputs – features. The category (‘cat’) is the label. Parameters are the model's learned internals, and hyperparameters are training settings."
+        },
+        {
+          "id": "m01-l4-q2",
+          "type": "single",
+          "question": "A colleague says ‘Mistral released a 24B model.’ What does 24B refer to?",
+          "options": [
+            "24 billion training examples",
+            "24 billion learned parameters (weights)",
+            "24 billion tokens of context",
+            "24 billion hyperparameters"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "The number in a model name almost always refers to parameter count. Training data size is measured in tokens and is usually much larger (trillions). Models have only a handful of hyperparameters."
+        },
+        {
+          "id": "m01-l4-q3",
+          "type": "multi",
+          "question": "Which of these are hyperparameters? (Select all that apply.)",
+          "options": [
+            "Learning rate",
+            "Number of layers in a network",
+            "The weight connecting two neurons",
+            "Number of training epochs"
+          ],
+          "answer": [
+            0,
+            1,
+            3
+          ],
+          "explanation": "Learning rate, architecture size and epochs are chosen before training. An individual weight is a parameter – it's learned during training."
+        },
+        {
+          "id": "m01-l4-q4",
+          "type": "single",
+          "question": "A fraud model scores 99.9% in testing but fails in production. You discover a feature ‘chargeback_filed’, which is only recorded weeks after a fraud is confirmed. This is an example of…",
+          "options": [
+            "Feature engineering",
+            "Data leakage",
+            "Unstructured data",
+            "Hyperparameter tuning"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "The feature encodes the answer and isn't available at prediction time – classic leakage. It makes offline results look amazing and real-world results disappointing."
+        },
+        {
+          "id": "m01-l4-q5",
+          "type": "truefalse",
+          "question": "Changing an LLM's temperature setting in an API call modifies its learned weights.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. Temperature is an inference (sampling) setting that changes how outputs are chosen from the model's probabilities. The weights stay exactly the same."
+        }
+      ]
+    },
+    {
+      "id": "m01-l5",
+      "title": "Training vs inference, and where AI runs",
+      "subtitle": "Building the brain once vs using it a billion times – and the silicon underneath.",
+      "minutes": 30,
+      "objectives": [
+        "Explain the difference between training and inference and why their costs differ",
+        "Explain why GPUs (and NVIDIA) became central to AI",
+        "Compare running models in the cloud, via APIs, locally and on-device",
+        "Estimate roughly how much memory a model needs from its parameter count"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "When you tap ‘send’ in ChatGPT, the model doesn't learn anything from your message in that moment. It is *using* knowledge that was baked in months ago, in a data centre full of GPUs humming for weeks.\n\nThose are the two lives of every ML model: **training** (creating the model) and **inference** (using it). Confusing them is one of the most common mistakes in AI conversations – and understanding them explains pricing, privacy, hardware, and why your phone can now run a language model."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Compile time vs run time",
+          "text": "You know this one. **Training is like compiling** a huge project: slow, expensive, done rarely, produces an artifact (the weights). **Inference is like running** the app: each run is fast and cheap, but it happens millions of times, so total runtime cost can dwarf build cost. And just like a compiled APK, the weights don't change while running."
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Training",
+            "points": [
+              "Goal: learn the parameters from data",
+              "Done once (plus occasional retraining / fine-tuning)",
+              "Frontier LLMs: thousands to 100k+ GPUs for weeks or months",
+              "Costs tens to hundreds of millions of dollars at the frontier",
+              "Weights change constantly"
+            ]
+          },
+          "right": {
+            "title": "Inference",
+            "points": [
+              "Goal: use the trained model to produce outputs",
+              "Done on every request, forever",
+              "Can run on one GPU, a laptop, or a phone (for small models)",
+              "Fractions of a cent per request – but billions of requests",
+              "Weights are frozen"
+            ]
+          }
+        },
+        {
+          "type": "text",
+          "text": "OpenAI CEO Sam Altman said GPT-4's training cost was ‘more than $100 million’, and frontier runs since have grown larger. Yet for a popular product, **inference** usually becomes the bigger bill over the model's lifetime, because every user query costs compute. That's why labs obsess over making inference cheaper: smaller models, quantization, better chips (Modules 6 and 12)."
+        },
+        {
+          "type": "linechart",
+          "title": "Where the money goes over a model's life (illustrative)",
+          "caption": "Training is a big up-front spike; inference cost accumulates with usage. For widely used models, cumulative inference often overtakes training.",
+          "xLabel": "Months since launch",
+          "yLabel": "Cumulative cost ($M, illustrative)",
+          "series": [
+            {
+              "name": "Training (one-off)",
+              "points": [
+                [
+                  0,
+                  100
+                ],
+                [
+                  3,
+                  100
+                ],
+                [
+                  6,
+                  100
+                ],
+                [
+                  9,
+                  100
+                ],
+                [
+                  12,
+                  100
+                ],
+                [
+                  18,
+                  100
+                ]
+              ]
+            },
+            {
+              "name": "Inference (cumulative)",
+              "points": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  3,
+                  20
+                ],
+                [
+                  6,
+                  50
+                ],
+                [
+                  9,
+                  85
+                ],
+                [
+                  12,
+                  125
+                ],
+                [
+                  18,
+                  210
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "‘Does the AI learn from my chats?’",
+          "text": "Not during the conversation – the weights are frozen at inference. What *can* happen: the provider may store conversations and use them in a **future** training run (consumer apps often allow this unless you opt out; business APIs typically don't by default). Separately, apps may add ‘memory’ features that save notes and re-insert them into future prompts – that's not training either. Always check the provider's data-usage policy."
+        },
+        {
+          "type": "heading",
+          "text": "Why GPUs? Because AI is mostly multiplication"
+        },
+        {
+          "type": "text",
+          "text": "Under the hood, both training and inference are dominated by one operation: multiplying huge grids of numbers (**matrix multiplication**). A CPU has a few dozen powerful cores built for complex sequential logic. A **GPU** has thousands of simpler cores built to do the same arithmetic on many numbers at once – originally for shading pixels in games, which turned out to be exactly what neural networks need.\n\nNVIDIA's head start wasn't just hardware: its **CUDA** software platform (2006) made GPUs programmable for general computing, and almost every AI framework was built on it. That software ecosystem is NVIDIA's famous **moat**."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "One professor vs a stadium of students",
+          "text": "A CPU is a brilliant professor solving problems one at a time very quickly. A GPU is a stadium of 10,000 students who can each only do simple sums – but all at the same time. If your job is ten billion simple multiplications, the stadium wins by a mile."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Chip",
+            "Made by",
+            "Where you meet it"
+          ],
+          "rows": [
+            [
+              "H100 / H200, B200 / GB200 (Blackwell)",
+              "NVIDIA",
+              "The workhorses of AI data centres; ‘how many H100s?’ became a status symbol"
+            ],
+            [
+              "TPU (Tensor Processing Unit)",
+              "Google",
+              "Google's own AI chips; train and serve Gemini, rentable in Google Cloud"
+            ],
+            [
+              "Trainium / Inferentia",
+              "Amazon (AWS)",
+              "AWS's custom chips; Anthropic trains on Trainium among others"
+            ],
+            [
+              "Instinct MI300 / MI350 series",
+              "AMD",
+              "NVIDIA's main GPU competitor in data centres"
+            ],
+            [
+              "NPU / Neural Engine",
+              "Apple, Qualcomm, Google, MediaTek",
+              "Small AI accelerators in phones and laptops for on-device inference"
+            ]
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Memory: the real bottleneck"
+        },
+        {
+          "type": "text",
+          "text": "To run a model, its weights must fit in fast memory – the GPU's **VRAM** (video RAM). A handy rule of thumb: at 16-bit precision each parameter takes **2 bytes**. So a 7B model needs about 14 GB just for weights; a 70B model about 140 GB – more than any single consumer GPU.\n\n**Quantization** stores each weight with fewer bits (8-bit, 4-bit), shrinking the model 2–4× with modest quality loss. That's how a 7–8B model squeezes into ~4–5 GB and runs on a laptop or high-end phone. (Details in Module 6.)"
+        },
+        {
+          "type": "barchart",
+          "title": "Approximate memory just to hold the weights",
+          "caption": "Rule of thumb: 16-bit ≈ 2 bytes per parameter, 4-bit ≈ 0.5 bytes. Real usage is higher (activations, KV cache).",
+          "unit": "GB",
+          "bars": [
+            {
+              "label": "3B @ 4-bit",
+              "value": 1.5
+            },
+            {
+              "label": "8B @ 4-bit",
+              "value": 4
+            },
+            {
+              "label": "8B @ 16-bit",
+              "value": 16
+            },
+            {
+              "label": "70B @ 4-bit",
+              "value": 35
+            },
+            {
+              "label": "70B @ 16-bit",
+              "value": 140
+            },
+            {
+              "label": "405B @ 16-bit",
+              "value": 810
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Where AI runs: four options"
+        },
+        {
+          "type": "diagram",
+          "kind": "hub",
+          "title": "Where can inference happen?",
+          "caption": "Most apps today call a cloud API; on-device and self-hosting are growing fast.",
+          "center": "Your app",
+          "items": [
+            {
+              "label": "Model provider API",
+              "sub": "OpenAI, Anthropic, Google Gemini"
+            },
+            {
+              "label": "Cloud platform",
+              "sub": "AWS Bedrock, Azure, Google Vertex AI"
+            },
+            {
+              "label": "Self-hosted",
+              "sub": "Open weights on your own GPUs (vLLM)"
+            },
+            {
+              "label": "On-device",
+              "sub": "Apple Foundation Models, Gemini Nano"
+            },
+            {
+              "label": "Local desktop",
+              "sub": "Ollama, LM Studio, llama.cpp"
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "headers": [
+            "",
+            "Cloud API",
+            "On-device"
+          ],
+          "rows": [
+            [
+              "Capability",
+              "Frontier models, very capable",
+              "Small models (~1–4B), good at narrow tasks"
+            ],
+            [
+              "Latency",
+              "Network round trip + queue",
+              "No network; instant start"
+            ],
+            [
+              "Privacy",
+              "Data leaves the device",
+              "Data stays on the phone"
+            ],
+            [
+              "Cost",
+              "Pay per token, scales with users",
+              "Free per call (user's battery pays)"
+            ],
+            [
+              "Offline",
+              "No",
+              "Yes"
+            ],
+            [
+              "Updates",
+              "Provider updates the model silently",
+              "Shipped with the OS / app"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "For mobile developers",
+          "text": "Apple's **Foundation Models framework** (announced WWDC 2025) gives iOS/macOS apps access to an on-device language model of roughly 3B parameters that powers Apple Intelligence. On Android, **Gemini Nano** runs on-device via Android's **AICore** system service, exposed through ML Kit's GenAI APIs on supported phones. For custom models there's **LiteRT** (formerly TensorFlow Lite) and **Core ML**. A common pattern is **hybrid**: try on-device for simple, private tasks and fall back to the cloud for hard ones."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m01-l5-c1",
+            "type": "single",
+            "question": "Your team wants to summarise users' private health notes, offline, on their phones. Which option best fits?",
+            "options": [
+              "A frontier model via cloud API",
+              "An on-device small language model",
+              "Training a new 70B model",
+              "Self-hosting a 405B model on your servers"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "Offline + private points to on-device inference. A small model handles summarisation reasonably well. Cloud APIs need network and send data off-device; training a new model is overkill; and a 405B model will never fit on a phone."
+          }
+        },
+        {
+          "type": "order",
+          "title": "Life of a model",
+          "prompt": "Put the stages of a model's life in order.",
+          "items": [
+            "Collect and clean training data",
+            "Train on a GPU cluster for weeks",
+            "Evaluate on held-out tests",
+            "Package the weights (optionally quantize)",
+            "Deploy to servers or devices",
+            "Serve inference requests to users"
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "‘**Compute**’ – shorthand for processing power (‘we're compute-constrained’). ‘**GPU-rich / GPU-poor**’ – labs with huge clusters vs everyone else. ‘**H100s**’ – the unit of AI wealth. ‘**Inference cost**’ / ‘**serving**’ – running the model for users. ‘**Edge AI**’ / ‘**on-device**’ – inference on phones, cars, sensors. ‘**Run it locally**’ – on your own laptop, usually via Ollama or LM Studio. ‘**Training run**’ – one full training job, e.g. ‘a $100M training run’."
+        },
+        {
+          "type": "match",
+          "title": "Match the term",
+          "pairs": [
+            {
+              "left": "Training",
+              "right": "Learning weights from data – slow, expensive, rare"
+            },
+            {
+              "left": "Inference",
+              "right": "Using frozen weights to answer a request"
+            },
+            {
+              "left": "VRAM",
+              "right": "GPU memory that must hold the model's weights"
+            },
+            {
+              "left": "CUDA",
+              "right": "NVIDIA's software platform – a key part of its moat"
+            },
+            {
+              "left": "Quantization",
+              "right": "Storing weights in fewer bits to shrink the model"
+            },
+            {
+              "left": "NPU",
+              "right": "AI accelerator chip inside phones and laptops"
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "An app with 1 million daily users calls an LLM 10 times per user per day. Why might the team care more about inference cost than about who trained the model?",
+          "answer": "That's 10 million calls a day, every day. Even at a fraction of a cent per call, the bill grows linearly with usage – and the team pays it, whereas training cost was paid by the model provider. So they'll care about price per token, response length, choosing smaller/cheaper models for easy tasks, caching repeated prompts, and maybe moving simple tasks on-device."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Training creates the weights (expensive, rare); inference uses frozen weights (cheap per call, constant).",
+            "Models don't learn from your chat in real time; data may be used for future training depending on policy.",
+            "AI is mostly matrix multiplication → GPUs; NVIDIA dominates thanks to hardware plus CUDA.",
+            "Memory is the bottleneck: ~2 bytes per parameter at 16-bit; quantization shrinks that.",
+            "Options: provider APIs, cloud platforms, self-hosted open weights, local desktop, on-device.",
+            "On-device (Apple Foundation Models, Gemini Nano) trades capability for privacy, latency and zero per-call cost."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Training",
+          "definition": "The compute-intensive process of learning a model's parameters from data."
+        },
+        {
+          "term": "Inference",
+          "definition": "Running a trained model with frozen weights to produce outputs for new inputs."
+        },
+        {
+          "term": "GPU",
+          "definition": "Graphics Processing Unit – a chip with thousands of cores doing parallel arithmetic, ideal for neural networks."
+        },
+        {
+          "term": "TPU",
+          "definition": "Google's Tensor Processing Unit – a custom chip designed specifically for neural network workloads."
+        },
+        {
+          "term": "CUDA",
+          "definition": "NVIDIA's platform for programming GPUs for general computing, the foundation of most AI software."
+        },
+        {
+          "term": "VRAM",
+          "definition": "The GPU's on-board memory; a model's weights must fit in it for fast inference."
+        },
+        {
+          "term": "Quantization",
+          "definition": "Reducing the numeric precision of weights (e.g. 16-bit → 4-bit) to make models smaller and faster."
+        },
+        {
+          "term": "NPU",
+          "definition": "Neural Processing Unit – a power-efficient AI accelerator in phones and laptops (Apple calls theirs the Neural Engine)."
+        },
+        {
+          "term": "On-device / edge AI",
+          "definition": "Running models locally on the user's device instead of in the cloud."
+        },
+        {
+          "term": "Compute",
+          "definition": "Industry shorthand for the processing power (chips, time, energy) used to train or run models."
+        }
+      ],
+      "resources": [
+        {
+          "title": "What's the Difference Between Deep Learning Training and Inference?",
+          "url": "https://blogs.nvidia.com/blog/difference-deep-learning-training-inference-ai/",
+          "kind": "article",
+          "source": "NVIDIA Blog",
+          "minutes": 10,
+          "note": "A friendly classic explainer from the company whose chips do most of both."
+        },
+        {
+          "title": "[1hr Talk] Intro to Large Language Models",
+          "url": "https://www.youtube.com/watch?v=zjkBMFhNj_g",
+          "kind": "video",
+          "source": "Andrej Karpathy",
+          "minutes": 60,
+          "note": "Watch the first 15 minutes: Karpathy's ‘an LLM is two files’ framing makes training vs inference click instantly."
+        },
+        {
+          "title": "Introducing Apple's On-Device and Server Foundation Models",
+          "url": "https://machinelearning.apple.com/research/introducing-apple-foundation-models",
+          "kind": "article",
+          "source": "Apple Machine Learning Research",
+          "minutes": 15,
+          "note": "How Apple fits a ~3B model on a phone and when it falls back to the server – very relevant for mobile engineers."
+        },
+        {
+          "title": "Google AI Edge",
+          "url": "https://ai.google.dev/edge",
+          "kind": "docs",
+          "source": "Google for Developers",
+          "minutes": 10,
+          "note": "Landing page for on-device AI on Android and beyond: Gemini Nano, LiteRT and MediaPipe."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m01-l5-q1",
+          "type": "single",
+          "question": "A user asks ChatGPT a question. What is happening to the model's weights during this request?",
+          "options": [
+            "They are updated with the user's message",
+            "They are frozen – the model is doing inference",
+            "They are retrained overnight from this single chat",
+            "They are downloaded to the user's device"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Answering a request is inference: the weights don't change. Conversations might be used later in a separate training run (depending on policy), but nothing is learned in real time."
+        },
+        {
+          "id": "m01-l5-q2",
+          "type": "single",
+          "question": "Why are GPUs so well suited to deep learning?",
+          "options": [
+            "They have larger caches than CPUs",
+            "They perform thousands of simple arithmetic operations in parallel, matching neural networks' matrix maths",
+            "They are cheaper than CPUs",
+            "They were designed specifically for language models"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Neural networks are dominated by matrix multiplication, which is massively parallel. GPUs, built for graphics, have thousands of cores for exactly that. They're not cheaper, and they weren't designed for LLMs – the fit was a happy accident."
+        },
+        {
+          "id": "m01-l5-q3",
+          "type": "single",
+          "question": "Roughly how much memory do the weights of a 70B-parameter model need at 16-bit precision?",
+          "options": [
+            "About 7 GB",
+            "About 35 GB",
+            "About 140 GB",
+            "About 1.4 TB"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "16-bit = 2 bytes per parameter, so 70B × 2 bytes ≈ 140 GB. At 4-bit it would be about 35 GB. That's why big models need multiple data-centre GPUs."
+        },
+        {
+          "id": "m01-l5-q4",
+          "type": "multi",
+          "question": "Which are genuine advantages of on-device inference compared to a cloud API? (Select all that apply.)",
+          "options": [
+            "Works offline",
+            "Data stays on the device",
+            "Access to the most capable frontier models",
+            "No per-request API fees"
+          ],
+          "answer": [
+            0,
+            1,
+            3
+          ],
+          "explanation": "On-device runs offline, keeps data local and has no per-call fee. But it only fits small models – frontier capability lives in the cloud."
+        },
+        {
+          "id": "m01-l5-q5",
+          "type": "truefalse",
+          "question": "For a very popular AI product, total inference cost can exceed the original training cost.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "True. Training is a one-off spike; inference costs accrue on every request forever. With millions of users, cumulative serving costs commonly surpass training – which is why efficient inference is a huge industry focus."
+        }
+      ]
+    },
+    {
+      "id": "m01-l6",
+      "title": "Map of the AI world today: labs, models, open vs closed",
+      "subtitle": "Who builds what, who gives it away, and the jargon that holds it all together.",
+      "minutes": 30,
+      "objectives": [
+        "Name the major AI labs and their flagship model families",
+        "Explain the difference between closed models, open-weights models and truly open-source AI",
+        "Describe the AI value chain from chips to apps",
+        "Navigate the course's ‘jargon map’ and know which module covers each area"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Open any AI newsletter and you'll see a blizzard of names: GPT, Claude, Gemini, Llama, Mistral, Qwen, DeepSeek, Grok, Gemma, Phi… plus ‘open weights’, ‘frontier lab’, ‘Hugging Face’, ‘leaderboard’.\n\nThis lesson is your **map**. You won't memorise every model – versions change every few months – but you'll know the territory: who the players are, how they differ, and how to place any new announcement in seconds."
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Versions age fast",
+          "text": "Model version numbers (GPT-5.x, Claude Opus/Sonnet/Haiku 4.x, Gemini 3.x, Llama 4…) change every few months. Learn the **families and the labs**, not the version numbers. When you need the latest, check the lab's own site or a leaderboard."
+        },
+        {
+          "type": "heading",
+          "text": "The major labs"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Lab",
+            "Flagship family",
+            "Known for"
+          ],
+          "rows": [
+            [
+              "OpenAI (US)",
+              "GPT, o-series reasoning models; ChatGPT",
+              "Kicked off the LLM boom; huge consumer reach; also released open-weight gpt-oss models (2025)"
+            ],
+            [
+              "Anthropic (US)",
+              "Claude (Haiku / Sonnet / Opus tiers)",
+              "Founded 2021 by ex-OpenAI researchers incl. Dario & Daniela Amodei; safety focus; strong at coding and agents"
+            ],
+            [
+              "Google DeepMind (UK/US)",
+              "Gemini; open Gemma models",
+              "AlphaGo, AlphaFold, invented the Transformer (at Google); long-context, multimodal"
+            ],
+            [
+              "Meta (US)",
+              "Llama",
+              "Popularised downloadable open-weights LLMs from 2023"
+            ],
+            [
+              "xAI (US)",
+              "Grok",
+              "Elon Musk's lab, integrated with X"
+            ],
+            [
+              "Mistral AI (France)",
+              "Mistral, Mixtral, Magistral",
+              "Europe's flagship lab; mix of open and commercial models"
+            ],
+            [
+              "DeepSeek (China)",
+              "DeepSeek-V3, R1",
+              "R1 (Jan 2025) matched top reasoning models at a fraction of the reported cost, shaking markets"
+            ],
+            [
+              "Alibaba (China)",
+              "Qwen",
+              "Huge family of strong open-weights models, very popular for fine-tuning"
+            ]
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Others you'll hear about: **Microsoft** (Phi small models, deep OpenAI partnership, Copilot), **Amazon** (Nova models, Bedrock, big Anthropic investor), **NVIDIA** (Nemotron models, plus selling the shovels), Chinese labs **Moonshot** (Kimi), **Zhipu** (GLM) and **MiniMax**, and **Ai2** (OLMo, fully open research models). Image/video specialists include **Midjourney**, **Black Forest Labs** (FLUX), **Runway**, and Google's **Veo** and OpenAI's **Sora**."
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Frontier labs",
+          "text": "**Frontier lab** means a lab training the most capable models of the moment – today usually OpenAI, Anthropic, Google DeepMind, and arguably xAI, Meta and DeepSeek. **Frontier model** = the best model at the cutting edge. These labs spend billions on compute and are the ones most AI-policy debates are about."
+        },
+        {
+          "type": "heading",
+          "text": "Open vs closed: three levels"
+        },
+        {
+          "type": "text",
+          "text": "This is the most misunderstood distinction in AI. There are really **three** levels:\n\n**Closed (proprietary)**: you can only use the model through the lab's app or API. You never see the weights. GPT-5, Claude and Gemini work this way.\n\n**Open weights**: the trained weights are downloadable, so you can run, inspect and fine-tune the model yourself – but the training data and full recipe are usually secret, and the licence may restrict use. Llama, Qwen, DeepSeek, Mistral's open models, Gemma and gpt-oss are open-weights.\n\n**Fully open source**: weights *plus* training data, code and recipe are released under permissive terms, so anyone could reproduce it. Ai2's OLMo is the standard example."
+        },
+        {
+          "type": "diagram",
+          "kind": "stack",
+          "title": "The openness ladder",
+          "caption": "Most ‘open source LLMs’ in headlines are really open-weights. The Open Source Initiative published a formal Open Source AI Definition in 2024.",
+          "items": [
+            {
+              "label": "Fully open source",
+              "sub": "Weights + data + code + recipe (e.g. OLMo)"
+            },
+            {
+              "label": "Open weights, permissive",
+              "sub": "Download & use freely (e.g. Apache 2.0)"
+            },
+            {
+              "label": "Open weights, restricted",
+              "sub": "Custom licence with conditions (e.g. Llama)"
+            },
+            {
+              "label": "Closed API",
+              "sub": "Use only via app/API (GPT, Claude, Gemini)"
+            }
+          ]
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Closed API models",
+            "points": [
+              "Usually the most capable at any given moment",
+              "Zero infrastructure: just call an API",
+              "Pay per token; the provider handles scaling",
+              "Data goes to the provider (check terms)",
+              "Model can change or be retired under you"
+            ]
+          },
+          "right": {
+            "title": "Open-weights models",
+            "points": [
+              "Typically a few months behind the frontier (the gap varies)",
+              "Run anywhere: your cloud, on-prem, laptop, phone",
+              "Full control: fine-tune, quantize, freeze versions",
+              "Data can stay entirely in-house",
+              "You own the ops burden (GPUs, serving, updates)"
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m01-l6-c1",
+            "type": "single",
+            "question": "A news headline says ‘Meta releases open-source Llama model’. What is most accurate?",
+            "options": [
+              "Anyone can download Llama's full training data",
+              "The weights are downloadable under Meta's licence, but the training data isn't published",
+              "Llama can only be used through Meta's API",
+              "Llama is public-domain software with no licence"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "Llama is open-weights: you can download and run it under Meta's community licence (which has some conditions), but the training data and full recipe aren't released. Many argue ‘open source’ is a misnomer here."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "The AI value chain"
+        },
+        {
+          "type": "diagram",
+          "kind": "stack",
+          "title": "Who makes money where",
+          "caption": "Each layer depends on the one below. Many companies try to span several layers.",
+          "items": [
+            {
+              "label": "Applications",
+              "sub": "ChatGPT, Cursor, Perplexity, your app"
+            },
+            {
+              "label": "Tooling & frameworks",
+              "sub": "LangChain, LlamaIndex, vector DBs, evals"
+            },
+            {
+              "label": "Models",
+              "sub": "OpenAI, Anthropic, Google, Meta, Mistral…"
+            },
+            {
+              "label": "Cloud & hosting",
+              "sub": "AWS, Azure, Google Cloud, CoreWeave"
+            },
+            {
+              "label": "Chips & hardware",
+              "sub": "NVIDIA, AMD, Google TPU, TSMC fabs"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Two hubs glue the ecosystem together. **Hugging Face** is the ‘GitHub of AI’: a hub hosting over a million models and datasets, plus popular open-source libraries. **PyTorch** (from Meta, now under the Linux Foundation) is the dominant framework for building and training neural networks; Google's **JAX** is the main alternative at the frontier. You won't write either in this course, but you'll hear both names constantly."
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "How people compare models",
+          "text": "**Leaderboards** rank models: **LMArena** (formerly Chatbot Arena) uses blind human votes between two anonymous models; **Artificial Analysis** compares quality, speed and price; Hugging Face hosts many open-model leaderboards. Labs also publish scores on **benchmarks** like MMLU, GPQA or SWE-bench. Treat all of them as rough signals – you'll learn why in Module 2."
+        },
+        {
+          "type": "heading",
+          "text": "The jargon map of this course"
+        },
+        {
+          "type": "scatter",
+          "title": "The AI jargon map",
+          "caption": "A conceptual map (positions are illustrative). Left: how models are made. Right: how they're used. Bottom: foundations. Top: the systems people build. Each cluster is a module ahead of you.",
+          "xLabel": "Building models  ←→  Using models",
+          "yLabel": "Foundations  ←→  Systems",
+          "points": [
+            {
+              "label": "Gradient descent",
+              "x": -8,
+              "y": -7,
+              "group": "ML fundamentals"
+            },
+            {
+              "label": "Overfitting",
+              "x": -6,
+              "y": -8,
+              "group": "ML fundamentals"
+            },
+            {
+              "label": "Neural network",
+              "x": -7,
+              "y": -4,
+              "group": "Deep learning"
+            },
+            {
+              "label": "Backprop",
+              "x": -9,
+              "y": -3,
+              "group": "Deep learning"
+            },
+            {
+              "label": "Embeddings",
+              "x": -1,
+              "y": -5,
+              "group": "Language as numbers"
+            },
+            {
+              "label": "Tokens",
+              "x": 1,
+              "y": -7,
+              "group": "Language as numbers"
+            },
+            {
+              "label": "Transformer",
+              "x": -4,
+              "y": -1,
+              "group": "LLMs"
+            },
+            {
+              "label": "RLHF",
+              "x": -7,
+              "y": 2,
+              "group": "LLMs"
+            },
+            {
+              "label": "Prompting",
+              "x": 6,
+              "y": 0,
+              "group": "Using LLMs"
+            },
+            {
+              "label": "Temperature",
+              "x": 8,
+              "y": -2,
+              "group": "Using LLMs"
+            },
+            {
+              "label": "Vector DB",
+              "x": 3,
+              "y": 4,
+              "group": "RAG & search"
+            },
+            {
+              "label": "RAG",
+              "x": 5,
+              "y": 6,
+              "group": "RAG & search"
+            },
+            {
+              "label": "Tool calling",
+              "x": 7,
+              "y": 7,
+              "group": "Agents"
+            },
+            {
+              "label": "MCP",
+              "x": 9,
+              "y": 9,
+              "group": "Agents"
+            }
+          ],
+          "arrows": [
+            {
+              "from": "Tokens",
+              "to": "Embeddings"
+            },
+            {
+              "from": "Embeddings",
+              "to": "Vector DB"
+            },
+            {
+              "from": "Vector DB",
+              "to": "RAG"
+            },
+            {
+              "from": "RAG",
+              "to": "Tool calling"
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "headers": [
+            "If you hear…",
+            "It's about…",
+            "Module"
+          ],
+          "rows": [
+            [
+              "loss, gradient descent, overfitting, F1",
+              "How any ML model learns and is measured",
+              "2"
+            ],
+            [
+              "neurons, layers, backprop, CNN, diffusion",
+              "Neural networks & deep learning",
+              "3"
+            ],
+            [
+              "tokens, embeddings, cosine similarity",
+              "Turning language into numbers",
+              "4"
+            ],
+            [
+              "attention, transformer, context window",
+              "The architecture behind LLMs",
+              "5"
+            ],
+            [
+              "pre-training, RLHF, LoRA, reasoning models",
+              "How LLMs are built and adapted",
+              "6"
+            ],
+            [
+              "temperature, system prompt, hallucination",
+              "Using LLMs well",
+              "7"
+            ],
+            [
+              "vector DB, HNSW, chunking, reranking",
+              "Semantic search",
+              "8"
+            ],
+            [
+              "RAG, grounding, faithfulness",
+              "Retrieval-augmented generation",
+              "9"
+            ],
+            [
+              "agents, tool calling, MCP, ReAct",
+              "AI agents",
+              "10–11"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "‘**Open-weights**’ – the precise term; ‘**open-source model**’ – the loose one people actually say. ‘**Frontier**’ – the cutting edge. ‘**SOTA**’ (‘state of the art’) – best known result (‘new SOTA on SWE-bench’). ‘**Closed model**’ / ‘**proprietary**’ – API-only. ‘**Wrapper**’ – a product that's ‘just’ a UI on someone else's model (often said dismissively). ‘**HF**’ – Hugging Face. ‘**The labs**’ – the frontier labs collectively. ‘**Model card**’ – the documentation published with a model."
+        },
+        {
+          "type": "match",
+          "title": "Lab ↔ model family",
+          "pairs": [
+            {
+              "left": "Anthropic",
+              "right": "Claude"
+            },
+            {
+              "left": "Google DeepMind",
+              "right": "Gemini & Gemma"
+            },
+            {
+              "left": "Meta",
+              "right": "Llama"
+            },
+            {
+              "left": "Alibaba",
+              "right": "Qwen"
+            },
+            {
+              "left": "OpenAI",
+              "right": "GPT & o-series"
+            },
+            {
+              "left": "Mistral AI",
+              "right": "Mistral & Mixtral"
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "Your company handles sensitive banking data and must keep everything inside its own data centre. A colleague proposes ‘just use GPT via the API’. What would you suggest instead, and what are the trade-offs?",
+          "answer": "Consider an open-weights model (e.g. from the Llama, Qwen, Mistral or Gemma families) self-hosted on your own GPUs, so data never leaves your infrastructure. Trade-offs: possibly lower capability than the very best closed models, plus the cost and skills to run GPUs, serving software, monitoring and upgrades. A middle path some regulated firms use: closed models via a cloud platform (Azure, AWS Bedrock, Vertex AI) with contractual data guarantees and regional hosting – if compliance allows it."
+        },
+        {
+          "type": "flashcards",
+          "title": "Landscape terms",
+          "cards": [
+            {
+              "front": "Open weights",
+              "back": "Model weights you can download and run yourself; training data and recipe usually not shared."
+            },
+            {
+              "front": "Fully open-source AI",
+              "back": "Weights + data + code + recipe released openly, e.g. Ai2's OLMo."
+            },
+            {
+              "front": "Frontier lab",
+              "back": "A lab building the most capable models: OpenAI, Anthropic, Google DeepMind and a few others."
+            },
+            {
+              "front": "Hugging Face",
+              "back": "The ‘GitHub of AI’: hub for open models, datasets and libraries."
+            },
+            {
+              "front": "SOTA",
+              "back": "State of the art – the best reported result on a task or benchmark."
+            },
+            {
+              "front": "LMArena",
+              "back": "Leaderboard ranking chat models by blind, head-to-head human votes (formerly Chatbot Arena)."
+            }
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Key labs: OpenAI, Anthropic, Google DeepMind, Meta, xAI, Mistral, DeepSeek, Alibaba (Qwen).",
+            "Learn families and labs, not version numbers – they change every few months.",
+            "Closed API vs open weights vs fully open source: most ‘open’ models are open-weights.",
+            "Open weights = control and privacy; closed APIs = peak capability and zero ops.",
+            "Value chain: chips → cloud → models → tooling → applications.",
+            "Hugging Face and PyTorch are the ecosystem's hubs; leaderboards and benchmarks are rough signals."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Frontier model",
+          "definition": "One of the most capable models available at a given moment, typically from a top lab."
+        },
+        {
+          "term": "Closed (proprietary) model",
+          "definition": "A model you can only access through its provider's app or API; the weights are never released."
+        },
+        {
+          "term": "Open-weights model",
+          "definition": "A model whose trained weights are publicly downloadable, usually without the training data or full recipe."
+        },
+        {
+          "term": "Open-source AI",
+          "definition": "AI released with weights, code and enough data information to study and reproduce it; formally defined by the Open Source Initiative in 2024."
+        },
+        {
+          "term": "Hugging Face",
+          "definition": "The central hub for sharing open models, datasets and ML libraries – often called the GitHub of AI."
+        },
+        {
+          "term": "PyTorch",
+          "definition": "The dominant open-source framework for building and training neural networks, originally from Meta."
+        },
+        {
+          "term": "SOTA",
+          "definition": "‘State of the art’ – the best published performance on a task or benchmark."
+        },
+        {
+          "term": "Leaderboard",
+          "definition": "A ranking of models by benchmark scores or human preference votes, such as LMArena."
+        },
+        {
+          "term": "Wrapper",
+          "definition": "Slang for an application built mainly as an interface on top of another company's model."
+        },
+        {
+          "term": "Model card",
+          "definition": "Documentation released with a model describing its intended use, training, evaluations and limitations."
+        }
+      ],
+      "resources": [
+        {
+          "title": "The AI Index Report",
+          "url": "https://hai.stanford.edu/ai-index",
+          "kind": "article",
+          "source": "Stanford HAI",
+          "minutes": 30,
+          "note": "The annual state-of-AI report: labs, models, costs, benchmarks, policy. Skim the ‘top takeaways’ chapter."
+        },
+        {
+          "title": "Epoch AI – data on AI models and compute",
+          "url": "https://epoch.ai",
+          "kind": "interactive",
+          "source": "Epoch AI",
+          "minutes": 20,
+          "note": "Interactive charts of model sizes, training compute and costs over time – great for grounding hype in data."
+        },
+        {
+          "title": "Hugging Face Models Hub",
+          "url": "https://huggingface.co/models",
+          "kind": "interactive",
+          "source": "Hugging Face",
+          "minutes": 15,
+          "note": "Browse trending open models and their model cards to see the open-weights ecosystem first-hand."
+        },
+        {
+          "title": "The Open Source AI Definition",
+          "url": "https://opensource.org/ai/open-source-ai-definition",
+          "kind": "docs",
+          "source": "Open Source Initiative",
+          "minutes": 10,
+          "note": "The formal definition behind the ‘is Llama really open source?’ debate."
+        },
+        {
+          "title": "Simon Willison's Weblog",
+          "url": "https://simonwillison.net",
+          "kind": "article",
+          "source": "Simon Willison",
+          "minutes": 15,
+          "note": "The best single place to follow practical LLM news with sober, engineer-friendly commentary."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m01-l6-q1",
+          "type": "single",
+          "question": "What is the key difference between ‘open weights’ and ‘fully open source’ AI?",
+          "options": [
+            "Open-weights models are always smaller",
+            "Fully open source also releases training data, code and recipe – not just the weights",
+            "Open-weights models can only be used via API",
+            "There is no difference; the terms are synonyms"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Open weights lets you run and fine-tune the model, but you can't reproduce it because data and recipe are withheld. Fully open releases (like OLMo) include everything. Size has nothing to do with it, and open weights are by definition downloadable."
+        },
+        {
+          "id": "m01-l6-q2",
+          "type": "multi",
+          "question": "Which model families are distributed as downloadable open weights? (Select all that apply.)",
+          "options": [
+            "Llama",
+            "Qwen",
+            "Claude",
+            "Gemma"
+          ],
+          "answer": [
+            0,
+            1,
+            3
+          ],
+          "explanation": "Meta's Llama, Alibaba's Qwen and Google's Gemma are open-weights. Anthropic's Claude is closed – available only via apps and API (including through cloud platforms)."
+        },
+        {
+          "id": "m01-l6-q3",
+          "type": "single",
+          "question": "A startup builds a polished note-taking app whose AI features all call a third-party LLM API. Critics dismiss it as a ‘wrapper’. Which layer of the value chain is the startup in?",
+          "options": [
+            "Chips",
+            "Cloud",
+            "Models",
+            "Applications"
+          ],
+          "answer": [
+            3
+          ],
+          "explanation": "It builds on top of someone else's model, so it sits in the application layer. ‘Wrapper’ is the (often unfair) label for such apps – plenty of valuable products are application-layer."
+        },
+        {
+          "id": "m01-l6-q4",
+          "type": "single",
+          "question": "What caused market shock when DeepSeek released R1 in January 2025?",
+          "options": [
+            "It was the first model ever to use transformers",
+            "It matched top reasoning models at a much lower reported cost, with open weights",
+            "It was trained without any GPUs",
+            "It was the first model to pass the Turing test"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "R1 performed comparably to leading reasoning models while being openly downloadable and reportedly far cheaper to train, challenging assumptions about how much compute frontier AI requires. It still used GPUs and transformers."
+        },
+        {
+          "id": "m01-l6-q5",
+          "type": "truefalse",
+          "question": "On LMArena, models are ranked by blind, head-to-head votes from human users.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "True. Users see answers from two anonymous models and pick the better one; votes are aggregated into a rating, similar to chess Elo. It measures human preference, which is not the same as correctness."
+        }
+      ]
+    }
+  ],
+  "checkpoint": {
+    "title": "Checkpoint: The AI Landscape",
+    "description": "Fifteen questions covering the Russian dolls, AI history, the learning paradigm, core vocabulary, training vs inference, and today's AI landscape.",
+    "passPercent": 70,
+    "questions": [
+      {
+        "id": "m01-cp-q1",
+        "type": "single",
+        "question": "Which is the correct nesting, from broadest to narrowest?",
+        "options": [
+          "AI → Machine Learning → Deep Learning → Generative AI",
+          "Machine Learning → AI → Generative AI → Deep Learning",
+          "Deep Learning → Machine Learning → AI → Generative AI",
+          "AI → Generative AI → Machine Learning → Deep Learning"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "AI is the umbrella; ML is the learning-from-data part of AI; deep learning is ML with many-layered neural networks; generative AI is (today) built from deep learning."
+      },
+      {
+        "id": "m01-cp-q2",
+        "type": "single",
+        "question": "A bank's 1985 loan-approval program contains 3,000 hand-written IF-THEN rules from senior underwriters. What is it?",
+        "options": [
+          "A deep learning model",
+          "A supervised ML model",
+          "A symbolic AI expert system",
+          "A generative AI system"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Hand-coded rules capturing expert knowledge = an expert system, a classic symbolic AI approach from the 1980s boom. Nothing is learned from data, so it isn't ML."
+      },
+      {
+        "id": "m01-cp-q3",
+        "type": "multi",
+        "question": "Which outputs indicate a generative model rather than a predictive (discriminative) one? (Select all that apply.)",
+        "options": [
+          "A drafted cover letter",
+          "A ‘78% likely to churn’ score",
+          "A synthetic product photo",
+          "A transcript rewritten as meeting minutes"
+        ],
+        "answer": [
+          0,
+          2,
+          3
+        ],
+        "explanation": "Cover letters, images and rewritten minutes are new content. A churn probability is a prediction about an input – classic discriminative output."
+      },
+      {
+        "id": "m01-cp-q4",
+        "type": "single",
+        "question": "What triggered the first AI winter in the 1970s?",
+        "options": [
+          "The invention of the transformer",
+          "Unmet promises, critical reports such as Lighthill's, and funding cuts",
+          "A shortage of GPUs",
+          "Deep Blue losing to Kasparov"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Early AI over-promised (e.g. machine translation, general problem solving). Reports like the UK's Lighthill Report (1973) led to funding cuts. GPUs and transformers belong to a much later era."
+      },
+      {
+        "id": "m01-cp-q5",
+        "type": "single",
+        "question": "Which event is most associated with the start of the modern deep-learning boom?",
+        "options": [
+          "The Dartmouth workshop (1956)",
+          "Deep Blue vs Kasparov (1997)",
+          "AlexNet winning ImageNet (2012)",
+          "ChatGPT's launch (2022)"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "AlexNet's 2012 landslide win – deep CNN + big data + GPUs – convinced the field to go deep. ChatGPT was the consumer moment a decade later; Deep Blue wasn't deep learning at all."
+      },
+      {
+        "id": "m01-cp-q6",
+        "type": "truefalse",
+        "question": "The paper ‘Attention Is All You Need’ (2017), which introduced the Transformer, came from Google researchers.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "True. Vaswani and colleagues at Google Brain/Google Research introduced the Transformer. OpenAI's GPT series, Anthropic's Claude and Google's own Gemini all build on it."
+      },
+      {
+        "id": "m01-cp-q7",
+        "type": "single",
+        "question": "Which statement best captures the difference between traditional programming and machine learning?",
+        "options": [
+          "Traditional: rules + data → answers. ML: data + answers → rules (a model).",
+          "Traditional programming uses data; ML doesn't.",
+          "ML programs are written in different languages.",
+          "ML removes the need for testing."
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "In ML you supply examples with answers and the training process infers the rules. Both paradigms use data, and ML needs *more* careful testing, not less."
+      },
+      {
+        "id": "m01-cp-q8",
+        "type": "single",
+        "question": "Your team must calculate exact VAT on invoices according to the law. A teammate suggests training an ML model. Best response?",
+        "options": [
+          "Agree – ML is always more accurate",
+          "Use an LLM so it can handle edge cases creatively",
+          "Write deterministic code: the rules are explicit and must be exact",
+          "Cluster the invoices first with unsupervised learning"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Explicit, stable, must-be-correct logic is exactly where normal code wins. ML introduces approximation errors and cost for no benefit."
+      },
+      {
+        "id": "m01-cp-q9",
+        "type": "single",
+        "question": "An LLM is pre-trained by predicting the next word in huge amounts of text, with no human labels. This is…",
+        "options": [
+          "Reinforcement learning",
+          "Self-supervised learning",
+          "Unsupervised clustering",
+          "Rule-based AI"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The ‘label’ (the next word) comes from the data itself – self-supervised learning. Reinforcement learning uses rewards; clustering groups data; rules aren't learned at all."
+      },
+      {
+        "id": "m01-cp-q10",
+        "type": "single",
+        "question": "In a dataset predicting delivery time, which is a feature?",
+        "options": [
+          "Actual delivery time in minutes",
+          "Distance between restaurant and customer",
+          "The learning rate",
+          "The model's weight for distance"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Distance is an input clue – a feature. Actual delivery time is the label; learning rate is a hyperparameter; the weight is a learned parameter."
+      },
+      {
+        "id": "m01-cp-q11",
+        "type": "multi",
+        "question": "Which of these are learned during training (parameters), rather than chosen beforehand (hyperparameters)? (Select all that apply.)",
+        "options": [
+          "Weights of a neural network",
+          "Biases of a neural network",
+          "Number of layers",
+          "Learning rate"
+        ],
+        "answer": [
+          0,
+          1
+        ],
+        "explanation": "Weights and biases are parameters, adjusted by training. Number of layers and learning rate are hyperparameters set before training starts."
+      },
+      {
+        "id": "m01-cp-q12",
+        "type": "single",
+        "question": "Roughly how much memory do the weights of an 8B-parameter model take when quantized to 4 bits?",
+        "options": [
+          "About 1 GB",
+          "About 4 GB",
+          "About 16 GB",
+          "About 80 GB"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "4 bits = 0.5 bytes per parameter, so 8B × 0.5 ≈ 4 GB. At 16-bit it would be ~16 GB. That's why quantized 7–8B models run on laptops and some phones."
+      },
+      {
+        "id": "m01-cp-q13",
+        "type": "truefalse",
+        "question": "When you chat with an LLM, its weights are updated in real time based on your messages.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "False. Chatting is inference: weights are frozen. Providers may use stored conversations in future training runs depending on their policy, and apps may add ‘memory’ by re-inserting notes into prompts – but no real-time learning happens."
+      },
+      {
+        "id": "m01-cp-q14",
+        "type": "single",
+        "question": "Why has NVIDIA been so dominant in AI hardware?",
+        "options": [
+          "It makes the only chips that can multiply numbers",
+          "Its GPUs suit parallel matrix maths, and its CUDA software ecosystem became the industry standard",
+          "It owns all the frontier labs",
+          "Its CPUs are faster than everyone else's"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Fast parallel GPUs plus CUDA (since 2006), on which almost all AI frameworks were built, created a strong moat. Competitors (AMD, Google TPU, AWS Trainium) exist, and NVIDIA doesn't own the labs."
+      },
+      {
+        "id": "m01-cp-q15",
+        "type": "single",
+        "question": "A regulated hospital wants an LLM it can run entirely on its own servers and fine-tune on internal notes. Which option fits?",
+        "options": [
+          "A closed model accessed only via public API",
+          "An open-weights model such as one from the Llama, Qwen or Gemma families",
+          "A leaderboard like LMArena",
+          "A 1980s expert system"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Open-weights models can be downloaded, self-hosted and fine-tuned, keeping data in-house. Closed API models can't be self-hosted; a leaderboard is a ranking, not a model."
+      }
+    ]
+  }
+}

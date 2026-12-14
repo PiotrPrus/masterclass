@@ -1,0 +1,3128 @@
+{
+  "id": "m05",
+  "number": 5,
+  "title": "Transformers & Attention",
+  "subtitle": "The architecture behind every modern LLM, explained without a single equation",
+  "description": "You'll understand why RNN-based models hit a wall, how attention and self-attention (queries, keys, values) work, and how multi-head attention, positional encoding and the transformer block fit together. You'll be able to tell BERT, GPT and T5 apart, and explain why long context windows are powerful but expensive.",
+  "icon": "⚡",
+  "color": "#22C55E",
+  "lessons": [
+    {
+      "id": "m05-l1",
+      "title": "Before Transformers: seq2seq and the Bottleneck",
+      "subtitle": "Why squeezing a whole sentence into one vector was a brilliant idea that hit a wall.",
+      "minutes": 30,
+      "objectives": [
+        "Explain what a sequence-to-sequence (seq2seq) model does and name real tasks it solves",
+        "Describe the encoder–decoder design and what the 'context vector' is",
+        "Identify the three big weaknesses of RNN-based seq2seq: the bottleneck, fading memory and sequential processing",
+        "Recognise the names and papers (Sutskever 2014, Cho 2014, GNMT 2016) people cite when they talk about this era"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "In late 2016 Google Translate quietly got much better overnight. Google had swapped its old phrase-based system for a neural network, and users noticed. That network was a **sequence-to-sequence** model built from RNNs, the recurrent networks you met in Module 3.\n\nThis lesson is about that design: why it was a big leap, and why it hit a wall that only the transformer could break through. You can't really appreciate attention until you've felt the pain it removed."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The sticky-note interpreter",
+          "text": "Picture an interpreter who listens to a whole speech and is only allowed to write **one sticky note** before translating. Then they must give the full translation from that note alone, without looking back at the speech.\n\nFor 'Good morning' that works fine. For a 60-word sentence full of clauses, the note runs out of room and details get lost. That sticky note is the **context vector**, and the problem it creates is called **the bottleneck**."
+        },
+        {
+          "type": "heading",
+          "text": "The task: a sequence in, a sequence out"
+        },
+        {
+          "type": "text",
+          "text": "Many useful problems take a sequence of tokens in and produce a *different* sequence out, and the two often have different lengths. Translation turns 'I love you' (3 words) into 'Je t'aime' (2 words). Summarisation turns 800 words into 40. Speech recognition turns audio frames into text.\n\nA **seq2seq** model is any model built for this *sequence → sequence* shape. Strictly speaking, a chatbot is one too: your message goes in, the reply comes out."
+        },
+        {
+          "type": "text",
+          "text": "Before 2017, the standard seq2seq recipe used two RNNs (usually LSTMs or GRUs, from Module 3):\n\n**The encoder** reads the input one token at a time. After each token it updates its **hidden state**, a running summary held as a vector of numbers. After the last token, that final hidden state becomes the **context vector**.\n\n**The decoder** starts from the context vector and produces the output one token at a time. Each token it outputs is fed back in as input for the next step. That loop is called **autoregressive** generation, and today's LLMs still generate text this way."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "Classic RNN encoder–decoder",
+          "caption": "Everything the decoder knows about the input has to pass through one fixed-size vector.",
+          "items": [
+            {
+              "label": "Input tokens",
+              "sub": "the · cat · sat · on · the · mat"
+            },
+            {
+              "label": "Encoder RNN",
+              "sub": "reads left→right, one step each"
+            },
+            {
+              "label": "Context vector",
+              "sub": "e.g. 1,000 numbers. Always."
+            },
+            {
+              "label": "Decoder RNN",
+              "sub": "writes one token per step"
+            },
+            {
+              "label": "Output tokens",
+              "sub": "le · chat · s'est · assis · …"
+            }
+          ]
+        },
+        {
+          "type": "steps",
+          "title": "How a 2015-era translator handled one sentence",
+          "steps": [
+            {
+              "title": "1. Embed",
+              "text": "Each input token becomes an embedding vector (Module 4). 'the', 'cat' and 'sat' turn into lists of numbers."
+            },
+            {
+              "title": "2. Encode step by step",
+              "text": "The encoder RNN takes the first embedding and updates its hidden state, then the second, then the third. Step t can't start until step t−1 has finished."
+            },
+            {
+              "title": "3. Compress",
+              "text": "The final hidden state is the context vector. It's the encoder's only message to the decoder."
+            },
+            {
+              "title": "4. Decode",
+              "text": "The decoder takes the context vector plus a special <START> token and predicts the most likely first output word: 'le'."
+            },
+            {
+              "title": "5. Feed back",
+              "text": "'le' becomes the next input. The decoder predicts 'chat', then 's'est', and so on. This is autoregression."
+            },
+            {
+              "title": "6. Stop",
+              "text": "When the decoder predicts a special <END> token, the translation is done."
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "history",
+          "title": "The papers people cite",
+          "text": "In 2014 two groups published the encoder–decoder idea almost at once. **Ilya Sutskever, Oriol Vinyals and Quoc Le** at Google wrote 'Sequence to Sequence Learning with Neural Networks', and **Kyunghyun Cho**, Yoshua Bengio and colleagues introduced the GRU in a similar encoder–decoder paper. Sutskever's team found a strange trick: feeding the source sentence in *reversed* order improved translation, because the first words then sat closer to the decoder's start.\n\nIn 2016 **Google Neural Machine Translation (GNMT)** put the design into production, with deep LSTM stacks and, importantly, an attention mechanism, which is the subject of the next lesson. Sutskever later co-founded OpenAI."
+        },
+        {
+          "type": "heading",
+          "text": "Wall #1: the bottleneck"
+        },
+        {
+          "type": "text",
+          "text": "The context vector has a **fixed size**. It's the same number of values whether the input is 'Hi' or a 70-word legal clause. Long inputs have to be squashed into the same space as short ones, so information is inevitably lost.\n\nResearchers could measure this. Translation quality was fine for short sentences and fell off sharply once sentences went past roughly 20–30 words. The model wasn't 'confused'. It simply had nowhere left to store the details."
+        },
+        {
+          "type": "linechart",
+          "title": "Translation quality vs sentence length (illustrative)",
+          "caption": "The pattern reported by Bahdanau et al. (2014): plain encoder–decoders degrade on long sentences, while models with attention stay much flatter. Values are schematic, not exact.",
+          "xLabel": "Source sentence length (words)",
+          "yLabel": "Translation quality (BLEU-like score)",
+          "series": [
+            {
+              "name": "RNN seq2seq, no attention",
+              "points": [
+                [
+                  10,
+                  24
+                ],
+                [
+                  20,
+                  23
+                ],
+                [
+                  30,
+                  19
+                ],
+                [
+                  40,
+                  14
+                ],
+                [
+                  50,
+                  10
+                ],
+                [
+                  60,
+                  8
+                ]
+              ]
+            },
+            {
+              "name": "RNN seq2seq + attention",
+              "points": [
+                [
+                  10,
+                  26
+                ],
+                [
+                  20,
+                  27
+                ],
+                [
+                  30,
+                  26.5
+                ],
+                [
+                  40,
+                  26
+                ],
+                [
+                  50,
+                  25
+                ],
+                [
+                  60,
+                  24.5
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Wall #2: fading memory"
+        },
+        {
+          "type": "text",
+          "text": "Even inside the encoder, information from early tokens has to survive dozens of hidden-state updates to reach the end. Each update partly overwrites the old state. LSTMs were designed to resist this, using gates that decide what to keep, but in practice signals from far back still faded. This is the **long-range dependency** problem, the sequence version of the vanishing gradients you met in Module 3."
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "A sentence that breaks RNNs",
+          "text": "'The **keys** that the man who lives next door to my sister left on the kitchen table yesterday **are** missing.'\n\nTo choose 'are' and not 'is', the model has to remember that the subject was plural, 18 words earlier, across two nested clauses. Humans manage this easily. RNNs often didn't."
+        },
+        {
+          "type": "heading",
+          "text": "Wall #3: one step at a time"
+        },
+        {
+          "type": "text",
+          "text": "Recall from Module 3 that GPUs are fast because they do thousands of calculations **in parallel**. An RNN fights that: hidden state 50 depends on hidden state 49, which depends on 48, and so on. You can't compute step 50 until the previous 49 are done.\n\nSo for a single long sequence, training uses only a sliver of the GPU. That made it painfully slow to train RNNs on internet-scale data. Scale, as you'll see in Module 6, turned out to be the whole game."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Weakness",
+            "Symptom",
+            "What eventually fixed it"
+          ],
+          "rows": [
+            [
+              "Bottleneck (fixed context vector)",
+              "Long inputs lose detail",
+              "Attention (2014): decoder looks at *all* encoder states"
+            ],
+            [
+              "Fading memory",
+              "Breaks on long-range dependencies",
+              "Self-attention (2017): any token reaches any other in one hop"
+            ],
+            [
+              "Sequential processing",
+              "Slow training, poor GPU use",
+              "Transformer (2017): whole sequence processed in parallel"
+            ]
+          ]
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "RNN seq2seq (2014–2016)",
+            "points": [
+              "Reads tokens strictly one by one",
+              "Input squeezed into one fixed-size vector",
+              "Distant tokens are many steps apart",
+              "Hard to parallelise, so hard to scale",
+              "Still useful for small streaming or on-device tasks"
+            ]
+          },
+          "right": {
+            "title": "What we wanted",
+            "points": [
+              "Look at all tokens at the same time",
+              "Keep a separate representation for every token",
+              "Any token reaches any other in one step",
+              "Saturate GPUs and train on trillions of tokens",
+              "Still generate output one token at a time"
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m05-l1-c1",
+            "type": "single",
+            "question": "A colleague says: 'Old seq2seq models had a bottleneck problem.' What are they referring to?",
+            "options": [
+              "GPUs didn't have enough memory to hold the model",
+              "The entire input had to be compressed into one fixed-size context vector before decoding",
+              "The vocabulary was limited to a small number of words",
+              "The decoder could only output as many words as the input had"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "The bottleneck is the fixed-size context vector between encoder and decoder. It's narrow and identical for every input length, so long inputs lose information. Hardware limits and vocabulary size were real issues, but they aren't what 'the bottleneck' means. Output length was never tied to input length; the decoder stops when it emits <END>."
+          }
+        },
+        {
+          "type": "order",
+          "title": "Rebuild the pipeline",
+          "prompt": "Put the stages of a classic RNN translator in the order they happen.",
+          "items": [
+            "Turn each input word into an embedding",
+            "Encoder RNN updates its hidden state token by token",
+            "Final hidden state becomes the context vector",
+            "Decoder predicts the first output word from the context vector",
+            "Each predicted word is fed back to predict the next",
+            "Decoder emits <END> and stops"
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "Professional simultaneous interpreters don't memorise a whole speech and then translate it. How do they actually work, and what does that suggest about fixing the bottleneck?",
+          "answer": "They keep the source available (notes, or the speaker's ongoing words) and look back at the relevant part as they produce each phrase. When they translate a verb, they focus on the clause it belongs to, not the whole speech at once. That suggests the fix: don't force everything through one summary. Keep a representation of **every** input token and let the decoder decide, at each step, which ones to look at. That is exactly the idea of attention, coming up next."
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "The seeds of today's LLMs are already here",
+          "text": "Three ideas from this era survived into GPT, Claude and Gemini: tokens turned into **embeddings**, an **encoder/decoder** vocabulary, and **autoregressive** generation, one token at a time with each output fed back in. The transformer replaced the RNN *engine* but kept that overall shape."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "'**seq2seq**' is used loosely for any model mapping one sequence to another, and specifically for encoder–decoder models like T5 (Lesson 5). 'It's **autoregressive**' means it generates one token at a time, conditioned on what it already produced. That covers every chat LLM. When someone says '**RNNs don't scale**', they mean the sequential processing problem. '**Teacher forcing**' is a training trick where the decoder gets the *correct* previous word instead of its own guess. You'll still see the term in papers."
+        },
+        {
+          "type": "flashcards",
+          "title": "Lock in the vocabulary",
+          "cards": [
+            {
+              "front": "Seq2seq",
+              "back": "A model that maps an input sequence to an output sequence, possibly of a different length. Examples: translation, summarisation."
+            },
+            {
+              "front": "Encoder",
+              "back": "The part that reads the input and turns it into internal representations."
+            },
+            {
+              "front": "Decoder",
+              "back": "The part that generates the output, one token at a time."
+            },
+            {
+              "front": "Context vector",
+              "back": "In classic seq2seq, the single fixed-size vector handed from encoder to decoder. This is the bottleneck."
+            },
+            {
+              "front": "Autoregressive",
+              "back": "Generating each new token conditioned on all previously generated tokens, feeding outputs back in as inputs."
+            },
+            {
+              "front": "Long-range dependency",
+              "back": "When getting a token right depends on something far earlier in the sequence."
+            }
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Seq2seq = sequence in, sequence out (translation, summarisation, speech-to-text, chat).",
+            "Classic design: an encoder RNN compresses the input into a context vector, and a decoder RNN writes the output autoregressively.",
+            "Wall #1, the bottleneck: one fixed-size vector can't hold long inputs.",
+            "Wall #2, fading memory: early tokens' influence decays over many steps.",
+            "Wall #3, sequential compute: RNNs can't use GPU parallelism well, which limits scale.",
+            "Key names: Sutskever, Vinyals & Le (2014), Cho et al. (2014), Google's GNMT (2016)."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Sequence-to-sequence (seq2seq)",
+          "definition": "A model that turns one sequence (e.g. an English sentence) into another (e.g. its French translation), possibly of a different length."
+        },
+        {
+          "term": "Encoder",
+          "definition": "The component that reads the input and builds internal numeric representations of it."
+        },
+        {
+          "term": "Decoder",
+          "definition": "The component that generates the output sequence, one token at a time."
+        },
+        {
+          "term": "Hidden state",
+          "definition": "An RNN's running memory: a vector updated after every token that summarises what it has seen so far."
+        },
+        {
+          "term": "Context vector",
+          "definition": "In classic seq2seq, the encoder's final hidden state: a single fixed-size summary of the entire input passed to the decoder."
+        },
+        {
+          "term": "Bottleneck",
+          "definition": "The information squeeze caused by forcing an input of any length through one fixed-size context vector."
+        },
+        {
+          "term": "Autoregressive generation",
+          "definition": "Producing output one token at a time, feeding each generated token back in to predict the next. All chat LLMs work this way."
+        },
+        {
+          "term": "Long-range dependency",
+          "definition": "A relationship between tokens far apart in a sequence, such as a subject and its verb 18 words later. RNNs struggle with these."
+        },
+        {
+          "term": "Teacher forcing",
+          "definition": "A training trick where the decoder receives the correct previous token instead of its own prediction, which speeds up learning."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Visualizing A Neural Machine Translation Model (Mechanics of Seq2seq Models With Attention)",
+          "url": "https://jalammar.github.io/visualizing-neural-machine-translation-mechanics-of-seq2seq-models-with-attention/",
+          "kind": "article",
+          "source": "Jay Alammar",
+          "minutes": 20,
+          "note": "Animated walkthrough of exactly the encoder–decoder pipeline from this lesson. The second half previews attention."
+        },
+        {
+          "title": "Sequence to Sequence Learning with Neural Networks",
+          "url": "https://arxiv.org/abs/1409.3215",
+          "kind": "paper",
+          "source": "Sutskever, Vinyals & Le (2014)",
+          "minutes": 15,
+          "note": "The classic seq2seq paper. Read the abstract and the intro to see the 'reverse the input' trick."
+        },
+        {
+          "title": "Attention? Attention!",
+          "url": "https://lilianweng.github.io/posts/2018-06-24-attention/",
+          "kind": "article",
+          "source": "Lilian Weng",
+          "minutes": 25,
+          "note": "Starts with the seq2seq bottleneck and walks through how attention fixed it. The first sections are very approachable."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m05-l1-q1",
+          "type": "single",
+          "question": "Which task is NOT naturally a sequence-to-sequence problem?",
+          "options": [
+            "Translating German to English",
+            "Summarising a news article",
+            "Classifying a photo as 'cat' or 'dog'",
+            "Transcribing speech audio into text"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "Image classification maps one input to a single label, not a sequence to a sequence. Translation, summarisation and speech-to-text all take a sequence in and produce a sequence out, often of different lengths."
+        },
+        {
+          "id": "m05-l1-q2",
+          "type": "multi",
+          "question": "Which were real weaknesses of RNN-based seq2seq models? (Select all that apply.)",
+          "options": [
+            "A fixed-size context vector had to summarise inputs of any length",
+            "Information from early tokens tended to fade over many steps",
+            "Training couldn't be parallelised well across the sequence",
+            "They couldn't generate outputs longer than the input"
+          ],
+          "answer": [
+            0,
+            1,
+            2
+          ],
+          "explanation": "The bottleneck, fading memory and sequential computation were the three big walls. Output length was never limited by input length: the decoder keeps going until it emits an <END> token."
+        },
+        {
+          "id": "m05-l1-q3",
+          "type": "truefalse",
+          "question": "'Autoregressive' generation, where each new token is predicted from the previous ones, was abandoned when transformers arrived.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. Transformers replaced the RNN engine, but GPT, Claude, Llama and Gemini still generate autoregressively, one token at a time with each output fed back in."
+        },
+        {
+          "id": "m05-l1-q4",
+          "type": "single",
+          "question": "Why did RNNs make it hard to train on internet-scale data?",
+          "options": [
+            "They needed labelled data for every token",
+            "Each step depends on the previous one, so the work for a sequence can't be spread across GPU cores in parallel",
+            "They could only process numbers, not text",
+            "They required a separate model per language"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Sequential dependency is the killer: step t waits for step t−1. GPUs shine on parallel work, so RNN training underused them. RNNs can be trained on unlabelled text (next-token prediction), and text was always embedded as numbers."
+        },
+        {
+          "id": "m05-l1-q5",
+          "type": "single",
+          "question": "In a classic seq2seq model, what is the 'context vector'?",
+          "options": [
+            "The list of all input tokens",
+            "The encoder's final hidden state, a single fixed-size summary passed to the decoder",
+            "The vocabulary table of the model",
+            "The decoder's output probabilities"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "The context vector is the encoder's final hidden state, and it's the only thing the decoder receives about the input. It's not the token list, the vocabulary or the output probabilities."
+        }
+      ]
+    },
+    {
+      "id": "m05-l2",
+      "title": "Attention: “Which Words Should I Look At?”",
+      "subtitle": "The 2014 idea that let a model look back at its input, and then took over the entire field.",
+      "minutes": 30,
+      "objectives": [
+        "Explain attention in one sentence: a learned, weighted look-back over all input positions",
+        "Walk through the score → softmax → weighted blend recipe without any maths notation",
+        "Describe attention as a 'soft lookup' and explain why being soft makes it learnable",
+        "Tell the story from Bahdanau (2014) to 'Attention Is All You Need' (2017)"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "In 2014 **Dzmitry Bahdanau**, working with Kyunghyun Cho and Yoshua Bengio, asked a simple question. Why make the decoder rely on one sticky note? The encoder already produced a hidden state for **every** input word. Keep them all, and at each output step let the decoder decide which ones matter right now.\n\nThat is **attention**. Three years later, a team at Google noticed that attention alone, with no RNN at all, was enough. That observation became the transformer and, eventually, ChatGPT."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The open-book exam",
+          "text": "The old seq2seq was a **closed-book exam**: memorise the chapter into one summary, then answer from memory. Attention is an **open-book exam**. For each question you flip back to the chapter and skim, and your eyes land on the two or three relevant paragraphs. What you read differs for every question, and you never had to memorise the whole chapter."
+        },
+        {
+          "type": "heading",
+          "text": "The idea in one sentence"
+        },
+        {
+          "type": "text",
+          "text": "**At every output step, score how relevant each input position is, turn those scores into weights that add up to 100%, and take a weighted blend of the input representations.**\n\nThe blend is a fresh, custom context vector built for *this* step. When the decoder writes 'chat', the blend is mostly the representation of 'cat'. When it writes 'tapis', it's mostly 'mat'. The bottleneck is gone, because no single vector has to hold everything."
+        },
+        {
+          "type": "steps",
+          "title": "The attention recipe (one output step)",
+          "steps": [
+            {
+              "title": "1. Ask",
+              "text": "The decoder has a current state, a vector meaning roughly 'here's what I'm about to write'."
+            },
+            {
+              "title": "2. Score",
+              "text": "Compare that state with every encoder hidden state to get a relevance score per input token. A common way is the **dot product** from Module 4: vectors pointing in a similar direction score high."
+            },
+            {
+              "title": "3. Normalise with softmax",
+              "text": "**Softmax** turns raw scores (like 2.1, −0.3, 5.7) into positive weights that sum to 1 (like 0.02, 0.01, 0.97). Bigger scores win, but every token keeps a small share."
+            },
+            {
+              "title": "4. Blend",
+              "text": "Multiply each encoder state by its weight and add them up. The result is the context vector for this step."
+            },
+            {
+              "title": "5. Use it, then repeat",
+              "text": "The decoder uses this context to predict the next word. At the next step, everything is recomputed and attention can shift somewhere else."
+            }
+          ]
+        },
+        {
+          "type": "barchart",
+          "title": "Where the decoder 'looks' while writing “chat”",
+          "caption": "Attention weights over the English input when the model produces the French word for 'cat'. They sum to 100%, and most of the weight lands on 'cat'. Values are illustrative.",
+          "unit": "%",
+          "bars": [
+            {
+              "label": "The",
+              "value": 6
+            },
+            {
+              "label": "cat",
+              "value": 78
+            },
+            {
+              "label": "sat",
+              "value": 7
+            },
+            {
+              "label": "on",
+              "value": 2
+            },
+            {
+              "label": "the",
+              "value": 3
+            },
+            {
+              "label": "mat",
+              "value": 4
+            }
+          ]
+        },
+        {
+          "type": "diagram",
+          "kind": "graph",
+          "title": "Attention as weighted connections",
+          "caption": "The decoder state connects to every encoder state, each with its own learned weight. Thick (solid) links matter most. Dashed links carry tiny weights.",
+          "height": 60,
+          "nodes": [
+            {
+              "id": "e1",
+              "label": "The",
+              "sub": "encoder state",
+              "x": 8,
+              "y": 15
+            },
+            {
+              "id": "e2",
+              "label": "cat",
+              "sub": "encoder state",
+              "x": 30,
+              "y": 15
+            },
+            {
+              "id": "e3",
+              "label": "sat",
+              "sub": "encoder state",
+              "x": 52,
+              "y": 15
+            },
+            {
+              "id": "e4",
+              "label": "mat",
+              "sub": "encoder state",
+              "x": 74,
+              "y": 15
+            },
+            {
+              "id": "d",
+              "label": "Decoder now",
+              "sub": "about to write 'chat'",
+              "x": 41,
+              "y": 80
+            }
+          ],
+          "edges": [
+            {
+              "from": "e1",
+              "to": "d",
+              "label": "0.06",
+              "dashed": true
+            },
+            {
+              "from": "e2",
+              "to": "d",
+              "label": "0.78"
+            },
+            {
+              "from": "e3",
+              "to": "d",
+              "label": "0.07",
+              "dashed": true
+            },
+            {
+              "from": "e4",
+              "to": "d",
+              "label": "0.04",
+              "dashed": true
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "Attention learned word order by itself",
+          "text": "Bahdanau's paper visualised the weights as a grid: English words on one axis, French on the other. For 'European Economic Area' → 'zone économique européenne', the bright cells **flip direction**, because French puts the adjectives after the noun. Nobody programmed that rule. The model learned where to look just by being trained to translate well."
+        },
+        {
+          "type": "heading",
+          "text": "Attention is a soft lookup"
+        },
+        {
+          "type": "text",
+          "text": "As an engineer, you know key–value maps. A normal lookup is **hard**: you give a key, it matches exactly one entry, and you get that one value back.\n\nAttention is a **soft** lookup. Your query partly matches *every* entry, and you get back a blend of all the values, weighted by how well each matched. This softness matters. Because tiny changes in the query cause tiny changes in the output, the whole thing is smooth and **differentiable**, so backpropagation (Module 3) can learn *what to look for*."
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Hard lookup (a hash map)",
+            "points": [
+              "Key must match exactly",
+              "Returns exactly one value",
+              "No match → nothing (or null)",
+              "Can't be trained by gradient descent",
+              "Fast and precise"
+            ]
+          },
+          "right": {
+            "title": "Soft lookup (attention)",
+            "points": [
+              "Query matches every key to some degree",
+              "Returns a weighted blend of all values",
+              "Always returns something",
+              "Fully differentiable, so the matching is learned",
+              "Costs work for every pair of positions"
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m05-l2-c1",
+            "type": "single",
+            "question": "After softmax, the attention weights for one decoder step over 5 input tokens are computed. Which statement must be true?",
+            "options": [
+              "Exactly one weight is 1 and the rest are 0",
+              "The weights are all positive and add up to 1",
+              "The weights are the same for every decoder step",
+              "The weights are set by hand by engineers"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "Softmax always produces positive numbers that sum to 1, so it's a probability-like distribution. One weight can come close to 1, but never exactly (that would be a hard lookup). The weights are recomputed at every step, and they come from learned parameters, not hand-tuning."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "From helper to headliner"
+        },
+        {
+          "type": "text",
+          "text": "From 2014 to 2017, attention was a **bolt-on** for RNNs. Google's 2016 GNMT translation system used it. Attention fixed the bottleneck, but the RNN underneath was still sequential and still slow to train.\n\nThen, in June 2017, eight Google researchers asked: what if we drop the RNN completely, and let tokens attend to *each other* inside both the encoder and the decoder? Their paper's title made the bet plain."
+        },
+        {
+          "type": "quote",
+          "text": "We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely.",
+          "author": "Vaswani et al., “Attention Is All You Need” (2017)"
+        },
+        {
+          "type": "callout",
+          "style": "history",
+          "title": "The eight authors",
+          "text": "Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan Gomez, Łukasz Kaiser and Illia Polosukhin. The title nods to the Beatles' 'All You Need Is Love'. Their big model trained in about 3.5 days on 8 GPUs and set a new state of the art for English–German translation.\n\nAlmost all of the authors later left Google. Their companies include **Cohere** (Gomez), **Character.AI** (Shazeer, who later returned to Google), **Sakana AI** (Jones), **Essential AI** (Vaswani, Parmar), **Inceptive** (Uszkoreit) and **NEAR** (Polosukhin). Kaiser joined OpenAI. It's one of the most-cited papers in computer science."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "Timeline: from bottleneck to transformer",
+          "caption": "Attention went from a patch for RNNs to the whole architecture in three years.",
+          "items": [
+            {
+              "label": "2014 seq2seq",
+              "sub": "Sutskever et al.; bottleneck"
+            },
+            {
+              "label": "2014 attention",
+              "sub": "Bahdanau, Cho, Bengio"
+            },
+            {
+              "label": "2015 refinements",
+              "sub": "Luong et al.: simpler scoring"
+            },
+            {
+              "label": "2016 GNMT",
+              "sub": "attention in Google Translate"
+            },
+            {
+              "label": "2017 Transformer",
+              "sub": "attention only, no RNN"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Attention weights are not a full explanation",
+          "text": "Attention heatmaps are tempting to read as 'the model's reasoning'. Be careful. The 2019 paper 'Attention is not Explanation' (Jain & Wallace) showed that quite different weight patterns can lead to the same prediction. Weights show where information *flowed*, not *why* the model decided. Proper interpretability research (Module 12) goes much deeper."
+        },
+        {
+          "type": "match",
+          "title": "Match the concept to its role",
+          "pairs": [
+            {
+              "left": "Score",
+              "right": "How relevant one input position is to the current step"
+            },
+            {
+              "left": "Softmax",
+              "right": "Turns scores into positive weights summing to 1"
+            },
+            {
+              "left": "Weighted blend",
+              "right": "The custom context vector for this step"
+            },
+            {
+              "left": "Differentiable",
+              "right": "Lets backpropagation learn what to attend to"
+            },
+            {
+              "left": "Bahdanau (2014)",
+              "right": "First added attention to neural translation"
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "Read this sentence: 'She poured water from the pitcher into the cup until it was full.' When you reached 'it', where did your mind 'attend'? What about if the sentence ended '…until it was empty'?",
+          "answer": "With 'full', 'it' refers to the **cup**. With 'empty', it refers to the **pitcher**. You resolved this by looking back at specific earlier words, guided by meaning ('full' fits a container being filled). The word you focus on depends on the current context, not on a fixed rule. That is what attention gives a model: a context-dependent, learned choice of what to look at. The next lesson shows how transformers let every word do this with every other word."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "'**Attention**' alone usually means the transformer kind. '**Attention scores**' or '**attention weights**' are the softmaxed relevances, and an '**attention map**' or heatmap is a picture of them. '**Bahdanau attention**' (additive) and '**Luong attention**' (multiplicative) are the two classic RNN-era variants. You'll still see them in textbooks. When someone says '**Attention Is All You Need**' or just '**the transformer paper**', they mean Vaswani et al., 2017. People joke about the title endlessly; dozens of later papers are called 'X Is All You Need'."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Attention keeps a representation of every input token and lets the decoder look back at all of them.",
+            "Recipe: score every position → softmax into weights summing to 1 → weighted blend → a custom context for this step.",
+            "It's a soft, differentiable lookup, so what to look at is learned, not programmed.",
+            "Attention fixed the bottleneck, but bolted onto RNNs it was still sequential.",
+            "2017: 'Attention Is All You Need' (Vaswani et al., Google) dropped RNNs entirely, and the transformer was born.",
+            "Attention weights show information flow, not a complete explanation of a decision."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Attention",
+          "definition": "A mechanism that lets a model compute, at each step, a weighted blend of all relevant positions, focusing more on the ones that matter now."
+        },
+        {
+          "term": "Attention weights",
+          "definition": "The numbers (positive, summing to 1) that say how much each position contributes to the current step."
+        },
+        {
+          "term": "Softmax",
+          "definition": "A function that turns any list of scores into positive weights that add up to 1, emphasising the largest scores."
+        },
+        {
+          "term": "Alignment",
+          "definition": "In translation, which source words correspond to which target words. Attention learns it implicitly. (Not to be confused with 'AI alignment' in Module 6.)"
+        },
+        {
+          "term": "Soft lookup",
+          "definition": "Retrieving a weighted blend of all stored values according to how well each key matches, instead of one exact match."
+        },
+        {
+          "term": "Differentiable",
+          "definition": "Smooth enough that gradients can flow through it, so its behaviour can be learned with backpropagation."
+        },
+        {
+          "term": "Transformer",
+          "definition": "The 2017 neural architecture built entirely from attention plus simple feed-forward layers, with no recurrence. It is the basis of all modern LLMs."
+        },
+        {
+          "term": "“Attention Is All You Need”",
+          "definition": "The 2017 Google paper by Vaswani et al. that introduced the transformer."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Attention in transformers, step-by-step (Deep Learning Chapter 6)",
+          "url": "https://www.youtube.com/watch?v=eMlx5fFNoYc",
+          "kind": "video",
+          "source": "3Blue1Brown",
+          "minutes": 26,
+          "note": "The best visual intuition for attention anywhere. Watch the first half now and the rest after Lesson 3."
+        },
+        {
+          "title": "Neural Machine Translation by Jointly Learning to Align and Translate",
+          "url": "https://arxiv.org/abs/1409.0473",
+          "kind": "paper",
+          "source": "Bahdanau, Cho & Bengio (2014)",
+          "minutes": 15,
+          "note": "The paper that introduced attention. Skim the abstract and look at the alignment heatmaps near the end."
+        },
+        {
+          "title": "Attention Is All You Need",
+          "url": "https://arxiv.org/abs/1706.03762",
+          "kind": "paper",
+          "source": "Vaswani et al. (2017)",
+          "minutes": 20,
+          "note": "The transformer paper. Read the abstract and Figure 1, so you know what everyone is referencing."
+        },
+        {
+          "title": "Attention? Attention!",
+          "url": "https://lilianweng.github.io/posts/2018-06-24-attention/",
+          "kind": "article",
+          "source": "Lilian Weng",
+          "minutes": 30,
+          "note": "A thorough tour of attention variants, from Bahdanau to the transformer."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m05-l2-q1",
+          "type": "single",
+          "question": "What problem did Bahdanau-style attention solve first?",
+          "options": [
+            "The lack of GPUs for training",
+            "The fixed-size context-vector bottleneck in seq2seq models",
+            "The need for tokenisation",
+            "Hallucinations in chatbots"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Attention let the decoder look back at all encoder states instead of one compressed vector. It didn't remove RNNs' sequential nature (the transformer did that later). Tokenisation and hallucinations are unrelated."
+        },
+        {
+          "id": "m05-l2-q2",
+          "type": "single",
+          "question": "Why is attention called a 'soft' lookup?",
+          "options": [
+            "It runs on cheaper hardware",
+            "It returns a weighted blend of all values instead of one exact match",
+            "It ignores rare words",
+            "It only works on short sentences"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "'Soft' means every key matches somewhat, and the result blends all values by match strength. That smoothness makes it trainable with gradients. It has nothing to do with hardware, rare words or length limits."
+        },
+        {
+          "id": "m05-l2-q3",
+          "type": "truefalse",
+          "question": "In the original 2017 transformer, attention was added on top of an LSTM network.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. The whole point of 'Attention Is All You Need' was to drop recurrence (RNNs/LSTMs) and convolutions entirely. Attention bolted onto LSTMs was the 2014–2016 approach."
+        },
+        {
+          "id": "m05-l2-q4",
+          "type": "single",
+          "question": "A teammate shows an attention heatmap and says: 'See, this proves the model decided because of word X.' What's the best response?",
+          "options": [
+            "Agree: attention weights are a complete explanation of model decisions",
+            "Point out that attention weights show information flow but aren't a reliable full explanation of why the model decided",
+            "Say attention heatmaps are random and meaningless",
+            "Say only RNNs have interpretable attention"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Attention maps are informative but not proof of causation. Research ('Attention is not Explanation', 2019) showed different weightings can give the same output. They're not meaningless either; they're one partial clue."
+        },
+        {
+          "id": "m05-l2-q5",
+          "type": "multi",
+          "question": "Which steps are part of computing attention for one step? (Select all that apply.)",
+          "options": [
+            "Score each position's relevance",
+            "Apply softmax so the weights sum to 1",
+            "Take a weighted sum of the representations",
+            "Delete all positions except the highest-scoring one"
+          ],
+          "answer": [
+            0,
+            1,
+            2
+          ],
+          "explanation": "Score → softmax → weighted blend. Nothing is deleted: low-weight positions still contribute a little. Keeping only the top one would be a hard lookup, which isn't differentiable."
+        }
+      ]
+    },
+    {
+      "id": "m05-l3",
+      "title": "Self-Attention: Queries, Keys and Values",
+      "subtitle": "Every token asks a question, advertises what it has, and shares what it knows, all at once.",
+      "minutes": 30,
+      "objectives": [
+        "Explain self-attention as tokens in the same sequence attending to each other",
+        "Describe the roles of Query, Key and Value vectors with an intuitive analogy",
+        "Walk through the full self-attention recipe, including the scaling step",
+        "Explain why self-attention is parallel (good) and quadratic in length (expensive)"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Read this: 'The **animal** didn't cross the street because **it** was too tired.' You instantly know 'it' means the animal. Change one word ('…because it was too **wide**') and 'it' becomes the street.\n\nTo get this right, the representation of 'it' has to pull in information from other words *in the same sentence*. That is **self-attention**: not a decoder looking back at an encoder, but every token in a sequence attending to every other token in that same sequence. It's the heart of every transformer."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The networking event",
+          "text": "Imagine every token is a person at a networking event, and each person carries three things:\n\n**Query (Q)**: the question they're asking the room ('I'm a pronoun, who's the noun I refer to?').\n**Key (K)**: their name badge, advertising what they offer ('I'm a singular animal noun').\n**Value (V)**: the information they actually hand over if you talk to them ('details about this animal').\n\nEveryone compares their question with everyone's badge, spends time with the best matches, and leaves with a mix of what those people shared."
+        },
+        {
+          "type": "heading",
+          "text": "Three vectors per token"
+        },
+        {
+          "type": "text",
+          "text": "Each token starts as an embedding (Module 4). The model multiplies that embedding by three different **learned weight matrices** to get three new vectors: a **query**, a **key** and a **value**.\n\nThe weights that produce them are learned during training, like any other parameter. Nobody tells the model what a 'question' or a 'badge' should be; useful patterns emerge because they help predict text."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Vector",
+            "Plain-English role",
+            "Search-engine analogy"
+          ],
+          "rows": [
+            [
+              "Query (Q)",
+              "What am I looking for?",
+              "The text you type in the search box"
+            ],
+            [
+              "Key (K)",
+              "What do I contain? How should others find me?",
+              "The title or tags of each page"
+            ],
+            [
+              "Value (V)",
+              "What do I contribute if I'm chosen?",
+              "The actual content of the page"
+            ]
+          ]
+        },
+        {
+          "type": "steps",
+          "title": "Self-attention, step by step (for every token at once)",
+          "steps": [
+            {
+              "title": "1. Project",
+              "text": "Turn each token's embedding into a query, a key and a value using three learned weight matrices."
+            },
+            {
+              "title": "2. Score every pair",
+              "text": "For token A, take the dot product of A's query with every token's key, A's own included. High score = 'your badge matches my question'."
+            },
+            {
+              "title": "3. Scale",
+              "text": "Divide the scores by the square root of the key length (√64 = 8 in the original paper). This keeps the numbers from getting so large that softmax becomes all-or-nothing and learning stalls."
+            },
+            {
+              "title": "4. Softmax",
+              "text": "Turn each token's row of scores into weights that sum to 1."
+            },
+            {
+              "title": "5. Blend the values",
+              "text": "Each token's output is the weighted sum of all tokens' **values**. 'it' now carries a lot of 'animal' in it."
+            },
+            {
+              "title": "6. Result",
+              "text": "Every token gets a new, context-enriched vector. It's the same length as before, but now informed by its neighbours."
+            }
+          ]
+        },
+        {
+          "type": "diagram",
+          "kind": "graph",
+          "title": "What 'it' attends to",
+          "caption": "The query of 'it' matches the key of 'animal' strongly, so the new vector for 'it' is mostly built from animal's value. Weights are illustrative.",
+          "height": 60,
+          "nodes": [
+            {
+              "id": "animal",
+              "label": "animal",
+              "x": 8,
+              "y": 15
+            },
+            {
+              "id": "cross",
+              "label": "cross",
+              "x": 30,
+              "y": 15
+            },
+            {
+              "id": "street",
+              "label": "street",
+              "x": 52,
+              "y": 15
+            },
+            {
+              "id": "tired",
+              "label": "tired",
+              "x": 74,
+              "y": 15
+            },
+            {
+              "id": "it",
+              "label": "it",
+              "sub": "query: who am I?",
+              "x": 41,
+              "y": 80
+            }
+          ],
+          "edges": [
+            {
+              "from": "animal",
+              "to": "it",
+              "label": "0.62"
+            },
+            {
+              "from": "cross",
+              "to": "it",
+              "label": "0.04",
+              "dashed": true
+            },
+            {
+              "from": "street",
+              "to": "it",
+              "label": "0.09",
+              "dashed": true
+            },
+            {
+              "from": "tired",
+              "to": "it",
+              "label": "0.15"
+            }
+          ]
+        },
+        {
+          "type": "scatter",
+          "title": "Queries meet keys in a shared space",
+          "caption": "A cartoon 2D view. Self-attention scores are high when a query points the same way as a key. Here the query of 'it' lands close to the key of 'animal' and far from 'street'.",
+          "xLabel": "Learned dimension 1",
+          "yLabel": "Learned dimension 2",
+          "points": [
+            {
+              "label": "Q: it",
+              "x": 6,
+              "y": 6,
+              "group": "query"
+            },
+            {
+              "label": "K: animal",
+              "x": 7,
+              "y": 7.5,
+              "group": "key"
+            },
+            {
+              "label": "K: tired",
+              "x": 4,
+              "y": 3,
+              "group": "key"
+            },
+            {
+              "label": "K: street",
+              "x": -6,
+              "y": 2,
+              "group": "key"
+            },
+            {
+              "label": "K: cross",
+              "x": -3,
+              "y": -6,
+              "group": "key"
+            },
+            {
+              "label": "K: the",
+              "x": 1,
+              "y": -8,
+              "group": "key"
+            }
+          ],
+          "arrows": [
+            {
+              "from": "Q: it",
+              "to": "K: animal"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "This is how 'bank' gets its meaning",
+          "text": "In Module 4 you learned that **contextual embeddings** give 'bank' different vectors in 'river bank' and 'bank account'. Self-attention is the mechanism that does it. The vector for 'bank' pulls in value information from 'river' or from 'account', and comes out shifted toward the right meaning. Stack dozens of these layers and the vectors become very rich descriptions of each token in context."
+        },
+        {
+          "type": "heading",
+          "text": "The attention matrix: every pair, at once"
+        },
+        {
+          "type": "text",
+          "text": "With n tokens, every token scores every token, which gives an **n × n grid** of scores called the **attention matrix**. All of these scores are just big matrix multiplications, the exact operation GPUs are built for.\n\nThis is the transformer's huge win over RNNs: nothing waits on anything else, so the whole sequence is processed **in parallel**. Any two tokens are also only **one hop** apart, however far apart they sit in the text, which fixes fading memory."
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "The price tag: quadratic cost",
+          "text": "An n × n grid means work and memory grow with the **square** of the length. 1,000 tokens means a million scores per head per layer. 100,000 tokens means ten billion. Double the input and the attention work quadruples. Keep this in mind; it's why long context is expensive (Lesson 6)."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m05-l3-c1",
+            "type": "single",
+            "question": "In self-attention, what decides HOW MUCH token A draws from token B?",
+            "options": [
+              "How close A and B are in the sentence",
+              "How well A's query matches B's key",
+              "How large B's value vector is",
+              "Whether B appears in the vocabulary more often"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "The weight comes from comparing A's query with B's key (dot product → scale → softmax). The value is *what* gets passed along once the weight is decided. Distance matters only through positional information (next lesson), and word frequency plays no direct role."
+          }
+        },
+        {
+          "type": "order",
+          "title": "Order the self-attention recipe",
+          "prompt": "Put the self-attention steps in order.",
+          "items": [
+            "Project each embedding into query, key and value vectors",
+            "Compute dot products of each query with all keys",
+            "Scale the scores by the square root of the key size",
+            "Apply softmax to get weights",
+            "Take the weighted sum of value vectors"
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Causal (masked) self-attention"
+        },
+        {
+          "type": "text",
+          "text": "There's one twist for models that *generate* text, like GPT and Claude. When predicting the next token, a token must not peek at tokens that come after it; that would be cheating. So they use a **causal mask**: each token can attend only to itself and to earlier tokens. In the grid, everything above the diagonal is blanked out before softmax.\n\nModels that only *read* text, like BERT, can let every token see both left and right. Lesson 5 is built around this difference."
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Bidirectional self-attention",
+            "points": [
+              "Every token sees all tokens, left and right",
+              "Great for understanding a complete text",
+              "Used by encoders (BERT)",
+              "Can't be used directly for left-to-right generation"
+            ]
+          },
+          "right": {
+            "title": "Causal (masked) self-attention",
+            "points": [
+              "Each token sees only itself and earlier tokens",
+              "Matches how text is generated",
+              "Used by decoders (GPT, Claude, Llama)",
+              "Makes caching past work possible (Lesson 6)"
+            ]
+          }
+        },
+        {
+          "type": "reflect",
+          "prompt": "Take 'I saw the man with the telescope.' Two readings: I used the telescope, or the man had it. How might self-attention represent each reading? Why might the model still be unsure?",
+          "answer": "In one reading, 'with' and 'telescope' attach to 'saw' (the instrument of seeing). In the other they attach to 'man'. Attention can express either by having 'telescope' or 'with' attend mainly to 'saw' or mainly to 'man'. Because the weights are soft, the model can **hedge**, blending both, until later context ('…he was holding') settles it. That softness is a feature: language is often ambiguous, and committing too early would cause errors."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "People say '**QKV**' as one word ('the QKV projections'). '**Scaled dot-product attention**' is the formal name for the recipe above. '**Attention matrix**' or '**attention pattern**' is the n × n grid of weights. '**Causal mask**' or '**causal attention**' means no peeking at future tokens, and '**causal LM**' is a model trained that way. When engineers complain that '**attention is O(n²)**', they mean the quadratic cost. 3Blue1Brown's line that tokens 'talk to each other' in attention is widely quoted."
+        },
+        {
+          "type": "flashcards",
+          "title": "QKV in your pocket",
+          "cards": [
+            {
+              "front": "Query",
+              "back": "A token's 'what am I looking for?' vector. It's compared against every key."
+            },
+            {
+              "front": "Key",
+              "back": "A token's 'here's what I contain' vector, the thing queries match against."
+            },
+            {
+              "front": "Value",
+              "back": "A token's 'here's what I contribute' vector. It gets blended into the output according to the weights."
+            },
+            {
+              "front": "Why scale by √d?",
+              "back": "To stop dot products growing so large that softmax becomes extreme and gradients vanish."
+            },
+            {
+              "front": "Causal mask",
+              "back": "Blocks attention to future tokens so a generator can't cheat."
+            },
+            {
+              "front": "Cost of self-attention",
+              "back": "Quadratic in sequence length: n tokens → n × n scores."
+            }
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Self-attention: every token in a sequence attends to every other token in the same sequence.",
+            "Each token gets a Query (what I want), a Key (what I offer) and a Value (what I give), from learned weight matrices.",
+            "Recipe: Q·K scores → scale by √d → softmax → weighted sum of V.",
+            "The output is a context-enriched vector per token. This is how contextual embeddings arise.",
+            "All pairs are computed in parallel, which suits GPUs, and any two tokens are one hop apart.",
+            "Cost grows quadratically with length. Generators use a causal mask so tokens can't see the future."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Self-attention",
+          "definition": "Attention where the tokens of one sequence attend to each other, so each token's representation absorbs relevant context from the rest."
+        },
+        {
+          "term": "Query (Q)",
+          "definition": "A vector computed from a token that represents what that token is looking for in other tokens."
+        },
+        {
+          "term": "Key (K)",
+          "definition": "A vector computed from a token that represents what it offers, so queries can match against it."
+        },
+        {
+          "term": "Value (V)",
+          "definition": "A vector computed from a token holding the information it passes on when other tokens attend to it."
+        },
+        {
+          "term": "Scaled dot-product attention",
+          "definition": "The transformer's attention formula: query·key scores, divided by √(key size), softmaxed, then used to weight the values."
+        },
+        {
+          "term": "Attention matrix",
+          "definition": "The n × n grid of attention weights showing how much each token attends to every other token."
+        },
+        {
+          "term": "Causal mask",
+          "definition": "A rule that blocks each token from attending to later tokens. Used in text-generating (decoder) models."
+        },
+        {
+          "term": "Quadratic complexity",
+          "definition": "Cost that grows with the square of input length. Self-attention's main scaling weakness."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Attention in transformers, step-by-step (Deep Learning Chapter 6)",
+          "url": "https://www.youtube.com/watch?v=eMlx5fFNoYc",
+          "kind": "video",
+          "source": "3Blue1Brown",
+          "minutes": 26,
+          "note": "Animated queries, keys and values, including the 'adjectives updating nouns' example and the causal mask."
+        },
+        {
+          "title": "The Illustrated Transformer",
+          "url": "https://jalammar.github.io/illustrated-transformer/",
+          "kind": "article",
+          "source": "Jay Alammar",
+          "minutes": 30,
+          "note": "The classic visual explainer. Its 'Self-Attention in Detail' section matches this lesson step by step."
+        },
+        {
+          "title": "Transformer Explainer (interactive)",
+          "url": "https://poloclub.github.io/transformer-explainer/",
+          "kind": "interactive",
+          "source": "Georgia Tech Polo Club",
+          "minutes": 20,
+          "note": "Type your own text into a live GPT-2 and watch the Q, K, V and attention weights being computed in your browser."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m05-l3-q1",
+          "type": "single",
+          "question": "In the search-engine analogy for self-attention, the Value corresponds to…",
+          "options": [
+            "The text you type into the search box",
+            "The page title used for matching",
+            "The actual content of the page you get back",
+            "The ranking algorithm"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "Query = what you type, Key = the title or tags used for matching, Value = the content returned. The 'ranking' is the softmaxed query–key scores, not a vector."
+        },
+        {
+          "id": "m05-l3-q2",
+          "type": "truefalse",
+          "question": "Query, key and value vectors are computed with fixed formulas designed by hand by the transformer's authors.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. They come from learned weight matrices tuned during training. The 'question / badge / content' story is our interpretation of what they end up doing."
+        },
+        {
+          "id": "m05-l3-q3",
+          "type": "single",
+          "question": "Why do transformers train much faster than RNNs on long sequences?",
+          "options": [
+            "They have fewer parameters",
+            "Self-attention computes all token pairs in parallel as matrix multiplications, instead of stepping through tokens one by one",
+            "They skip the training phase",
+            "They only look at the last token"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Parallelism is the key. Transformers often have *more* parameters, they still need training, and they look at all tokens, not just the last."
+        },
+        {
+          "id": "m05-l3-q4",
+          "type": "single",
+          "question": "You increase a prompt from 2,000 to 8,000 tokens. Roughly how does the raw attention work change?",
+          "options": [
+            "It stays the same",
+            "About 4× more",
+            "About 16× more",
+            "About 2× more"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "Attention is quadratic: 4× the length gives 4² = 16× the pairwise scores. In practice, total model cost grows less dramatically, because other parts scale linearly, but the attention part grows quadratically."
+        },
+        {
+          "id": "m05-l3-q5",
+          "type": "single",
+          "question": "What does the causal mask do?",
+          "options": [
+            "Hides rare words from the model",
+            "Prevents each token from attending to tokens that come after it",
+            "Removes the scaling step",
+            "Masks out 15% of tokens for the model to guess"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "The causal mask blocks attention to future positions, which is essential for left-to-right generators. Masking 15% of tokens to guess is BERT's training objective (Lesson 5), which is a different idea."
+        }
+      ]
+    },
+    {
+      "id": "m05-l4",
+      "title": "Multi-Head Attention, Positions and the Transformer Block",
+      "subtitle": "Assemble the full machine: many attention heads, a sense of word order, and a stackable block.",
+      "minutes": 30,
+      "objectives": [
+        "Explain why transformers use many attention heads in parallel",
+        "Explain why attention needs positional information, and name the main schemes (sinusoidal, learned, RoPE)",
+        "Describe the transformer block: attention + feed-forward, with residual connections and normalisation",
+        "Read model specs like '80 layers, 64 heads, d_model 8192' and know what they mean"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "You now know self-attention. But a single attention operation can capture only one 'kind' of looking-around at a time, and on its own it has no idea what order the words are in. The 2017 paper solved both problems and wrapped everything in a neat, repeatable **block**. Stack that block dozens of times and you have a GPT.\n\nThis lesson assembles the full machine."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "A panel of specialist editors",
+          "text": "Hand the same sentence to eight editors at once. One tracks grammar (which verb goes with which subject). One tracks who 'he' and 'it' refer to. One watches the previous word. One looks for quotes and brackets. Each writes notes in parallel, then the notes are combined into one report.\n\nThat's **multi-head attention**: several attention mechanisms (heads) working side by side, each free to learn a different kind of relationship."
+        },
+        {
+          "type": "heading",
+          "text": "Multi-head attention"
+        },
+        {
+          "type": "text",
+          "text": "Instead of one big attention operation, the model runs **h smaller ones in parallel**. Each head has its own query, key and value weights. In the original transformer, the 512-number token vectors were split across **8 heads of 64** numbers each. Each head computes its own attention pattern, the head outputs are **concatenated** back to 512, and a final learned projection mixes them.\n\nThe total cost is about the same as one big head, but you get eight different 'views' of the sentence."
+        },
+        {
+          "type": "diagram",
+          "kind": "hub",
+          "title": "Many heads, one token",
+          "caption": "Different heads in the same layer often specialise. Labels are typical patterns found by researchers, not guaranteed roles.",
+          "center": "Token: “it”",
+          "items": [
+            {
+              "label": "Head A",
+              "sub": "looks at the previous token"
+            },
+            {
+              "label": "Head B",
+              "sub": "finds the noun 'it' refers to"
+            },
+            {
+              "label": "Head C",
+              "sub": "links verbs to their subjects"
+            },
+            {
+              "label": "Head D",
+              "sub": "copies patterns seen earlier"
+            },
+            {
+              "label": "Head E",
+              "sub": "tracks quotes and brackets"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Induction heads: a famous discovery",
+          "text": "Anthropic's interpretability team (2022) described **induction heads**: pairs of heads that spot 'A B … A' and predict 'B' next. In effect, 'last time this token appeared, it was followed by that, so copy it'. They're thought to be a key mechanism behind **in-context learning**, the ability to pick up a pattern from examples in the prompt. A caveat: many heads aren't cleanly interpretable, and some can be removed with little effect."
+        },
+        {
+          "type": "heading",
+          "text": "Positional encoding: where am I in the sentence?"
+        },
+        {
+          "type": "text",
+          "text": "Here's a surprising fact. Plain attention is **order-blind**. It compares every token with every other token, but nothing in Q·K says who came first. 'Dog bites man' and 'man bites dog' would contain the same set of tokens and produce the same comparisons.\n\nThe fix is to **inject position information** into the token representations so the model can tell first from fifth, and nearby from far away."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Scheme",
+            "Idea",
+            "Used by"
+          ],
+          "rows": [
+            [
+              "Sinusoidal (2017)",
+              "Add a fixed pattern of sine/cosine waves of different frequencies to each position",
+              "Original transformer"
+            ],
+            [
+              "Learned absolute",
+              "Learn one vector per position slot (1, 2, 3 … up to a max) and add it to the embedding",
+              "BERT, GPT-2"
+            ],
+            [
+              "RoPE (rotary, 2021)",
+              "Rotate query and key vectors by an angle that depends on position, so their match depends on *relative* distance",
+              "Llama, Qwen, Mistral, DeepSeek and most modern open LLMs"
+            ],
+            [
+              "ALiBi (2021)",
+              "No position vectors. Instead, penalise attention scores in proportion to distance",
+              "BLOOM, MPT"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "RoPE as clock hands",
+          "text": "Imagine every token's query and key is a clock hand, rotated a little more for each position. When two hands are compared, what matters is the **angle between them**, which depends on how far apart the tokens are, not where they sit absolutely. That's the intuition behind **Rotary Position Embedding (RoPE)**, from Jianlin Su and colleagues. It's also why you'll hear about tricks like 'RoPE scaling' (e.g. YaRN) for stretching a model's context window beyond what it was trained on."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m05-l4-c1",
+            "type": "single",
+            "question": "Why does a transformer need positional encoding at all?",
+            "options": [
+              "Because attention by itself treats the input as an unordered set, with no notion of word order",
+              "To reduce the number of parameters",
+              "To translate between languages",
+              "Because GPUs require position numbers"
+            ],
+            "answer": [
+              0
+            ],
+            "explanation": "Attention compares every token with every other token, but nothing in that comparison encodes order. Position signals restore it. Positional encoding isn't about saving parameters, translating, or a hardware requirement."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "The transformer block"
+        },
+        {
+          "type": "text",
+          "text": "A transformer is a stack of identical **blocks** (also called layers). Each block does two things, in a rhythm Andrej Karpathy describes as '**communicate, then compute**':\n\n**1. Multi-head attention (communicate)**: tokens exchange information with each other.\n**2. Feed-forward network (compute)**: each token, on its own, goes through a small two-layer neural network, an MLP. This is where much of the per-token 'thinking' happens.\n\nEach step is wrapped with two helpers: a **residual connection** and **layer normalisation**."
+        },
+        {
+          "type": "diagram",
+          "kind": "stack",
+          "title": "Inside a decoder-style transformer (GPT-like)",
+          "caption": "The middle block is repeated N times: 12 in GPT-2 small, 96 in GPT-3, 80 in Llama 3 70B.",
+          "items": [
+            {
+              "label": "Tokens → embeddings",
+              "sub": "plus position information"
+            },
+            {
+              "label": "LayerNorm",
+              "sub": "keep numbers in a healthy range"
+            },
+            {
+              "label": "Multi-head attention",
+              "sub": "tokens communicate (causal mask)"
+            },
+            {
+              "label": "+ Residual",
+              "sub": "add result back to the stream"
+            },
+            {
+              "label": "LayerNorm → Feed-forward",
+              "sub": "each token 'thinks' alone (MLP)"
+            },
+            {
+              "label": "+ Residual  (× N blocks)",
+              "sub": "repeat the block many times"
+            },
+            {
+              "label": "Output head → softmax",
+              "sub": "probabilities for the next token"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "**Residual connections** mean each block *adds* its result to its input instead of replacing it. Think of a **residual stream**: a highway running through the whole model, with each block reading from it and writing small updates back. This makes very deep stacks trainable (it fights vanishing gradients) and lets information pass through layers that have nothing useful to add.\n\n**Layer normalisation** (LayerNorm, or its cheaper cousin **RMSNorm** in Llama-style models) rescales the numbers so they don't drift too large or too small as they flow through dozens of layers."
+        },
+        {
+          "type": "barchart",
+          "title": "Where the parameters live (GPT-3, 175B)",
+          "caption": "In each block the feed-forward network has about twice the parameters of attention. Token embeddings are under 1%. Research suggests these MLPs store much of the model's factual knowledge.",
+          "unit": "% of parameters",
+          "bars": [
+            {
+              "label": "Feed-forward (MLP)",
+              "value": 66
+            },
+            {
+              "label": "Attention (Q,K,V,out)",
+              "value": 33
+            },
+            {
+              "label": "Token embeddings",
+              "value": 0.4
+            },
+            {
+              "label": "Norms, biases etc.",
+              "value": 0.1
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Model",
+            "Layers",
+            "Model width (d_model)",
+            "Heads",
+            "Parameters"
+          ],
+          "rows": [
+            [
+              "Original Transformer base (2017)",
+              "6 enc + 6 dec",
+              "512",
+              "8",
+              "~65M"
+            ],
+            [
+              "GPT-2 small (2019)",
+              "12",
+              "768",
+              "12",
+              "124M"
+            ],
+            [
+              "GPT-3 (2020)",
+              "96",
+              "12,288",
+              "96",
+              "175B"
+            ],
+            [
+              "Llama 3 70B (2024)",
+              "80",
+              "8,192",
+              "64 (8 key/value groups)",
+              "70B"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Decoding a model card",
+          "text": "When a model card says '**80 layers, hidden size 8192, 64 attention heads, 8 KV heads, RoPE, SwiGLU, RMSNorm**', you can now read it. 80 stacked blocks. Each token carried as 8,192 numbers. 64 heads per attention layer, sharing 8 sets of keys and values (a memory trick you'll meet in Lesson 6). Rotary positions. **SwiGLU**, a popular activation design for the feed-forward part. RMSNorm for normalisation."
+        },
+        {
+          "type": "order",
+          "title": "Follow one token through a block",
+          "prompt": "Put the operations inside one modern (pre-norm) transformer block in order.",
+          "items": [
+            "Read the token's vector from the residual stream",
+            "Normalise it (LayerNorm/RMSNorm)",
+            "Multi-head attention mixes in information from other tokens",
+            "Add the attention output back to the residual stream",
+            "Normalise, then pass through the feed-forward network",
+            "Add the feed-forward output back to the residual stream"
+          ]
+        },
+        {
+          "type": "match",
+          "title": "Component → job",
+          "pairs": [
+            {
+              "left": "Multi-head attention",
+              "right": "Tokens exchange information, several relationship types at once"
+            },
+            {
+              "left": "Feed-forward network",
+              "right": "Per-token processing; stores much of the knowledge"
+            },
+            {
+              "left": "Residual connection",
+              "right": "Adds each layer's output to its input so deep stacks train well"
+            },
+            {
+              "left": "Layer normalisation",
+              "right": "Keeps activations in a stable numeric range"
+            },
+            {
+              "left": "Positional encoding",
+              "right": "Tells the model where each token sits in the sequence"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Play with a real one",
+          "text": "Two free interactive tools make this concrete. **Transformer Explainer** (Georgia Tech) runs GPT-2 in your browser so you can watch each block. Brendan Bycroft's **LLM Visualization** is a 3D walk-through of every matrix in a small GPT. Spend ten minutes clicking around; it's worth an hour of reading."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Why might it help that the same block design is repeated dozens of times, rather than designing each layer differently?",
+          "answer": "Uniformity makes the model **simple to scale**: to grow it, add more blocks or widen them, with no redesign. It also suits hardware, because identical operations can be optimised once and run efficiently everywhere. And with the residual stream, each layer can specialise naturally during training. Early layers tend to handle local syntax, middle layers meaning and relationships, later layers preparing the prediction. Nobody has to hand-design those roles; they emerge. That simplicity is a big reason transformers scaled from 65M to trillions of parameters."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "'**Layers**' and '**blocks**' are used interchangeably. '**Heads**' are attention heads, and '**d_model**' or '**hidden size**' is the width of the token vectors. The '**residual stream**' is the interpretability crowd's favourite term. '**MLP**' and '**FFN**' both mean the feed-forward part. '**Pre-norm vs post-norm**' is about where LayerNorm sits (modern models use pre-norm). '**RoPE**' is pronounced 'rope'. When someone says a model is '**just a stack of transformer blocks**', this lesson is what they mean."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Multi-head attention runs several attention heads in parallel, each learning different relationships, then combines them.",
+            "Attention is order-blind, so position must be injected: sinusoidal (2017), learned (BERT/GPT-2), RoPE (most modern LLMs), ALiBi.",
+            "A transformer block = attention (communicate) + feed-forward MLP (compute), each with a residual connection and normalisation.",
+            "The residual stream is the information highway that every block reads from and writes to.",
+            "The feed-forward layers hold about two-thirds of the parameters and much of the stored knowledge.",
+            "Models scale by stacking more blocks and widening them: 6 layers in 2017, about 100 today."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Multi-head attention",
+          "definition": "Running several independent attention operations (heads) in parallel and combining their outputs, so different relationships can be captured at once."
+        },
+        {
+          "term": "Attention head",
+          "definition": "One attention mechanism with its own query/key/value weights. Each layer has many."
+        },
+        {
+          "term": "Positional encoding",
+          "definition": "Information added to tokens so the model knows their order, because attention alone is order-blind."
+        },
+        {
+          "term": "RoPE (Rotary Position Embedding)",
+          "definition": "A positional scheme that rotates queries and keys by position-dependent angles, so attention depends on relative distance. Used by most modern LLMs."
+        },
+        {
+          "term": "Transformer block (layer)",
+          "definition": "The repeating unit of a transformer: multi-head attention plus a feed-forward network, each with residual connections and normalisation."
+        },
+        {
+          "term": "Feed-forward network (FFN/MLP)",
+          "definition": "A small neural network applied to each token separately inside every block. It holds most of the parameters."
+        },
+        {
+          "term": "Residual connection",
+          "definition": "Adding a layer's output to its input instead of replacing it, which keeps very deep networks trainable."
+        },
+        {
+          "term": "Residual stream",
+          "definition": "The running vector for each token that flows through all blocks, with each block reading from and adding to it."
+        },
+        {
+          "term": "Layer normalisation",
+          "definition": "Rescaling activations to a stable range at each layer (LayerNorm, or the simpler RMSNorm)."
+        },
+        {
+          "term": "d_model (hidden size)",
+          "definition": "The number of values used to represent each token inside the model, e.g. 12,288 in GPT-3."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Transformers, the tech behind LLMs (Deep Learning Chapter 5)",
+          "url": "https://www.youtube.com/watch?v=wjZofJX0v4M",
+          "kind": "video",
+          "source": "3Blue1Brown",
+          "minutes": 27,
+          "note": "The big-picture tour of a GPT: embeddings, blocks, and the final softmax over next tokens."
+        },
+        {
+          "title": "The Illustrated Transformer",
+          "url": "https://jalammar.github.io/illustrated-transformer/",
+          "kind": "article",
+          "source": "Jay Alammar",
+          "minutes": 30,
+          "note": "See the 'multi-headed' beast, positional encoding and residuals drawn out clearly."
+        },
+        {
+          "title": "LLM Visualization",
+          "url": "https://bbycroft.net/llm",
+          "kind": "interactive",
+          "source": "Brendan Bycroft",
+          "minutes": 25,
+          "note": "A stunning 3D walk-through of every step inside a small GPT. You'll see each block in this lesson."
+        },
+        {
+          "title": "Transformer Explainer",
+          "url": "https://poloclub.github.io/transformer-explainer/",
+          "kind": "interactive",
+          "source": "Georgia Tech Polo Club",
+          "minutes": 15,
+          "note": "Click into a block and expand multi-head attention and the MLP for a real GPT-2."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m05-l4-q1",
+          "type": "single",
+          "question": "What is the main benefit of having multiple attention heads?",
+          "options": [
+            "It makes the model order-aware",
+            "Different heads can learn different kinds of relationships in parallel",
+            "It removes the need for a feed-forward network",
+            "It makes attention linear instead of quadratic"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Heads specialise in different relationships (previous token, coreference, syntax…). Order comes from positional encoding, the FFN is still needed, and multiple heads don't change the quadratic cost."
+        },
+        {
+          "id": "m05-l4-q2",
+          "type": "single",
+          "question": "Without positional information, what would a transformer struggle with?",
+          "options": [
+            "Telling 'dog bites man' apart from 'man bites dog'",
+            "Handling words it has never seen",
+            "Running on a GPU",
+            "Producing probabilities"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "Attention alone sees the same set of tokens and comparisons regardless of order. Unknown words are handled by tokenisation, and GPU use and probability outputs don't depend on position signals."
+        },
+        {
+          "id": "m05-l4-q3",
+          "type": "multi",
+          "question": "Which components are found in a standard transformer block? (Select all that apply.)",
+          "options": [
+            "Multi-head self-attention",
+            "Feed-forward network (MLP)",
+            "Residual connections",
+            "A recurrent LSTM cell"
+          ],
+          "answer": [
+            0,
+            1,
+            2
+          ],
+          "explanation": "Attention + FFN + residuals (+ normalisation) make up the block. LSTMs are exactly what transformers removed."
+        },
+        {
+          "id": "m05-l4-q4",
+          "type": "truefalse",
+          "question": "In large GPT-style models, most parameters sit in the attention layers rather than the feed-forward layers.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. The feed-forward MLPs hold roughly two-thirds of the parameters in a typical block. Attention is about one-third, and embeddings are a small fraction in huge models."
+        },
+        {
+          "id": "m05-l4-q5",
+          "type": "single",
+          "question": "A model card lists 'RoPE'. What does that tell you?",
+          "options": [
+            "The model uses reinforcement learning",
+            "The model encodes token positions by rotating query/key vectors, so attention depends on relative distance",
+            "The model has a retrieval component",
+            "The model was trained on a rope-shaped GPU cluster"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "RoPE = Rotary Position Embedding, the dominant positional scheme in modern open LLMs. It has nothing to do with RL or retrieval."
+        }
+      ]
+    },
+    {
+      "id": "m05-l5",
+      "title": "Encoder vs Decoder: BERT, GPT and T5",
+      "subtitle": "One architecture, three family trees, and why the decoder branch ate the world.",
+      "minutes": 30,
+      "objectives": [
+        "Distinguish encoder-only, decoder-only and encoder–decoder transformers",
+        "Explain the training objectives: masked language modelling, next-token prediction, text-to-text",
+        "Place famous models (BERT, GPT, Claude, Llama, T5, Whisper) in the right family",
+        "Explain why decoder-only won for chat LLMs, and where encoders still rule"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "The 2017 transformer had two halves: an **encoder** that read the source sentence and a **decoder** that wrote the translation. Within about 18 months, researchers had split it apart. In 2018 Google kept only the encoder and made **BERT**. OpenAI kept only the decoder and made **GPT**. In 2019 Google kept both and made **T5**.\n\nThese three branches are still the map of the field. When an engineer says 'that's an encoder model', they're telling you a lot about what it can and can't do."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Critic, novelist, interpreter",
+          "text": "**The encoder is a critic.** It reads the whole book, flipping back and forth freely, and produces a deep understanding of it. It doesn't write books.\n\n**The decoder is a novelist.** It writes strictly left to right and can't peek at pages it hasn't written yet, but it can write anything.\n\n**The encoder–decoder is an interpreter.** It listens to the full source first (encoder), then speaks the output (decoder), glancing back at the source as it goes (cross-attention)."
+        },
+        {
+          "type": "heading",
+          "text": "The three families"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Family",
+            "Attention",
+            "Trained to…",
+            "Best at",
+            "Examples"
+          ],
+          "rows": [
+            [
+              "Encoder-only",
+              "Bidirectional (sees left and right)",
+              "Fill in masked words",
+              "Understanding: classification, search embeddings, reranking, entity extraction",
+              "BERT, RoBERTa, DeBERTa, ModernBERT"
+            ],
+            [
+              "Decoder-only",
+              "Causal (sees only the past)",
+              "Predict the next token",
+              "Generation of any kind; with scale and prompting, nearly everything",
+              "GPT series, Claude, Llama, Gemini, Mistral, Qwen, DeepSeek"
+            ],
+            [
+              "Encoder–decoder",
+              "Bidirectional encoder + causal decoder with cross-attention",
+              "Map input text to output text",
+              "Translation, summarisation, speech-to-text",
+              "T5, FLAN-T5, BART, Whisper, original Transformer"
+            ]
+          ]
+        },
+        {
+          "type": "diagram",
+          "kind": "tree",
+          "title": "The transformer family tree",
+          "caption": "One 2017 architecture, three branches. Today's chat LLMs almost all sit on the decoder branch.",
+          "root": {
+            "label": "Transformer (2017)",
+            "sub": "encoder + decoder",
+            "children": [
+              {
+                "label": "Encoder-only",
+                "sub": "reads & understands",
+                "children": [
+                  {
+                    "label": "BERT (2018)"
+                  },
+                  {
+                    "label": "RoBERTa / DeBERTa"
+                  },
+                  {
+                    "label": "ModernBERT (2024)"
+                  }
+                ]
+              },
+              {
+                "label": "Decoder-only",
+                "sub": "writes left→right",
+                "children": [
+                  {
+                    "label": "GPT-1/2/3 → GPT-5"
+                  },
+                  {
+                    "label": "Claude, Gemini"
+                  },
+                  {
+                    "label": "Llama, Mistral, Qwen"
+                  },
+                  {
+                    "label": "DeepSeek"
+                  }
+                ]
+              },
+              {
+                "label": "Encoder–decoder",
+                "sub": "reads, then writes",
+                "children": [
+                  {
+                    "label": "T5 / FLAN-T5"
+                  },
+                  {
+                    "label": "BART"
+                  },
+                  {
+                    "label": "Whisper (speech)"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "heading",
+          "text": "BERT: learning by filling in blanks"
+        },
+        {
+          "type": "text",
+          "text": "**BERT** (Bidirectional Encoder Representations from Transformers, Devlin et al., Google, 2018) was trained on books and Wikipedia with a fill-in-the-blank game called **masked language modelling (MLM)**. About 15% of tokens are hidden, and the model must guess them using context from **both** sides.\n\nThe result is superb contextual embeddings. In 2019 Google said BERT was improving its understanding of about **1 in 10 English searches**. BERT-base had 110M parameters and BERT-large 340M, tiny by today's standards, which is exactly why encoders are still cheap and fast."
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "The MLM game",
+          "text": "Input: 'The [MASK] barked at the mailman all [MASK].'\nBERT guesses: 'dog' and 'morning'.\n\nTo guess the first blank it uses 'barked' (to the right) and 'The' (to the left). That two-way view is the 'B' in BERT, and it's why BERT is so good at *understanding*. It's also why it can't naturally *generate* text left to right."
+        },
+        {
+          "type": "heading",
+          "text": "GPT: learning by predicting the next token"
+        },
+        {
+          "type": "text",
+          "text": "**GPT** (Generative Pre-trained Transformer) from OpenAI uses only the decoder, with the **causal mask**: every token sees only the past. The training game is simple: **predict the next token**, over and over, across huge amounts of text. GPT-1 (2018) had 117M parameters, GPT-2 (2019) 1.5B, and GPT-3 (2020) 175B.\n\nThe GPT-3 paper, 'Language Models are Few-Shot Learners', showed something startling: a big enough decoder could do new tasks just from a few examples in the prompt, with no retraining. Generation turned out to be a universal interface. Any task can be phrased as 'continue this text'."
+        },
+        {
+          "type": "barchart",
+          "title": "A decoder's job: “The cat sat on the …”",
+          "caption": "At each step a decoder outputs a probability for every token in its vocabulary. These are the top few (illustrative). Module 7 covers how one is picked.",
+          "unit": "%",
+          "bars": [
+            {
+              "label": "mat",
+              "value": 41
+            },
+            {
+              "label": "floor",
+              "value": 13
+            },
+            {
+              "label": "couch",
+              "value": 9
+            },
+            {
+              "label": "windowsill",
+              "value": 6
+            },
+            {
+              "label": "bed",
+              "value": 5
+            },
+            {
+              "label": "(all others)",
+              "value": 26
+            }
+          ]
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "BERT (encoder-only)",
+            "points": [
+              "Sees the whole input at once (bidirectional)",
+              "Trained by filling in masked tokens",
+              "Outputs rich vectors, not free text",
+              "Small, fast, cheap: great for embeddings and classification",
+              "Usually fine-tuned per task"
+            ]
+          },
+          "right": {
+            "title": "GPT (decoder-only)",
+            "points": [
+              "Sees only earlier tokens (causal)",
+              "Trained by predicting the next token",
+              "Outputs text, one token at a time",
+              "Scales into general-purpose assistants",
+              "Steered by prompts, no retraining needed"
+            ]
+          }
+        },
+        {
+          "type": "heading",
+          "text": "T5: everything is text-to-text"
+        },
+        {
+          "type": "text",
+          "text": "**T5** (Text-to-Text Transfer Transformer, Raffel et al., Google, 2019) kept both halves and framed **every** task as text in → text out: 'translate English to German: That is good.' → 'Das ist gut.' or 'summarize: …' → a summary. Its encoder reads the full input bidirectionally. Its decoder writes the output and uses **cross-attention** to look back at the encoder's representations (the Bahdanau idea, transformer-style).\n\nThe same design powers **Whisper** (OpenAI's speech recognition: an audio encoder plus a text decoder) and **BART** (Meta, often used for summarisation)."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m05-l5-c1",
+            "type": "single",
+            "question": "Your team needs to turn 10 million support tickets into vectors for semantic search, cheaply. Which family is the most natural fit?",
+            "options": [
+              "A large decoder-only chat model generating summaries of each ticket",
+              "An encoder-based embedding model",
+              "An encoder–decoder translation model",
+              "None: transformers can't produce vectors"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "Encoders are built to produce rich representations of a whole input. They're small and fast, ideal for embeddings at volume, and many popular embedding models are BERT-style encoders (more in Module 8). Using a big chat model would be slow and expensive. Translation models are the wrong tool, and of course transformers produce vectors all the time."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Why decoder-only won the LLM race"
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Simplest possible training signal**: every token of any text is a free training example. No labels, no masking choices.",
+            "**One model, every task**: generation can express classification, extraction, translation and code. You change the prompt, not the model.",
+            "**It scales gracefully**: GPT-2 → GPT-3 showed steady gains with size, and in-context learning appeared at scale.",
+            "**Efficient generation**: the causal mask means past tokens' work can be cached and reused (the KV cache, next lesson).",
+            "**Momentum**: once ChatGPT (late 2022) proved the recipe, tooling, research and hardware optimised for decoders."
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "'Encoders are dead' is a myth",
+          "text": "Chat assistants are decoders, but encoders quietly run much of production AI: embedding models for search and RAG, **rerankers** (cross-encoders), spam and toxicity classifiers, and named-entity extraction. They're often 100–1000× cheaper per call. **ModernBERT** (December 2024) refreshed the BERT recipe with modern tricks such as RoPE and 8k context. Also note: many recent embedding models are built from *decoder* LLMs, so the lines are blurring."
+        },
+        {
+          "type": "match",
+          "title": "Model → family",
+          "pairs": [
+            {
+              "left": "BERT",
+              "right": "Encoder-only"
+            },
+            {
+              "left": "Claude",
+              "right": "Decoder-only"
+            },
+            {
+              "left": "T5",
+              "right": "Encoder–decoder"
+            },
+            {
+              "left": "Whisper",
+              "right": "Encoder–decoder (audio in, text out)"
+            },
+            {
+              "left": "Llama",
+              "right": "Decoder-only (open weights)"
+            }
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "For each task, which family would you reach for first, and why? (a) flagging toxic comments at 50,000 per second, (b) a customer-support chatbot, (c) live transcription of meetings.",
+          "answer": "(a) A small **encoder** classifier: you need understanding, not generation, at huge volume and low cost. (b) A **decoder-only** LLM: open-ended conversation is pure generation, and prompting gives flexibility. (c) An **encoder–decoder** speech model like Whisper: an encoder digests the audio, and a decoder writes the text while cross-attending to it. Real systems often combine them, for example a chatbot (decoder) using an embedding model (encoder) to search the docs."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "'**Decoder-only**' is the default assumption for any LLM; nobody says 'GPT is a decoder-only model' unless they're contrasting it. '**Causal LM**' means the same thing. '**MLM**' = masked language model (BERT-style). '**Encoder model**' in a RAG discussion usually means 'the embedding model'. '**Cross-encoder**' is a reranker that reads query and document together (Module 8). '**Seq2seq model**' today usually means encoder–decoder (T5, BART). '**Cross-attention**' is decoder-attends-to-encoder, and it also shows up in image generators, where the text prompt steers the picture."
+        },
+        {
+          "type": "flashcards",
+          "title": "Families at a glance",
+          "cards": [
+            {
+              "front": "Encoder-only",
+              "back": "Bidirectional attention, trained by masked-token filling. Good at understanding and embeddings. BERT."
+            },
+            {
+              "front": "Decoder-only",
+              "back": "Causal attention, trained by next-token prediction. Generates text. GPT, Claude, Llama, Gemini."
+            },
+            {
+              "front": "Encoder–decoder",
+              "back": "Encoder reads the input; decoder writes the output with cross-attention. T5, BART, Whisper."
+            },
+            {
+              "front": "Masked language modelling",
+              "back": "Hide about 15% of tokens and train the model to guess them from both sides."
+            },
+            {
+              "front": "Cross-attention",
+              "back": "Queries come from the decoder; keys and values come from the encoder's output."
+            },
+            {
+              "front": "Few-shot learning (GPT-3)",
+              "back": "Doing a new task from a few examples in the prompt, with no retraining."
+            }
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "Encoder-only (BERT): sees everything, learns by filling blanks. Best for understanding, embeddings and classification.",
+            "Decoder-only (GPT, Claude, Llama, Gemini): sees only the past, learns by predicting the next token. Best for generation, and with scale, almost everything.",
+            "Encoder–decoder (T5, BART, Whisper): reads, then writes, using cross-attention.",
+            "Decoder-only won chat because of a simple objective, one-model-for-all prompting, good scaling and efficient caching.",
+            "Encoders remain the cheap workhorses behind search, RAG retrieval, reranking and classifiers."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Encoder-only model",
+          "definition": "A transformer using only the encoder stack with bidirectional attention. It produces representations, not free text (e.g. BERT)."
+        },
+        {
+          "term": "Decoder-only model",
+          "definition": "A transformer using only the decoder stack with causal attention, generating text token by token (e.g. GPT, Claude, Llama)."
+        },
+        {
+          "term": "Encoder–decoder model",
+          "definition": "A transformer with both stacks: the encoder reads the input and the decoder generates output while attending to it (e.g. T5, Whisper)."
+        },
+        {
+          "term": "BERT",
+          "definition": "Google's 2018 encoder-only model trained with masked language modelling. The ancestor of many embedding and classification models."
+        },
+        {
+          "term": "GPT",
+          "definition": "Generative Pre-trained Transformer: OpenAI's decoder-only model family, from GPT-1 (2018) to today's GPT-5 era."
+        },
+        {
+          "term": "T5",
+          "definition": "Google's 2019 encoder–decoder model that frames every task as text-to-text."
+        },
+        {
+          "term": "Masked language modelling (MLM)",
+          "definition": "A training game where random tokens are hidden and the model must predict them from surrounding context."
+        },
+        {
+          "term": "Causal language model",
+          "definition": "A model trained to predict the next token using only previous tokens. A synonym for decoder-only LLM."
+        },
+        {
+          "term": "Cross-attention",
+          "definition": "Attention where queries come from one sequence (the decoder) and keys/values from another (the encoder output)."
+        }
+      ],
+      "resources": [
+        {
+          "title": "The Illustrated BERT, ELMo, and co.",
+          "url": "https://jalammar.github.io/illustrated-bert/",
+          "kind": "article",
+          "source": "Jay Alammar",
+          "minutes": 25,
+          "note": "A visual explanation of BERT's masked language modelling and how encoders are used for downstream tasks."
+        },
+        {
+          "title": "The Illustrated GPT-2",
+          "url": "https://jalammar.github.io/illustrated-gpt2/",
+          "kind": "article",
+          "source": "Jay Alammar",
+          "minutes": 30,
+          "note": "Decoder-only transformers and the causal mask, drawn out step by step."
+        },
+        {
+          "title": "Transformer Architectures (LLM Course, Chapter 1)",
+          "url": "https://huggingface.co/learn/llm-course/chapter1/6",
+          "kind": "course",
+          "source": "Hugging Face",
+          "minutes": 15,
+          "note": "A concise official overview of encoder, decoder and encoder–decoder models, with examples of each."
+        },
+        {
+          "title": "BERT: Pre-training of Deep Bidirectional Transformers",
+          "url": "https://arxiv.org/abs/1810.04805",
+          "kind": "paper",
+          "source": "Devlin et al. (2018)",
+          "minutes": 15,
+          "note": "Read the abstract and look at Figure 1 to see the paper that launched the encoder branch."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m05-l5-q1",
+          "type": "single",
+          "question": "Which pairing of model and training objective is correct?",
+          "options": [
+            "BERT: next-token prediction",
+            "GPT: masked language modelling",
+            "BERT: masked language modelling; GPT: next-token prediction",
+            "T5: image classification"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "BERT fills in masked tokens using both sides. GPT predicts the next token from the left only. T5 is text-to-text, not image classification."
+        },
+        {
+          "id": "m05-l5-q2",
+          "type": "single",
+          "question": "Why can't a vanilla BERT model naturally write a story left to right?",
+          "options": [
+            "It has too few parameters",
+            "It was trained bidirectionally to fill blanks, not to generate the next token from only the past",
+            "It doesn't use attention",
+            "It only understands numbers"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "BERT's training and bidirectional attention suit understanding, not left-to-right generation. Size isn't the core issue, it does use attention, and all models work with numbers internally."
+        },
+        {
+          "id": "m05-l5-q3",
+          "type": "multi",
+          "question": "Which are decoder-only models? (Select all that apply.)",
+          "options": [
+            "GPT-3",
+            "Llama",
+            "Claude",
+            "BERT"
+          ],
+          "answer": [
+            0,
+            1,
+            2
+          ],
+          "explanation": "GPT, Llama and Claude are decoder-only (causal) LLMs. BERT is encoder-only."
+        },
+        {
+          "id": "m05-l5-q4",
+          "type": "single",
+          "question": "In an encoder–decoder model like T5 or Whisper, what does cross-attention do?",
+          "options": [
+            "Lets encoder tokens attend to future encoder tokens",
+            "Lets the decoder attend to the encoder's representations of the input",
+            "Connects two different GPUs",
+            "Compares the model's output with a human answer"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "In cross-attention, queries come from the decoder, and keys and values from the encoder output. It's how the writer 'glances back' at the source. It isn't a hardware link or an evaluation method."
+        },
+        {
+          "id": "m05-l5-q5",
+          "type": "truefalse",
+          "question": "Since decoder-only LLMs took over, encoder models are no longer used in production.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. Encoders power embedding models, rerankers and classifiers across search and RAG systems because they're fast and cheap. ModernBERT (2024) shows the branch is still active."
+        }
+      ]
+    },
+    {
+      "id": "m05-l6",
+      "title": "Context Windows, the KV Cache and the Cost of Long Context",
+      "subtitle": "Why '1 million tokens' is both an engineering marvel and a bill you should read carefully.",
+      "minutes": 30,
+      "objectives": [
+        "Define the context window and describe how it grew from ~512 tokens to millions",
+        "Explain the KV cache and the prefill vs decode phases of generation",
+        "Explain why long context costs memory, time and money, and name the tricks that reduce it (GQA, FlashAttention, prompt caching)",
+        "Recognise that a long context window doesn't guarantee long-context understanding ('lost in the middle', context rot)"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Model launches love a headline number: '**1M-token context window!**' That's roughly 750,000 words, more than the whole Lord of the Rings trilogy, in a single prompt. But engineers using these models notice three things: long prompts are **slower**, they cost **more**, and the model sometimes **misses** things buried in the middle.\n\nThis lesson explains all three using what you now know about attention, plus one crucial engineering trick: the **KV cache**."
+        },
+        {
+          "type": "heading",
+          "text": "What a context window is"
+        },
+        {
+          "type": "text",
+          "text": "The **context window** (or **context length**) is the maximum number of tokens a model can process at once. It covers *everything*: system prompt, conversation history, pasted documents, tool results **and** the tokens the model generates. Anything outside the window simply doesn't exist for the model. It has no other memory of the conversation.\n\nThe limit comes from how the model was trained (the sequence lengths and positional scheme it learned) and from the memory and compute that long sequences need."
+        },
+        {
+          "type": "linechart",
+          "title": "Context windows grew ~1000× in six years",
+          "caption": "Advertised maximum context of notable models, on a log scale: 3 = 1k tokens, 4 = 10k, 5 = 100k, 6 = 1M, 7 = 10M. GPT-1 512 (2018), GPT-3 2k (2020), GPT-4 8–32k (2023), Claude 2.1 200k (2023), Gemini 1.5 1–2M (2024), Llama 4 Scout 10M claimed (2025).",
+          "xLabel": "Year",
+          "yLabel": "log10(context tokens)",
+          "series": [
+            {
+              "name": "Frontier context window",
+              "points": [
+                [
+                  2018,
+                  2.7
+                ],
+                [
+                  2019,
+                  3.0
+                ],
+                [
+                  2020,
+                  3.3
+                ],
+                [
+                  2023,
+                  4.5
+                ],
+                [
+                  2023.9,
+                  5.3
+                ],
+                [
+                  2024.2,
+                  6.3
+                ],
+                [
+                  2025.3,
+                  7.0
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Cost #1: attention is quadratic"
+        },
+        {
+          "type": "text",
+          "text": "From Lesson 3: with n tokens, attention scores n × n pairs, per head, per layer. Done naively, double the prompt means four times the attention work, and the grid of scores alone would need enormous memory at long lengths."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Tokens in context",
+            "Pairwise scores (per head, per layer)",
+            "Roughly…"
+          ],
+          "rows": [
+            [
+              "1,000",
+              "1 million",
+              "a short email thread"
+            ],
+            [
+              "10,000",
+              "100 million",
+              "a long report"
+            ],
+            [
+              "100,000",
+              "10 billion",
+              "a novel"
+            ],
+            [
+              "1,000,000",
+              "1 trillion",
+              "a whole codebase"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The handshake problem",
+          "text": "At a 10-person party where everyone shakes everyone's hand, there are 45 handshakes. At 100 people there are 4,950; at 1,000 people, almost 500,000. The party got 100× bigger but the handshakes got 10,000× more numerous. Full self-attention is that party."
+        },
+        {
+          "type": "heading",
+          "text": "The KV cache: don't redo old work"
+        },
+        {
+          "type": "text",
+          "text": "Generation is **autoregressive**: the model produces token 501, appends it, then produces token 502, and so on. Done naively, every new token would recompute the keys and values for all previous tokens, a huge waste.\n\nBecause of the **causal mask**, earlier tokens never change their keys and values when later tokens arrive. So the model **stores them** in a **KV cache**. For each new token it computes only that token's query, key and value, compares the query against the cached keys, and adds its own key and value to the cache."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "Two phases of generation",
+          "caption": "Prefill is parallel and compute-heavy. Decode is sequential and memory-bandwidth-heavy. They feel different to users and are priced differently.",
+          "items": [
+            {
+              "label": "Your prompt",
+              "sub": "e.g. 20,000 tokens"
+            },
+            {
+              "label": "Prefill",
+              "sub": "process all prompt tokens in parallel"
+            },
+            {
+              "label": "KV cache filled",
+              "sub": "keys + values for every layer"
+            },
+            {
+              "label": "Decode loop",
+              "sub": "one new token per step, cache grows"
+            },
+            {
+              "label": "Streamed answer",
+              "sub": "tokens appear one by one"
+            }
+          ]
+        },
+        {
+          "type": "steps",
+          "title": "What happens when you hit send",
+          "steps": [
+            {
+              "title": "Prefill",
+              "text": "The whole prompt runs through the model at once. This is GPU-friendly and parallel. It decides your **time to first token (TTFT)**, so a giant prompt means a longer wait before anything appears."
+            },
+            {
+              "title": "Cache",
+              "text": "Every layer saves the keys and values of every prompt token in GPU memory."
+            },
+            {
+              "title": "Decode step",
+              "text": "The model computes the newest token's Q, K and V, attends over the cache, and predicts one next token."
+            },
+            {
+              "title": "Append and repeat",
+              "text": "The new token's K and V are added to the cache. Speed here is measured in **tokens per second** and is limited mostly by how fast memory can be read."
+            },
+            {
+              "title": "Finish",
+              "text": "When the model outputs a stop token or hits the max-token limit, the cache is freed (unless it's kept for reuse; see prompt caching below)."
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Cost #2: the cache eats memory"
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "Back-of-envelope KV cache math",
+          "text": "**Llama 2 7B**: 32 layers, 4,096-wide keys and values, 2 bytes per number. Per token that's about 32 × 2 (K and V) × 4,096 × 2 bytes ≈ **0.5 MB**. A 4,000-token conversation therefore needs about **2 GB** of cache, per user.\n\n**Llama 3 8B** shares keys and values across heads (GQA, below), cutting that to about **128 KB per token**. Even so, a full 128k-token context needs about **16 GB**, as much as the model's own weights."
+        },
+        {
+          "type": "barchart",
+          "title": "Llama 3 8B: GPU memory for one user",
+          "caption": "Model weights (BF16) are fixed. The KV cache grows linearly with context length, so long contexts and many simultaneous users quickly dominate memory. Approximate values.",
+          "unit": "GB",
+          "bars": [
+            {
+              "label": "Weights",
+              "value": 16
+            },
+            {
+              "label": "KV @ 8k tokens",
+              "value": 1
+            },
+            {
+              "label": "KV @ 32k tokens",
+              "value": 4
+            },
+            {
+              "label": "KV @ 128k tokens",
+              "value": 16
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "How the industry fights back"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Trick",
+            "Idea in one line",
+            "Where you'll see it"
+          ],
+          "rows": [
+            [
+              "Grouped-query attention (GQA)",
+              "Many query heads share a few key/value heads, which shrinks the KV cache 4–8×",
+              "Llama 2 70B, Llama 3, Mistral, Qwen"
+            ],
+            [
+              "Multi-head latent attention (MLA)",
+              "Compress keys and values into a small latent vector before caching",
+              "DeepSeek-V2/V3/R1"
+            ],
+            [
+              "FlashAttention",
+              "Compute exact attention in GPU-friendly tiles so the full n × n grid is never stored",
+              "Practically every training and inference stack (Tri Dao, 2022)"
+            ],
+            [
+              "PagedAttention",
+              "Manage the KV cache in pages like an OS manages RAM, so many users share a GPU efficiently",
+              "vLLM and similar serving engines"
+            ],
+            [
+              "Sliding-window attention",
+              "Some layers only look at the last few thousand tokens",
+              "Mistral 7B, Gemma"
+            ],
+            [
+              "Prompt caching",
+              "Keep the KV cache of a repeated prompt prefix between API calls",
+              "Anthropic, OpenAI and Google APIs, discounted pricing"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Prompt caching for app builders",
+          "text": "If many requests start with the same big prefix (a long system prompt, a product manual, a codebase), providers can reuse its KV cache. You pay a fraction of the normal input price for cached tokens and get a faster first token. Anthropic, for example, bills cache reads at about 10% of the base input rate. The rule of thumb is to put **stable content first** and changing content (the user's question) last, because the cache only matches an identical prefix."
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Cost #3: you pay for every token, every turn",
+          "text": "API pricing is per token, and the *whole* conversation is usually re-sent each turn. A chat that has grown to 150k tokens bills 150k input tokens on *every* new message (less with caching). Some providers also charge a higher rate above a context threshold. Long context is a capability, not a free lunch."
+        },
+        {
+          "type": "heading",
+          "text": "Long window ≠ good long-context reasoning"
+        },
+        {
+          "type": "text",
+          "text": "Fitting a document in the window doesn't guarantee the model *uses* it well. The 2023 paper **'Lost in the Middle'** (Liu et al.) found that models answered best when the relevant fact was at the **start or end** of a long prompt, and noticeably worse when it was in the middle.\n\nThe simple '**needle in a haystack**' test (hide one sentence, ask for it) is now nearly solved by frontier models. Harder tests that require combining many scattered facts still show degradation as context grows. Chroma's 2025 report called this '**context rot**'."
+        },
+        {
+          "type": "linechart",
+          "title": "The 'lost in the middle' U-curve",
+          "caption": "Shape of the result from Liu et al. (2023): accuracy on multi-document QA with 20 documents, depending on where the relevant document sits. Values are approximate. Newer models flatten the curve but don't erase it.",
+          "xLabel": "Position of the relevant document (1 = first, 20 = last)",
+          "yLabel": "Answer accuracy (%)",
+          "series": [
+            {
+              "name": "Typical 2023 long-context model",
+              "points": [
+                [
+                  1,
+                  75
+                ],
+                [
+                  5,
+                  62
+                ],
+                [
+                  10,
+                  55
+                ],
+                [
+                  15,
+                  58
+                ],
+                [
+                  20,
+                  70
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m05-l6-c1",
+            "type": "single",
+            "question": "Why can a decoder model safely cache the keys and values of earlier tokens?",
+            "options": [
+              "Because earlier tokens are deleted after use",
+              "Because with causal attention, earlier tokens never attend to later ones, so their keys and values don't change",
+              "Because keys and values are identical for every token",
+              "Because the cache stores the final answer"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "Causal masking means a token's representation depends only on itself and earlier tokens. New tokens can't change it, so its keys and values can be stored and reused. Tokens aren't deleted, keys and values differ per token, and the cache stores intermediate vectors, not answers."
+          }
+        },
+        {
+          "type": "order",
+          "title": "Generation with a KV cache",
+          "prompt": "Order what happens from sending a prompt to receiving the second output token.",
+          "items": [
+            "Prefill: process all prompt tokens in parallel",
+            "Store every prompt token's keys and values in the KV cache",
+            "Predict and stream the first output token",
+            "Compute Q, K, V for only that new token and add its K, V to the cache",
+            "Attend over the cache and predict the second output token"
+          ]
+        },
+        {
+          "type": "reflect",
+          "prompt": "Your company has a 500-page product manual. Option A: paste the whole manual into every chat request (it fits in a 1M window). Option B: search the manual and include only the 5 most relevant pages. What are the trade-offs?",
+          "answer": "**Option A** is simple and never misses a page because of bad search. But every request pays for ~300k input tokens (cost), has a slow time-to-first-token (prefill), uses a big KV cache, and risks 'lost in the middle' errors. Prompt caching softens the cost and latency, not the attention-quality issue. **Option B** is cheap, fast and focused, but if the search misses the right page, the model can't answer. That's **RAG**, and Module 9 is all about this trade-off. Many real systems mix the two: retrieve generously, then let a long-context model read the results."
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "'**Context window**', '**context length**' and '**context**' are used interchangeably ('that blew the context'). '**KV cache**' comes up in every inference conversation ('we're KV-cache bound'). '**Prefill**' vs '**decode**', '**TTFT**' (time to first token) and '**tokens/sec**' are latency vocabulary. '**Needle in a haystack**' (NIAH) is the classic long-context test. '**Lost in the middle**' and '**context rot**' describe quality decay. '**Context engineering**' (2025's buzzword) is the craft of deciding what goes into that precious window. You'll see it again in the agents modules."
+        },
+        {
+          "type": "flashcards",
+          "title": "Long-context cheat sheet",
+          "cards": [
+            {
+              "front": "Context window",
+              "back": "Maximum tokens the model can attend to at once: prompt + history + output."
+            },
+            {
+              "front": "KV cache",
+              "back": "Stored keys and values of earlier tokens, so each new token doesn't recompute the past."
+            },
+            {
+              "front": "Prefill vs decode",
+              "back": "Prefill processes the prompt in parallel (sets TTFT). Decode generates one token at a time (sets tokens/sec)."
+            },
+            {
+              "front": "GQA",
+              "back": "Grouped-query attention: query heads share key/value heads to shrink the KV cache."
+            },
+            {
+              "front": "FlashAttention",
+              "back": "An exact attention algorithm that avoids storing the full n × n matrix. Faster and leaner."
+            },
+            {
+              "front": "Lost in the middle",
+              "back": "Models use information at the start or end of a long prompt better than information in the middle."
+            }
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "The context window is everything the model can see at once, including its own output. Beyond it, nothing exists.",
+            "Windows grew from about 512 tokens (2018) to 1M+ (2024–2025), but attention work grows quadratically with length.",
+            "The KV cache stores past keys and values, so each new token is cheap. But the cache grows linearly and can rival the model's weights in size.",
+            "Two phases: prefill (parallel, sets time to first token) and decode (sequential, sets tokens per second).",
+            "GQA, MLA, FlashAttention, PagedAttention, sliding windows and prompt caching tame the cost.",
+            "Long window ≠ perfect recall: watch for 'lost in the middle' and context rot, and curate what goes in."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Context window (context length)",
+          "definition": "The maximum number of tokens a model can process at once, counting input and generated output."
+        },
+        {
+          "term": "KV cache",
+          "definition": "Memory holding the keys and values of all previous tokens, so generation doesn't recompute them for each new token."
+        },
+        {
+          "term": "Prefill",
+          "definition": "The first phase of inference, where all prompt tokens are processed in parallel and the KV cache is filled."
+        },
+        {
+          "term": "Decode",
+          "definition": "The phase where the model generates output one token at a time, reusing and extending the KV cache."
+        },
+        {
+          "term": "Time to first token (TTFT)",
+          "definition": "Latency from sending a request until the first output token appears. Dominated by prefill."
+        },
+        {
+          "term": "Grouped-query attention (GQA)",
+          "definition": "An attention variant where groups of query heads share one key/value head, shrinking the KV cache."
+        },
+        {
+          "term": "FlashAttention",
+          "definition": "A fast, memory-efficient way to compute exact attention by working in GPU-friendly tiles."
+        },
+        {
+          "term": "Prompt caching",
+          "definition": "An API feature that reuses the computed KV cache of a repeated prompt prefix, cutting cost and latency."
+        },
+        {
+          "term": "Lost in the middle",
+          "definition": "The finding that LLMs use information at the beginning or end of a long context better than in the middle."
+        },
+        {
+          "term": "Needle in a haystack",
+          "definition": "A long-context test that hides one fact in a long text and asks the model to retrieve it."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Lost in the Middle: How Language Models Use Long Contexts",
+          "url": "https://arxiv.org/abs/2307.03172",
+          "kind": "paper",
+          "source": "Liu et al. (2023)",
+          "minutes": 15,
+          "note": "The U-curve paper. The figures on page 1–2 tell the whole story."
+        },
+        {
+          "title": "Prompt caching",
+          "url": "https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching",
+          "kind": "docs",
+          "source": "Anthropic",
+          "minutes": 10,
+          "note": "Real-world documentation of KV-cache reuse as a product feature, including how pricing works."
+        },
+        {
+          "title": "Effective context engineering for AI agents",
+          "url": "https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents",
+          "kind": "article",
+          "source": "Anthropic",
+          "minutes": 15,
+          "note": "Why context is a finite resource even in huge windows ('context rot'), and how practitioners curate it."
+        },
+        {
+          "title": "FlashAttention: Fast and Memory-Efficient Exact Attention",
+          "url": "https://arxiv.org/abs/2205.14135",
+          "kind": "paper",
+          "source": "Dao et al. (2022)",
+          "minutes": 10,
+          "note": "Skim the abstract to understand why everyone mentions FlashAttention."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m05-l6-q1",
+          "type": "single",
+          "question": "A user complains: 'When I paste a 200-page PDF, it takes ages before the first word appears, but then text streams quickly.' Which phase causes the initial wait?",
+          "options": [
+            "Decode",
+            "Prefill",
+            "Tokenisation of the output",
+            "Fine-tuning"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Prefill processes the entire prompt and builds the KV cache before the first token. That's time-to-first-token. Decode governs the streaming speed afterwards. Fine-tuning doesn't happen at chat time."
+        },
+        {
+          "id": "m05-l6-q2",
+          "type": "single",
+          "question": "What does the KV cache store?",
+          "options": [
+            "Previous user conversations from other sessions",
+            "The keys and values computed for earlier tokens in the current sequence",
+            "The model's weights in compressed form",
+            "A list of cached web pages"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "It holds per-token keys and values for the current sequence, at every layer. It isn't long-term memory across sessions, it isn't model weights, and it has nothing to do with web pages."
+        },
+        {
+          "id": "m05-l6-q3",
+          "type": "multi",
+          "question": "Which techniques reduce the cost of long contexts? (Select all that apply.)",
+          "options": [
+            "Grouped-query attention (GQA)",
+            "FlashAttention",
+            "Prompt caching of repeated prefixes",
+            "Raising the sampling temperature"
+          ],
+          "answer": [
+            0,
+            1,
+            2
+          ],
+          "explanation": "GQA shrinks the KV cache, FlashAttention makes attention faster and leaner, and prompt caching reuses work across calls. Temperature only changes how randomly tokens are picked (Module 7)."
+        },
+        {
+          "id": "m05-l6-q4",
+          "type": "truefalse",
+          "question": "If a model has a 1M-token context window, it will reliably use every fact anywhere in a 900k-token prompt.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. Fitting in the window ≠ reliable use. 'Lost in the middle' and 'context rot' show that quality degrades with length and position, especially for tasks needing many scattered facts."
+        },
+        {
+          "id": "m05-l6-q5",
+          "type": "single",
+          "question": "You're building an app where every request starts with the same 50k-token policy document, followed by a short user question. What's the smartest move?",
+          "options": [
+            "Put the user question first and the document after it",
+            "Keep the document as a stable prefix at the start and use prompt caching",
+            "Split the document across many separate API calls",
+            "Ask users to shorten their questions"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Prompt caching matches identical prefixes, so put stable content first and enable caching for big savings in cost and latency. Putting the changing question first breaks the cache. Splitting the document loses context, and the question's length isn't the problem."
+        }
+      ]
+    }
+  ],
+  "checkpoint": {
+    "title": "Checkpoint: Transformers & Attention",
+    "description": "Prove you can explain how transformers work, from the seq2seq bottleneck to the KV cache.",
+    "passPercent": 70,
+    "questions": [
+      {
+        "id": "m05-cp-q1",
+        "type": "single",
+        "question": "What was the 'bottleneck' in classic RNN seq2seq models?",
+        "options": [
+          "A shortage of training data for rare languages",
+          "The whole input had to be squeezed into one fixed-size context vector",
+          "The decoder could only output short sentences",
+          "Vocabulary size was limited to 10,000 words"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The fixed-size context vector between encoder and decoder had to summarise inputs of any length, so long sentences lost detail. The other options describe other limitations or none at all."
+      },
+      {
+        "id": "m05-cp-q2",
+        "type": "single",
+        "question": "Which statement best captures the core idea of attention?",
+        "options": [
+          "Process tokens strictly in order, one at a time",
+          "At each step, compute relevance weights over all positions and take a weighted blend of their representations",
+          "Remove unimportant words from the input before processing",
+          "Memorise every training sentence exactly"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Attention = score → softmax → weighted blend over all positions. It doesn't delete words (low-weight tokens still contribute a little), it isn't sequential processing, and it isn't memorisation."
+      },
+      {
+        "id": "m05-cp-q3",
+        "type": "truefalse",
+        "question": "The paper 'Attention Is All You Need' (2017) introduced the transformer, which removed recurrence (RNNs) entirely.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "True. Vaswani et al. built the model 'based solely on attention mechanisms, dispensing with recurrence and convolutions entirely'."
+      },
+      {
+        "id": "m05-cp-q4",
+        "type": "single",
+        "question": "In self-attention, which vector holds the information a token actually passes on to tokens that attend to it?",
+        "options": [
+          "Query",
+          "Key",
+          "Value",
+          "Positional encoding"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Query and key decide *how much* attention flows (by matching). The value is *what* gets passed on. Positional encoding adds order information."
+      },
+      {
+        "id": "m05-cp-q5",
+        "type": "single",
+        "question": "Why are attention scores divided by the square root of the key dimension?",
+        "options": [
+          "To make the model smaller",
+          "To keep scores from growing so large that softmax becomes extreme and learning stalls",
+          "To hide future tokens",
+          "To convert words into numbers"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Scaling keeps dot products in a range where softmax stays smooth and gradients flow. Hiding the future is the causal mask's job, and tokenisation and embedding handle words → numbers."
+      },
+      {
+        "id": "m05-cp-q6",
+        "type": "multi",
+        "question": "Which are genuine advantages of self-attention over RNNs? (Select all that apply.)",
+        "options": [
+          "All positions can be processed in parallel during training",
+          "Any two tokens are connected in one step regardless of distance",
+          "Its cost grows only linearly with sequence length",
+          "It maps well onto GPU matrix multiplication"
+        ],
+        "answer": [
+          0,
+          1,
+          3
+        ],
+        "explanation": "Parallelism, one-hop connections and GPU-friendly matrix maths are the big wins. Cost is the weak spot: full self-attention is quadratic, not linear, in length."
+      },
+      {
+        "id": "m05-cp-q7",
+        "type": "single",
+        "question": "A colleague says: 'Without positional encodings, a transformer sees text like a bag of words.' Is that right?",
+        "options": [
+          "Yes: attention by itself has no notion of token order",
+          "No: attention always processes tokens left to right",
+          "No: the feed-forward layer tracks order",
+          "Yes, but only for encoder models"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Attention compares every token with every other token, and nothing in that comparison encodes order. Position signals (sinusoidal, learned, RoPE) fix this for encoders and decoders alike. The feed-forward layer works on each token independently, so it can't track order either."
+      },
+      {
+        "id": "m05-cp-q8",
+        "type": "single",
+        "question": "What is the role of residual connections in a transformer block?",
+        "options": [
+          "They connect the model to the internet",
+          "They add each sub-layer's output to its input, creating a 'residual stream' that keeps deep networks trainable",
+          "They remove unnecessary attention heads",
+          "They store the KV cache"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Residuals add rather than replace, which forms the residual stream and makes 100-layer models trainable. They don't prune heads or hold caches."
+      },
+      {
+        "id": "m05-cp-q9",
+        "type": "single",
+        "question": "Where do most of the parameters of a large GPT-style model live?",
+        "options": [
+          "In the token embedding table",
+          "In the feed-forward (MLP) layers of the blocks",
+          "In the positional encodings",
+          "In the softmax function"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The FFNs hold about two-thirds of block parameters. In huge models, embeddings are a small share, sinusoidal or RoPE positions add few or no parameters, and softmax has none."
+      },
+      {
+        "id": "m05-cp-q10",
+        "type": "single",
+        "question": "Which model family is BERT, and what was it trained to do?",
+        "options": [
+          "Decoder-only; predict the next token",
+          "Encoder-only; fill in masked tokens using context from both sides",
+          "Encoder–decoder; translate text",
+          "Decoder-only; follow chat instructions"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "BERT is an encoder-only model trained with masked language modelling. GPT-style models predict the next token, and T5-style models are encoder–decoder."
+      },
+      {
+        "id": "m05-cp-q11",
+        "type": "multi",
+        "question": "Which models are encoder–decoder transformers? (Select all that apply.)",
+        "options": [
+          "T5",
+          "Whisper",
+          "Llama",
+          "BART"
+        ],
+        "answer": [
+          0,
+          1,
+          3
+        ],
+        "explanation": "T5, Whisper (audio encoder + text decoder) and BART are encoder–decoder. Llama is decoder-only."
+      },
+      {
+        "id": "m05-cp-q12",
+        "type": "single",
+        "question": "Which is NOT a reason decoder-only models became the dominant LLM design?",
+        "options": [
+          "Next-token prediction turns any text into training data",
+          "One model can handle many tasks via prompting",
+          "Causal attention allows efficient KV caching during generation",
+          "Decoders see the whole input bidirectionally, unlike encoders"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "It's the opposite: decoders use *causal* attention and see only the past. Bidirectional attention belongs to encoders. The other three are genuine reasons decoders won."
+      },
+      {
+        "id": "m05-cp-q13",
+        "type": "single",
+        "question": "During generation, why does memory use keep growing as the conversation gets longer, even though the model's weights stay the same?",
+        "options": [
+          "The model learns new weights from each message",
+          "The KV cache stores keys and values for every token in the context",
+          "The tokenizer's vocabulary expands",
+          "Softmax outputs are saved for every token forever"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The KV cache grows linearly with context length and can rival the size of the weights. Models don't learn during chat, and the vocabulary is fixed."
+      },
+      {
+        "id": "m05-cp-q14",
+        "type": "single",
+        "question": "A team stuffs 600k tokens of documents into a long-context model and finds it misses facts located mid-way through. What phenomenon is this?",
+        "options": [
+          "Overfitting",
+          "Lost in the middle / context rot",
+          "Catastrophic forgetting",
+          "Tokenisation error"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Information in the middle of long contexts is used less reliably ('lost in the middle'), and quality decays with length ('context rot'). Overfitting and catastrophic forgetting are training-time problems, and tokenisation wouldn't cause position-dependent misses."
+      },
+      {
+        "id": "m05-cp-q15",
+        "type": "multi",
+        "question": "Which statements about multi-head attention are true? (Select all that apply.)",
+        "options": [
+          "Each head has its own query, key and value projections",
+          "Heads run in parallel and their outputs are concatenated, then mixed",
+          "Different heads can specialise, e.g. previous-token or 'induction' patterns",
+          "Using more heads makes attention cost linear instead of quadratic"
+        ],
+        "answer": [
+          0,
+          1,
+          2
+        ],
+        "explanation": "Heads have separate projections, run in parallel, get combined, and often specialise (Anthropic's induction heads are a famous example). Head count doesn't change the quadratic dependence on sequence length."
+      }
+    ]
+  }
+}

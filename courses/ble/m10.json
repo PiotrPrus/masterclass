@@ -1,0 +1,3051 @@
+{
+ "id": "b10",
+ "number": 10,
+ "title": "Libraries & App Architecture",
+ "subtitle": "Stand on the right shoulders, then build a BLE app that's testable and observable",
+ "description": "Know what BLE libraries do for you and pick the right one on Android (Nordic, RxAndroidBle, Kable, Blue Falcon, Blessed) and iOS (Core Bluetooth wrappers, Nordic libraries). Then architect a production BLE app with device repositories, connection state machines and typed errors, test it with fakes, mocks and simulated peripherals, and make it observable in the field.",
+ "icon": "🧱",
+ "color": "#6366F1",
+ "lessons": [
+  {
+   "id": "b10-l1",
+   "title": "Why use a library: what the raw APIs get wrong for you",
+   "subtitle": "Every Android BLE app re-invents the same twelve wheels. Libraries are those wheels, already round.",
+   "minutes": 30,
+   "objectives": [
+    "List the recurring problems every raw Android BLE implementation must solve",
+    "Explain what a good BLE library does: queueing, timeouts, threading, retries, state and error mapping",
+    "Weigh the costs of a library (dependency risk, abstraction leaks, learning curve) against writing your own",
+    "Decide when a thin in-house layer is the right call"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Look back at Modules 6-8. To read one characteristic reliably on Android you need: runtime permissions that differ by API level, a scan with sane filters, `connectGatt` with `TRANSPORT_LE`, a timeout because the connect can hang, service discovery (sometimes after a delay when bonded), an operation queue because only one GATT call may be in flight, handling of the API 33 method changes, mapping of status codes like 133, a retry policy, and `close()` in the right place so you don't leak a client slot.\n\nThat's before you've written a single line of *your* product. Every team that ships Android BLE writes this code, and most of them write it three times before it's right. This lesson is about not being one of them, or at least doing it on purpose."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Writing your own HTTP client",
+     "text": "Nobody writes an HTTP client from raw sockets for a product app. You use OkHttp or Ktor because connection pooling, retries, timeouts, TLS and HTTP/2 are solved problems with sharp edges.\n\nRaw `BluetoothGatt` is the *socket*. A BLE library is the *OkHttp*: it isn't magic, it doesn't change the radio, but it encodes years of 'we got burned by this on a Samsung in 2019' into code you don't have to rewrite."
+    },
+    {
+     "type": "heading",
+     "text": "The twelve wheels"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Problem",
+      "What raw API gives you",
+      "What a good library adds"
+     ],
+     "rows": [
+      [
+       "One operation at a time",
+       "Silent `false` or a failed call if you overlap",
+       "A request queue"
+      ],
+      [
+       "Timeouts",
+       "Callbacks that may never come",
+       "Per-request timeouts"
+      ],
+      [
+       "Threading",
+       "Callbacks on a binder thread",
+       "Results on your dispatcher / Flow"
+      ],
+      [
+       "Enabling notifications",
+       "Local flag + manual CCCD (0x2902) write",
+       "One call"
+      ],
+      [
+       "Long writes",
+       "MTU-sized chunks by hand",
+       "Automatic splitting / reliable write"
+      ],
+      [
+       "Connection state",
+       "`onConnectionStateChange` + status int",
+       "Typed state stream"
+      ],
+      [
+       "Errors",
+       "Raw ints: 133, 8, 19, 5...",
+       "Typed exceptions / sealed results"
+      ],
+      [
+       "Retries on 133",
+       "DIY",
+       "Configurable retry with delay"
+      ],
+      [
+       "Bonding",
+       "Broadcast receivers for bond state",
+       "Suspend/await bond, state flows"
+      ],
+      [
+       "Cleanup",
+       "`disconnect()` vs `close()` confusion",
+       "Lifecycle handled, no leaked clients"
+      ],
+      [
+       "API differences (API 21-36)",
+       "Branches for 26, 31, 33...",
+       "One API, version branches inside"
+      ],
+      [
+       "Testing",
+       "`BluetoothGatt` is final and hard to fake",
+       "Mock implementations (some libraries)"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Where a library sits",
+     "caption": "Your code talks to a small, typed API. The library deals with the platform's callback zoo.",
+     "height": 70,
+     "nodes": [
+      {
+       "id": "ui",
+       "label": "UI / ViewModels",
+       "sub": "Compose, StateFlow",
+       "x": 12,
+       "y": 20
+      },
+      {
+       "id": "repo",
+       "label": "Device repository",
+       "sub": "your domain layer",
+       "x": 12,
+       "y": 75
+      },
+      {
+       "id": "lib",
+       "label": "BLE library",
+       "sub": "queue · timeouts · retries",
+       "x": 50,
+       "y": 50
+      },
+      {
+       "id": "gatt",
+       "label": "BluetoothGatt",
+       "sub": "callbacks, binder thread",
+       "x": 88,
+       "y": 20
+      },
+      {
+       "id": "scan",
+       "label": "BluetoothLeScanner",
+       "sub": "ScanCallback, limits",
+       "x": 88,
+       "y": 50
+      },
+      {
+       "id": "bond",
+       "label": "Bond broadcasts",
+       "sub": "ACTION_BOND_STATE_CHANGED",
+       "x": 88,
+       "y": 80
+      }
+     ],
+     "edges": [
+      {
+       "from": "ui",
+       "to": "repo",
+       "label": "observes"
+      },
+      {
+       "from": "repo",
+       "to": "lib",
+       "label": "suspend / Flow"
+      },
+      {
+       "from": "lib",
+       "to": "gatt"
+      },
+      {
+       "from": "lib",
+       "to": "scan"
+      },
+      {
+       "from": "lib",
+       "to": "bond",
+       "label": "listens",
+       "dashed": true
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Example: the CCCD dance"
+    },
+    {
+     "type": "text",
+     "text": "Enabling notifications is the classic illustration. With the raw API you first call `setCharacteristicNotification(char, true)`, which only flips a *local* flag. Then you find descriptor 0x2902, choose `ENABLE_NOTIFICATION_VALUE` or `ENABLE_INDICATION_VALUE` based on the characteristic's properties, write it (with the API 33+ signature or the deprecated one), and wait for `onDescriptorWrite`. If anything else is in flight, the write fails. A library turns all of that into one line, plus a stream of values."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "The same intent, raw vs. library (Nordic Android-BLE-Library)",
+     "code": "// Raw API (API 33+), and you still need a queue around it\ngatt.setCharacteristicNotification(hrChar, true)\nval cccd = hrChar.getDescriptor(CCCD_UUID)\ngatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)\n// ...then wait for onDescriptorWrite, check status, handle timeout\n\n// Library: queued, timed out, typed callbacks\nsetNotificationCallback(hrChar).with { _, data -> onHeartRate(data) }\nenableNotifications(hrChar).enqueue()",
+     "caption": "Both do the same thing over the air. The difference is how much of the bookkeeping is yours."
+    },
+    {
+     "type": "order",
+     "title": "What 'enable notifications' really involves",
+     "prompt": "Put the raw Android steps in order.",
+     "items": [
+      "Wait until no other GATT operation is in flight",
+      "Call setCharacteristicNotification(char, true) for the local flag",
+      "Look up the CCCD descriptor (0x2902)",
+      "Write ENABLE_NOTIFICATION_VALUE or ENABLE_INDICATION_VALUE",
+      "Wait for onDescriptorWrite and check the status",
+      "Release the queue for the next operation"
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "What libraries can't fix"
+    },
+    {
+     "type": "text",
+     "text": "A library can't make a weak radio strong, change a phone's connection interval limits, stop an OEM battery killer or fix a firmware bug. It also can't remove Android's background rules, permission UX or bonding dialogs. When people say \"we switched libraries and 133 went away\", they usually mean the new library retried, delayed or cleaned up better, which is great, but the underlying cause (Module 8) is still there."
+    },
+    {
+     "type": "barchart",
+     "title": "Rough share of BLE bug reports by layer in a mature product (illustrative)",
+     "caption": "Libraries mostly erase the 'API misuse' slice. The rest needs firmware, UX and platform work.",
+     "bars": [
+      {
+       "label": "API misuse (queue, threads, close)",
+       "value": 35
+      },
+      {
+       "label": "Firmware / protocol",
+       "value": 25
+      },
+      {
+       "label": "OS & OEM behaviour",
+       "value": 20
+      },
+      {
+       "label": "RF & environment",
+       "value": 12
+      },
+      {
+       "label": "Permissions & UX",
+       "value": 8
+      }
+     ],
+     "unit": "%"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Use a library when...",
+      "points": [
+       "You're a product team, not a BLE-stack team",
+       "You need to ship on many Android versions quickly",
+       "You want tested queueing, retries and bonding flows",
+       "The library is active, well-known and readable"
+      ]
+     },
+     "right": {
+      "title": "Write your own thin layer when...",
+      "points": [
+       "You need one exotic feature libraries don't expose",
+       "Regulatory needs demand full code ownership (medical)",
+       "Your needs are tiny (one read, one notify)",
+       "You've studied the libraries and can copy their lessons"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Dependency risk is real",
+     "text": "BLE libraries are maintained by small teams or single people. Before adopting one, check the last release date, open issues about the latest Android version, whether it handles the API 33 changes and Android 14+ behaviour, its license, and whether *your team can read its source*. One day you'll debug inside it. Wrapping the library behind your own interface (Lesson 4) keeps a future switch cheap."
+    },
+    {
+     "type": "flashcards",
+     "title": "Library vocabulary",
+     "cards": [
+      {
+       "front": "Request queue",
+       "back": "A FIFO the library uses so only one GATT operation runs at a time, each with a timeout."
+      },
+      {
+       "front": "Abstraction leak",
+       "back": "When platform details (status 133, OEM quirks) still bubble up through a library's API."
+      },
+      {
+       "front": "Retry policy",
+       "back": "Rules for re-attempting a failed connect or operation: count, delay, which errors count as retryable."
+      },
+      {
+       "front": "Bus factor",
+       "back": "How many maintainers would have to disappear before a library stalls. Often 1 for BLE libraries."
+      },
+      {
+       "front": "Thin wrapper",
+       "back": "Your own small interface over a library, so app code doesn't depend on it directly."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b10-l1-c1",
+      "type": "single",
+      "question": "A teammate says: 'We moved to a BLE library and status 133 disappeared, so the library fixed the Android bug.' What's the most accurate response?",
+      "options": [
+       "Correct: libraries replace the Android Bluetooth stack",
+       "The library likely retries, serialises and cleans up better, which hides many 133 triggers, but the root causes still exist",
+       "133 is an iOS error, so it was never real on Android",
+       "Libraries disable GATT caching, which removes 133"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Libraries run on top of the same stack. They reduce 133 by avoiding misuse (overlapping operations, leaked clients) and by retrying, but a weak signal or exhausted client slots can still cause it. Libraries don't replace the stack or disable caching."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the raw-API pain to the library feature that fixes it",
+     "pairs": [
+      {
+       "left": "Second write fails silently",
+       "right": "Request queue"
+      },
+      {
+       "left": "onCharacteristicRead never arrives",
+       "right": "Per-request timeout"
+      },
+      {
+       "left": "UI updated from a binder thread",
+       "right": "Results delivered on your dispatcher / Flow"
+      },
+      {
+       "left": "Data longer than MTU − 3",
+       "right": "Automatic splitting"
+      },
+      {
+       "left": "Leaked BluetoothGatt after disconnect",
+       "right": "Managed close() lifecycle"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "Android devs say **\"just use Nordic's library\"** (the Android-BLE-Library) almost as a reflex, and **\"we rolled our own queue\"** with a mix of pride and regret. You'll hear **\"the library swallowed the error\"** when a typed exception hides the original status code (log it!). Code reviewers ask **\"is that call going through the queue?\"**. Engineering managers ask **\"what's the bus factor on that library?\"**, which is a fair question."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your app needs: scan for one device type, connect, enable one notification, write commands up to 400 bytes, and bond. Would you use a library or write your own layer? Justify with at least three points.",
+     "answer": "Use a library (wrapped behind your own interface). 1) Bonding, notifications and long writes each have platform-version-specific traps that libraries already handle. 2) 400-byte writes need MTU-aware splitting or a long write, which is built in. 3) A request queue and timeouts are mandatory either way. 4) Wrapping it keeps the option to switch later. Writing your own makes sense only if you have strict code-ownership requirements, and then you should still study Nordic's and Punch Through's approaches."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Raw Android BLE forces you to solve queueing, timeouts, threading, CCCD writes, splitting, errors, retries, bonding, cleanup and API-version differences.",
+      "A BLE library is the OkHttp of Bluetooth: it encodes years of field lessons. It can't fix radio, firmware or OEM behaviour.",
+      "Check maintenance, license, Android-version support and readability before adopting one.",
+      "Wrap the library behind your own interface so you can test and replace it."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Request queue",
+     "definition": "A mechanism that serialises BLE operations so only one runs at a time, typically with timeouts and callbacks per request."
+    },
+    {
+     "term": "Abstraction leak",
+     "definition": "When a library's simplified API fails to hide underlying platform details, which then surface to the caller."
+    },
+    {
+     "term": "Retry policy",
+     "definition": "The rules for automatically re-attempting failed BLE operations or connections."
+    },
+    {
+     "term": "CCCD",
+     "definition": "Client Characteristic Configuration Descriptor (0x2902). Writing it enables notifications or indications on the peripheral."
+    },
+    {
+     "term": "Bus factor",
+     "definition": "The number of maintainers who'd have to leave before a project stalls. A risk metric for dependencies."
+    },
+    {
+     "term": "Thin wrapper",
+     "definition": "A small interface you own that delegates to a library, isolating app code from the dependency."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Making Android BLE work, part 1",
+     "url": "https://medium.com/@martijn.van.welie/making-android-ble-work-part-1-a736dcd53b02",
+     "kind": "article",
+     "source": "Martijn van Welie (Medium)",
+     "minutes": 13,
+     "note": "The classic series that explains why raw Android BLE is hard. Its lessons became the Blessed library."
+    },
+    {
+     "title": "Making Android BLE work, part 2",
+     "url": "https://medium.com/@martijn.van.welie/making-android-ble-work-part-2-47a3cdaade07",
+     "kind": "article",
+     "source": "Martijn van Welie (Medium)",
+     "minutes": 15,
+     "note": "Connecting, disconnecting and service discovery pitfalls, in detail."
+    },
+    {
+     "title": "The Ultimate Guide to Android Bluetooth Low Energy",
+     "url": "https://punchthrough.com/android-ble-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 40,
+     "note": "A thorough tour of everything a library must handle, including queueing and bonding."
+    },
+    {
+     "title": "Nordic Android-BLE-Library",
+     "url": "https://github.com/nordicsemi/Android-BLE-Library",
+     "kind": "docs",
+     "source": "Nordic Semiconductor",
+     "minutes": 15,
+     "note": "Read the README to see which raw-API problems a mature library takes care of."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b10-l1-q1",
+     "type": "multi",
+     "question": "Which problems does a good Android BLE library typically solve for you? (Choose all that apply)",
+     "options": [
+      "Serialising GATT operations in a queue",
+      "Raising the phone's maximum connection count",
+      "Writing the CCCD when enabling notifications",
+      "Timeouts for operations whose callbacks never arrive"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "Queueing, CCCD handling and timeouts are classic library features. The maximum number of connections is a property of the phone's controller and stack, which no library can change."
+    },
+    {
+     "id": "b10-l1-q2",
+     "type": "single",
+     "question": "Why is wrapping a BLE library behind your own interface a good idea?",
+     "options": [
+      "It makes the radio faster",
+      "It isolates app code from the dependency, making testing easier and a future library switch cheaper",
+      "Libraries require it to work",
+      "It removes the need for permissions"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "A thin wrapper is about architecture: fakes for tests and replaceability. It doesn't affect radio performance or permissions."
+    },
+    {
+     "id": "b10-l1-q3",
+     "type": "truefalse",
+     "question": "Using a BLE library removes the need to deal with Android background restrictions and OEM battery killers.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. Background execution limits, foreground service rules and OEM app killers are OS-level behaviour. Libraries can't bypass them. You still need the strategies from Module 8."
+    },
+    {
+     "id": "b10-l1-q4",
+     "type": "single",
+     "question": "Which check matters most before adopting a BLE library for a product shipping on Android 16?",
+     "options": [
+      "Number of GitHub stars only",
+      "Recent releases, support for current Android versions (e.g. API 33+ changes), license and readable source",
+      "Whether it's written in Java or Kotlin",
+      "Whether it has a logo"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Maintenance, platform-version support, license and debuggability decide whether a library helps or hurts. Stars and language are weak signals on their own."
+    }
+   ]
+  },
+  {
+   "id": "b10-l2",
+   "title": "Android BLE libraries tour (2026 edition)",
+   "subtitle": "Nordic, RxAndroidBle, Kable, Blue Falcon and Blessed: what each is good at, and how alive it is.",
+   "minutes": 30,
+   "objectives": [
+    "Describe the main Android BLE libraries and their programming models",
+    "Summarise each library's maintenance status and licence as of late 2026",
+    "Choose a library for a given team and product context",
+    "Recognise each library's API style in code"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Search \"Android BLE library\" and you'll find a dozen candidates, half of them abandoned in 2019. This lesson is the curated shortlist that serious teams actually use, with an honest note on how alive each one is at the end of 2026.\n\nThe big picture: there's one long-standing **Java workhorse** (Nordic's Android-BLE-Library), one **Rx veteran** (RxAndroidBle), a new **coroutine-first rewrite from Nordic** (Kotlin-BLE-Library v2), the **Kotlin Multiplatform** pair (Kable, Blue Falcon), and the community favourite from the author of the famous Medium series (**Blessed**)."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Choosing a car for a fleet",
+     "text": "Nordic's Android-BLE-Library is the **diesel estate car**: not new, not flashy, millions of kilometres, every mechanic knows it. RxAndroidBle is the **classic sports car**: beautiful if you love RxJava, but parts are getting rarer. Kable is the **modern hybrid** that also drives on iOS roads. Nordic's Kotlin-BLE-Library v2 is the **new model in late-stage testing**: very promising, beta badge still on the windscreen."
+    },
+    {
+     "type": "heading",
+     "text": "The shortlist"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Library",
+      "Model",
+      "Platforms",
+      "Status (Dec 2026)",
+      "Licence"
+     ],
+     "rows": [
+      [
+       "Nordic Android-BLE-Library",
+       "Java, request queue + callbacks; `ble-ktx` adds suspend/Flow",
+       "Android",
+       "Mature, 2.11.x, still maintained",
+       "BSD-3-Clause"
+      ],
+      [
+       "Nordic Kotlin-BLE-Library v2",
+       "Coroutines/Flow, CoreBluetooth-like naming, mock environment",
+       "Android",
+       "Complete rewrite in beta (2.0.0-beta)",
+       "BSD-3-Clause"
+      ],
+      [
+       "RxAndroidBle",
+       "RxJava 2/3 observables",
+       "Android",
+       "Maintained by one person, slow cadence (1.19.x, 2025)",
+       "Apache 2.0"
+      ],
+      [
+       "Kable (JUUL Labs)",
+       "Coroutines/Flow",
+       "Android, Apple, JS, JVM",
+       "Active, 0.4x releases",
+       "Apache 2.0"
+      ],
+      [
+       "Blue Falcon",
+       "KMP, plugin engines, Flow or delegates",
+       "Android, iOS, macOS, JS, Windows, RPi",
+       "Active, 3.x",
+       "Apache 2.0"
+      ],
+      [
+       "Blessed (Martijn van Welie)",
+       "Callbacks (Java) / coroutines (Kotlin)",
+       "Android",
+       "Small but active (blessed-kotlin 3.x)",
+       "MIT"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Nordic Android-BLE-Library: the workhorse"
+    },
+    {
+     "type": "text",
+     "text": "Written in Java and used in Nordic's own apps (nRF Blinky, nRF Toolbox), this library has handled years of Android and OEM quirks. You subclass **`BleManager`**, override `isRequiredServiceSupported` to grab your characteristics, and `initialize` to set things up. Every operation is a **request** you `enqueue()`, or `await()`/`suspend()` with the `ble-ktx` extension module. Requests can carry `.retry()`, `.timeout()`, `.done {}` and `.fail {}`. It also supports server/peripheral use, bonding helpers, and automatic splitting of long writes."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "A Nordic BleManager in Kotlin",
+     "code": "class SensorManager(context: Context) : BleManager(context) {\n    private var hr: BluetoothGattCharacteristic? = null\n\n    override fun isRequiredServiceSupported(gatt: BluetoothGatt): Boolean {\n        hr = gatt.getService(HR_SERVICE)?.getCharacteristic(HR_MEASUREMENT)\n        return hr != null\n    }\n\n    override fun initialize() {\n        requestMtu(247).enqueue()\n        setNotificationCallback(hr).with { _, data -> onHeartRate(data) }\n        enableNotifications(hr).enqueue()\n    }\n\n    override fun onServicesInvalidated() { hr = null }\n}\n\n// Usage: queued, retried, timed out\nmanager.connect(device)\n    .retry(3, 100)\n    .useAutoConnect(false)\n    .timeout(15_000)\n    .enqueue()",
+     "caption": "Since version 2.6 the old getGattCallback() pattern is deprecated, and these methods live directly in BleManager."
+    },
+    {
+     "type": "heading",
+     "text": "Nordic Kotlin-BLE-Library v2: the coroutine rewrite"
+    },
+    {
+     "type": "text",
+     "text": "Nordic's newer **Kotlin-BLE-Library** is being rebuilt from scratch as version 2, and was in **beta** through late 2026. It's coroutine-first, and its naming deliberately mirrors Core Bluetooth: a `CentralManager` scans and connects, a `Peripheral` exposes `services()` as a `StateFlow`, and `maximumWriteValueLength(...)` is a method name you'll recognise from iOS. Its standout feature is the **Environment** concept: a `NativeAndroidEnvironment` for real hardware, and a `MockAndroidEnvironment` (with presets per API level such as API 23, 26 and 31) plus simulated peripherals for tests. It covers both central and peripheral (advertiser, GATT server) roles. A great candidate for new coroutine codebases, as long as you're comfortable with a beta API."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Why the CoreBluetooth-style naming matters",
+     "text": "If your team writes both platforms, an Android library that thinks in `CentralManager` / `Peripheral` / `maximumWriteValueLength` makes design docs, code reviews and bug triage across platforms easier. The same mental model, the same words. Nordic's iOS-BLE-Library (next lesson) follows the same philosophy."
+    },
+    {
+     "type": "heading",
+     "text": "RxAndroidBle: the Rx veteran"
+    },
+    {
+     "type": "text",
+     "text": "Created at Polidea and now maintained by Dariusz Seweryn, **RxAndroidBle** was *the* Android BLE library of the RxJava era. `RxBleClient` scans, `establishConnection()` returns an `Observable<RxBleConnection>`, and operations are composed with Rx operators. It's battle-tested and has a great Stack Overflow footprint. But its cadence has slowed (1.19.1 in mid-2025), and a coroutine codebase has to bridge Rx ↔ Flow. Pick it if your app is already deeply Rx, otherwise prefer a coroutine-native option."
+    },
+    {
+     "type": "heading",
+     "text": "Kable, Blue Falcon and Blessed"
+    },
+    {
+     "type": "text",
+     "text": "**Kable** you met in Module 9: coroutines, `Flow`, multiplatform, and a small API where `observe()` survives reconnects. On Android it's a solid choice even if you never ship iOS. **Blue Falcon** v3 offers a plugin-based engine model across many platforms, plus logging and retry plugins. **Blessed** by Martijn van Welie turns the lessons from his *Making Android BLE work* articles into a compact library: a Java version (blessed-android) and a coroutine version (**blessed-kotlin**) with suspend functions for reads, writes and bonding. It's MIT-licensed, and its small codebase is easy to read end to end."
+    },
+    {
+     "type": "scatter",
+     "title": "Where the Android libraries sit",
+     "caption": "Positions are judgement calls for orientation, not benchmarks.",
+     "xLabel": "Maturity (newer → battle-tested)",
+     "yLabel": "Coroutine / modern Kotlin fit (low → high)",
+     "points": [
+      {
+       "label": "Nordic BLE Library",
+       "x": 8,
+       "y": 1,
+       "group": "Android-only"
+      },
+      {
+       "label": "Nordic Kotlin v2",
+       "x": -5,
+       "y": 8,
+       "group": "Android-only"
+      },
+      {
+       "label": "RxAndroidBle",
+       "x": 6,
+       "y": -7,
+       "group": "Android-only"
+      },
+      {
+       "label": "Kable",
+       "x": 2,
+       "y": 7,
+       "group": "Multiplatform"
+      },
+      {
+       "label": "Blue Falcon",
+       "x": -2,
+       "y": 4,
+       "group": "Multiplatform"
+      },
+      {
+       "label": "blessed-kotlin",
+       "x": 0,
+       "y": 6,
+       "group": "Android-only"
+      }
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Picking an Android BLE library",
+     "caption": "A heuristic. Always prototype your hardest flow (bonding, DFU, big transfers) before committing.",
+     "root": {
+      "label": "Need iOS from same code?",
+      "sub": "Kotlin Multiplatform",
+      "children": [
+       {
+        "label": "Yes",
+        "sub": "shared BLE layer",
+        "children": [
+         {
+          "label": "Kable",
+          "sub": "most established KMP option"
+         },
+         {
+          "label": "Blue Falcon",
+          "sub": "plugin engines, wide platforms"
+         }
+        ]
+       },
+       {
+        "label": "No, Android only",
+        "sub": "pick by codebase style",
+        "children": [
+         {
+          "label": "Coroutines, new app",
+          "sub": "Kable / Nordic v2 / blessed-kotlin"
+         },
+         {
+          "label": "Max field maturity",
+          "sub": "Nordic Android-BLE-Library"
+         },
+         {
+          "label": "Already RxJava",
+          "sub": "RxAndroidBle"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "flashcards",
+     "title": "Library ↔ signature API",
+     "cards": [
+      {
+       "front": "BleManager + enqueue()",
+       "back": "Nordic Android-BLE-Library"
+      },
+      {
+       "front": "CentralManager + MockAndroidEnvironment",
+       "back": "Nordic Kotlin-BLE-Library v2"
+      },
+      {
+       "front": "RxBleClient.establishConnection()",
+       "back": "RxAndroidBle"
+      },
+      {
+       "front": "Scanner { filters { } }.advertisements",
+       "back": "Kable"
+      },
+      {
+       "front": "Plugin-based engines (core + engine-android)",
+       "back": "Blue Falcon 3.x"
+      },
+      {
+       "front": "BluetoothCentralManager / BluetoothPeripheral (by welie)",
+       "back": "Blessed"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b10-l2-c1",
+      "type": "single",
+      "question": "A team with a coroutine-based Android app plans an iOS version next year and wants to share BLE code. Which library fits best today?",
+      "options": [
+       "RxAndroidBle",
+       "Nordic Android-BLE-Library",
+       "Kable",
+       "blessed-android (Java)"
+      ],
+      "answer": [
+       2
+      ],
+      "explanation": "Kable is coroutine-native and Kotlin Multiplatform, so the BLE layer can move to commonMain later. RxAndroidBle and Nordic's Android-BLE-Library are Android-only (and Rx- or Java-centric), and blessed-android is Android-only Java."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the library to its key trait",
+     "pairs": [
+      {
+       "left": "Nordic Android-BLE-Library",
+       "right": "Long-proven Java request queue used in nRF apps"
+      },
+      {
+       "left": "Nordic Kotlin-BLE-Library v2",
+       "right": "Coroutine rewrite in beta with mock environments"
+      },
+      {
+       "left": "RxAndroidBle",
+       "right": "RxJava observables, created at Polidea"
+      },
+      {
+       "left": "Kable",
+       "right": "Coroutines and Flow across Android, Apple, JS and JVM"
+      },
+      {
+       "left": "Blessed",
+       "right": "Compact library from the 'Making Android BLE work' author"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "People say **\"the Nordic lib\"** meaning the Android-BLE-Library, and **\"Nordic v2\"** or **\"the Kotlin lib\"** for the rewrite. Rx veterans say **\"RxBle\"**. KMP folks say **\"we're on Kable\"**. Expect someone to ask **\"is it still maintained?\"** in every architecture review. The answer is a link to the releases page, not a feeling. And **\"pin the version\"** is standard advice for any 0.x or beta library."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your current app uses RxAndroidBle, and the rest of the codebase has moved to coroutines. What are your options, and what would you do?",
+     "answer": "Options: 1) Keep RxAndroidBle and bridge with kotlinx-coroutines-rx3 (asFlow/await). Lowest risk, but you carry two paradigms. 2) Migrate to a coroutine-native library (Kable, Nordic v2 once stable, blessed-kotlin). 3) Hide RxAndroidBle behind a coroutine interface now (thin wrapper), then swap the implementation later. Recommended: do 3 first. It immediately cleans up callers, enables fakes for tests, and makes the eventual migration a contained change you can roll out behind a feature flag."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Nordic Android-BLE-Library: mature Java workhorse with a request queue, retries, timeouts and ble-ktx for coroutines.",
+      "Nordic Kotlin-BLE-Library v2: coroutine rewrite with CoreBluetooth-like naming and mock environments, still beta in late 2026.",
+      "RxAndroidBle: solid but slower-moving. Best when the app is already RxJava.",
+      "Kable and Blue Falcon: active Kotlin Multiplatform options. Blessed: small, readable, coroutine-friendly.",
+      "Check releases and licences yourself, pin versions, and prototype your hardest flow before committing."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Nordic Android-BLE-Library",
+     "definition": "Nordic Semiconductor's Java BLE library for Android, built around BleManager and a request queue."
+    },
+    {
+     "term": "BleManager",
+     "definition": "The base class in Nordic's Android-BLE-Library that you subclass to define a device's GATT handling."
+    },
+    {
+     "term": "ble-ktx",
+     "definition": "The Kotlin extensions module for Nordic's Android-BLE-Library, adding suspend functions and Flow support."
+    },
+    {
+     "term": "Nordic Kotlin-BLE-Library",
+     "definition": "Nordic's coroutine-based Android BLE library. Version 2 is a full rewrite with CentralManager/Peripheral APIs and mock environments."
+    },
+    {
+     "term": "RxAndroidBle",
+     "definition": "An RxJava-based Android BLE library originally from Polidea, now maintained by Dariusz Seweryn."
+    },
+    {
+     "term": "Blessed",
+     "definition": "Martijn van Welie's BLE libraries for Android (Java: blessed-android, Kotlin coroutines: blessed-kotlin)."
+    },
+    {
+     "term": "Mock environment",
+     "definition": "A library-provided fake of the platform Bluetooth API that simulates devices for tests."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Nordic Android-BLE-Library",
+     "url": "https://github.com/nordicsemi/Android-BLE-Library",
+     "kind": "docs",
+     "source": "Nordic Semiconductor",
+     "minutes": 20,
+     "note": "README, migration notes and links to sample apps such as nRF Blinky."
+    },
+    {
+     "title": "Nordic Kotlin-BLE-Library (v2)",
+     "url": "https://github.com/nordicsemi/Kotlin-BLE-Library",
+     "kind": "docs",
+     "source": "Nordic Semiconductor",
+     "minutes": 20,
+     "note": "The coroutine rewrite: environments, mock central manager and GATT operations."
+    },
+    {
+     "title": "RxAndroidBle",
+     "url": "https://github.com/dariuszseweryn/RxAndroidBle",
+     "kind": "docs",
+     "source": "Dariusz Seweryn",
+     "minutes": 15,
+     "note": "Rx-based API and its excellent notes on Android BLE pitfalls."
+    },
+    {
+     "title": "blessed-kotlin",
+     "url": "https://github.com/weliem/blessed-kotlin",
+     "kind": "docs",
+     "source": "Martijn van Welie",
+     "minutes": 10,
+     "note": "A compact coroutine library, readable end to end."
+    },
+    {
+     "title": "Kable",
+     "url": "https://github.com/JuulLabs/kable",
+     "kind": "docs",
+     "source": "JUUL Labs",
+     "minutes": 15,
+     "note": "The KMP option, also excellent on Android alone."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b10-l2-q1",
+     "type": "single",
+     "question": "Which description fits Nordic's Kotlin-BLE-Library version 2 as of late 2026?",
+     "options": [
+      "An archived RxJava library",
+      "A coroutine-based rewrite in beta, with CoreBluetooth-style naming and mock environments for testing",
+      "A Kotlin Multiplatform library for iOS and Android",
+      "A Flutter plugin"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "v2 is an Android-focused coroutine rewrite that was still in beta in late 2026. It offers NativeAndroidEnvironment and MockAndroidEnvironment. It isn't Rx, isn't KMP across iOS, and isn't a Flutter plugin."
+    },
+    {
+     "id": "b10-l2-q2",
+     "type": "single",
+     "question": "In Nordic's Android-BLE-Library, where do you look up your characteristics after service discovery?",
+     "options": [
+      "In onCreate of the Activity",
+      "In isRequiredServiceSupported(gatt) of your BleManager subclass",
+      "In a BroadcastReceiver",
+      "In the ScanCallback"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "isRequiredServiceSupported is called after discovery with the BluetoothGatt. You fetch and store characteristics there and return whether the device is supported. initialize() then sets up notifications and MTU."
+    },
+    {
+     "id": "b10-l2-q3",
+     "type": "truefalse",
+     "question": "RxAndroidBle is a reasonable choice when an app's codebase is already built heavily on RxJava.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "True. It's battle-tested and fits Rx codebases naturally. For coroutine-first codebases, the Rx ↔ Flow bridging is a cost, so coroutine-native libraries are usually preferred."
+    },
+    {
+     "id": "b10-l2-q4",
+     "type": "multi",
+     "question": "Which libraries are Kotlin Multiplatform BLE libraries? (Choose all that apply)",
+     "options": [
+      "Kable",
+      "Blue Falcon",
+      "RxAndroidBle",
+      "Nordic Android-BLE-Library"
+     ],
+     "answer": [
+      0,
+      1
+     ],
+     "explanation": "Kable and Blue Falcon target multiple platforms. RxAndroidBle and Nordic's Android-BLE-Library are Android-only."
+    },
+    {
+     "id": "b10-l2-q5",
+     "type": "single",
+     "question": "Why pin exact versions of Kable, Blue Falcon or Nordic v2 in your build?",
+     "options": [
+      "They're paid libraries",
+      "They're pre-1.0 or beta, so minor releases may change APIs or behaviour",
+      "Gradle requires it for BLE libraries",
+      "Pinning makes BLE faster"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "0.x and beta libraries don't promise semantic-versioning stability. Pinning and reading changelogs avoids surprise breakage. It has nothing to do with cost, Gradle rules or speed."
+    }
+   ]
+  },
+  {
+   "id": "b10-l3",
+   "title": "iOS libraries and patterns: wrappers, Combine and async/await",
+   "subtitle": "Core Bluetooth is pleasant enough that many teams wrap it themselves. Here's how, and what to borrow.",
+   "minutes": 30,
+   "objectives": [
+    "Explain why iOS teams often use plain Core Bluetooth plus a thin wrapper instead of a big library",
+    "Bridge delegate callbacks to async/await with continuations and to streams with AsyncStream or Combine",
+    "Name the main iOS libraries (Nordic iOS-BLE-Library, CoreBluetoothMock, AsyncBluetooth) and the dormant ones",
+    "Apply concurrency safety to a Core Bluetooth wrapper"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Ask an Android BLE developer what library they use and you'll get a debate. Ask an iOS developer, and the most common answer is: *\"Just Core Bluetooth, with our own wrapper.\"* That's not stubbornness. Core Bluetooth already queues operations, writes CCCDs, negotiates MTU and doesn't produce a 133. What's left is mostly **ergonomics**: turning delegates into `async/await` or streams, and **testability**, since Core Bluetooth doesn't work in the simulator.\n\nThis lesson shows the patterns and the few libraries worth knowing."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Translating a walkie-talkie into a phone call",
+     "text": "Delegates are a **walkie-talkie**: you say \"read characteristic X, over\", and at some point an answer crackles back on the shared channel, mixed with notifications and other replies. `async/await` turns it into a **phone call**: you ask, you wait on the line, you get *your* answer.\n\nA wrapper is the operator in between. It remembers who asked what, and connects each answer to the right caller."
+    },
+    {
+     "type": "heading",
+     "text": "Pattern 1: continuations for one-shot operations"
+    },
+    {
+     "type": "text",
+     "text": "Swift's `withCheckedThrowingContinuation` suspends an async function until you `resume` the continuation from a delegate callback. It fits reads, writes with response, connects and service discovery: anything with **one request and one answer**. Your wrapper stores the pending continuation, keyed by operation, and the delegate method resumes it."
+    },
+    {
+     "type": "code",
+     "language": "swift",
+     "title": "Bridging a read to async/await",
+     "code": "func read(_ characteristic: CBCharacteristic) async throws -> Data {\n    try await withCheckedThrowingContinuation { cont in\n        pendingReads[characteristic.uuid] = cont\n        peripheral.readValue(for: characteristic)\n    }\n}\n\nfunc peripheral(_ peripheral: CBPeripheral,\n                didUpdateValueFor characteristic: CBCharacteristic,\n                error: Error?) {\n    guard let cont = pendingReads.removeValue(forKey: characteristic.uuid) else {\n        notifications.yield(characteristic.value ?? Data()) // not a read reply\n        return\n    }\n    if let error { cont.resume(throwing: error) }\n    else { cont.resume(returning: characteristic.value ?? Data()) }\n}",
+     "caption": "Simplified. Production code needs isolation (an actor or the CB queue), timeouts, cancellation, and a rule for two concurrent reads of the same characteristic."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "The didUpdateValue trap",
+     "text": "On iOS, **read responses and notifications arrive in the same delegate method**. If your wrapper doesn't distinguish \"I'm waiting for a read on this characteristic\" from \"this is an unsolicited notification\", you'll deliver notifications to readers or lose reads. Android has the same pitfall in `onCharacteristicChanged` vs `onCharacteristicRead` only if you mix them up. iOS makes it structural."
+    },
+    {
+     "type": "heading",
+     "text": "Pattern 2: streams for things that keep happening"
+    },
+    {
+     "type": "text",
+     "text": "Scan results, connection state and notifications are **streams**, not single answers. Model them with `AsyncStream` (Swift concurrency) or a Combine `Publisher`. Then UI code can write `for await value in sensor.heartRate { ... }` or bind a publisher to SwiftUI. This mirrors what you'd do on Android with `Flow` and `StateFlow`."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "BLE concept",
+      "Android (Kotlin)",
+      "iOS (Swift)"
+     ],
+     "rows": [
+      [
+       "One-shot read / write",
+       "`suspend fun` (suspendCancellableCoroutine)",
+       "`async throws` (withCheckedThrowingContinuation)"
+      ],
+      [
+       "Notifications",
+       "`Flow<ByteArray>`",
+       "`AsyncStream<Data>` / Combine `Publisher`"
+      ],
+      [
+       "Connection state",
+       "`StateFlow<ConnectionState>`",
+       "`@Published` / `AsyncStream` / Observation"
+      ],
+      [
+       "Serial execution",
+       "Single-thread dispatcher or `Mutex`",
+       "`actor` or the CB dispatch queue"
+      ],
+      [
+       "Cancellation",
+       "Coroutine cancellation",
+       "Task cancellation (withTaskCancellationHandler)"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Anatomy of a Swift BLE wrapper",
+     "caption": "The delegate world stays inside. The outside world sees async functions and streams.",
+     "items": [
+      {
+       "label": "SwiftUI / ViewModel",
+       "sub": "await / for await"
+      },
+      {
+       "label": "Device API",
+       "sub": "connect(), read(), heartRate stream"
+      },
+      {
+       "label": "Wrapper (actor)",
+       "sub": "pending ops + stream continuations"
+      },
+      {
+       "label": "Delegate adapter",
+       "sub": "central + peripheral delegates"
+      },
+      {
+       "label": "Core Bluetooth",
+       "sub": "system queue, radio"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Libraries worth knowing"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Library",
+      "What it is",
+      "Status (late 2026)"
+     ],
+     "rows": [
+      [
+       "Nordic iOS-BLE-Library",
+       "Combine-based wrapper over Core Bluetooth, plus a mock product with an identical API",
+       "Active, 0.4.x"
+      ],
+      [
+       "Nordic CoreBluetoothMock",
+       "Drop-in `CBM*` classes that work on device and simulate peripherals in the simulator and tests",
+       "Active, 1.1.x"
+      ],
+      [
+       "AsyncBluetooth",
+       "Small async/await layer over Core Bluetooth (MIT)",
+       "Active, 6.x"
+      ],
+      [
+       "CombineCoreBluetooth (Starry)",
+       "Combine publishers for Core Bluetooth",
+       "Quiet since 2024"
+      ],
+      [
+       "Bluejay (Steamclock)",
+       "Queue-based Swift BLE framework",
+       "Dormant since early 2024"
+      ],
+      [
+       "RxBluetoothKit (Polidea)",
+       "RxSwift wrapper, sibling of RxAndroidBle",
+       "Dormant since 2024"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "CoreBluetoothMock is the iOS testing superpower",
+     "text": "Core Bluetooth doesn't run in the iOS simulator, and Apple says you mustn't subclass its classes. Nordic's **CoreBluetoothMock** solves this with `CBMCentralManager`, `CBMPeripheral` and friends that mirror the real API. On a real device the calls go to Core Bluetooth. In the simulator or tests, you define `CBMPeripheralSpec`s (advertising, services, behaviour) and the library simulates them. You can even take App Store screenshots without hardware. Lesson 5 builds on this."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Use a library (iOS)",
+      "points": [
+       "You want Combine/async APIs without writing the bridge",
+       "You want Nordic's mock + library pairing out of the box",
+       "Small team, standard GATT usage"
+      ]
+     },
+     "right": {
+      "title": "Write a thin wrapper",
+      "points": [
+       "Core Bluetooth already does the hard parts",
+       "You need control over restoration and ASK flows",
+       "Avoid depending on dormant libraries",
+       "Keep it small: 300-600 lines is typical"
+      ]
+     }
+    },
+    {
+     "type": "flashcards",
+     "title": "iOS wrapper building blocks",
+     "cards": [
+      {
+       "front": "withCheckedThrowingContinuation",
+       "back": "Suspends an async function until a callback resumes it with a value or an error. Resume exactly once!"
+      },
+      {
+       "front": "AsyncStream",
+       "back": "An async sequence you feed from callbacks. Perfect for notifications and scan results."
+      },
+      {
+       "front": "actor",
+       "back": "A Swift type whose state is accessed serially, protecting pending-operation dictionaries from data races."
+      },
+      {
+       "front": "CBMCentralManager",
+       "back": "CoreBluetoothMock's drop-in replacement for CBCentralManager that can simulate peripherals."
+      },
+      {
+       "front": "Combine Publisher",
+       "back": "Apple's reactive stream type, used by Nordic's iOS-BLE-Library."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b10-l3-c1",
+      "type": "single",
+      "question": "Your async read() wrapper sometimes returns a notification value instead of the read result. What's the cause?",
+      "options": [
+       "Core Bluetooth can't read characteristics that support notifications",
+       "Reads and notifications both arrive in didUpdateValueFor, and the wrapper isn't tracking which one it's waiting for",
+       "You must call setNotifyValue(false) before every read",
+       "The MTU is too small"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "iOS delivers read responses and notifications through the same delegate method. A wrapper must track pending reads and route everything else to the notification stream. Turning notifications off is unnecessary, and MTU is unrelated."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Build an async connect() for iOS",
+     "prompt": "Order the steps inside a well-behaved wrapper.",
+     "items": [
+      "Check the manager is .poweredOn",
+      "Store a strong reference to the peripheral and a pending continuation",
+      "Call central.connect(peripheral) and start a timeout task",
+      "Resume the continuation in didConnect or didFailToConnect",
+      "On timeout or Task cancellation: cancelPeripheralConnection and resume with an error"
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "iOS developers talk about **\"wrapping CB in async/await\"**, **\"a continuation leak\"** (a continuation never resumed, so the task hangs forever, and Swift logs a warning) and **\"resuming twice\"** (a crash with checked continuations). **\"CBM\"** is shorthand for CoreBluetoothMock. When an Android colleague asks \"which library?\", the honest iOS answer is often **\"Core Bluetooth plus 400 lines of ours\"**."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Compare how you'd expose 'heart rate notifications' in Kotlin on Android and in Swift on iOS so that both teams' ViewModels look almost the same.",
+     "answer": "Android: a DeviceConnection exposes val heartRate: Flow<Int>, built from the library's notification Flow and mapped through shared parsing code. Collect it in the ViewModel with stateIn. iOS: the wrapper exposes var heartRate: AsyncStream<Int>, fed from didUpdateValueFor (non-read updates) through the same parsing rules, and the ViewModel consumes it with for await (or a Combine publisher bound to @Published). Same names, same parsing contract, same test vectors, so reviews and bug reports translate one-to-one."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Core Bluetooth already queues requests and handles CCCD and MTU, so many iOS teams use a thin in-house wrapper.",
+      "One-shot operations → continuations (resume exactly once). Ongoing events → AsyncStream or Combine.",
+      "Reads and notifications share didUpdateValueFor: track pending reads explicitly.",
+      "Protect wrapper state with an actor or the CB queue. Add timeouts and cancellation.",
+      "Worth knowing: Nordic iOS-BLE-Library, CoreBluetoothMock, AsyncBluetooth. Treat Bluejay and RxBluetoothKit as dormant."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Continuation",
+     "definition": "In Swift concurrency, an object that resumes a suspended async function. It bridges callback APIs to async/await."
+    },
+    {
+     "term": "AsyncStream",
+     "definition": "A Swift async sequence you feed from callbacks, for ongoing events like notifications."
+    },
+    {
+     "term": "actor",
+     "definition": "A Swift reference type that serialises access to its mutable state, preventing data races."
+    },
+    {
+     "term": "Combine",
+     "definition": "Apple's reactive framework of publishers and subscribers, used by some BLE wrappers."
+    },
+    {
+     "term": "CoreBluetoothMock",
+     "definition": "Nordic's library of CBM* classes that mirror Core Bluetooth and can simulate peripherals in the simulator and tests."
+    },
+    {
+     "term": "Nordic iOS-BLE-Library",
+     "definition": "Nordic's Combine-based wrapper around Core Bluetooth, with a mock variant sharing the same API."
+    },
+    {
+     "term": "Continuation leak",
+     "definition": "A continuation that's never resumed, leaving the awaiting task suspended forever."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Nordic iOS-BLE-Library",
+     "url": "https://github.com/nordicsemi/IOS-BLE-Library",
+     "kind": "docs",
+     "source": "Nordic Semiconductor",
+     "minutes": 10,
+     "note": "Combine-based Core Bluetooth wrapper, with a mock product for tests."
+    },
+    {
+     "title": "Nordic CoreBluetoothMock",
+     "url": "https://github.com/nordicsemi/IOS-CoreBluetooth-Mock",
+     "kind": "docs",
+     "source": "Nordic Semiconductor",
+     "minutes": 15,
+     "note": "How to simulate peripherals and run BLE apps in the simulator and tests."
+    },
+    {
+     "title": "AsyncBluetooth",
+     "url": "https://github.com/manolofdez/AsyncBluetooth",
+     "kind": "docs",
+     "source": "AsyncBluetooth",
+     "minutes": 10,
+     "note": "A compact example of turning Core Bluetooth into async/await."
+    },
+    {
+     "title": "Apple: CheckedContinuation",
+     "url": "https://developer.apple.com/documentation/swift/checkedcontinuation",
+     "kind": "docs",
+     "source": "Apple Developer",
+     "minutes": 10,
+     "note": "The rules for resuming exactly once, and why checked continuations help you find bugs."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b10-l3-q1",
+     "type": "single",
+     "question": "Why do many iOS teams use plain Core Bluetooth plus a thin wrapper rather than a large library?",
+     "options": [
+      "Apple forbids third-party BLE libraries",
+      "Core Bluetooth already handles queueing, CCCD writes and MTU, so the remaining work is mainly ergonomics and testability",
+      "Libraries can't be used with SwiftUI",
+      "Core Bluetooth is faster without wrappers"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The hard, error-prone parts that Android libraries solve are already handled by the OS on iOS. Apple doesn't forbid libraries, they work fine with SwiftUI, and performance isn't the reason."
+    },
+    {
+     "id": "b10-l3-q2",
+     "type": "single",
+     "question": "Which Swift construct is the natural fit for delivering a characteristic's notifications to a ViewModel?",
+     "options": [
+      "withCheckedThrowingContinuation",
+      "AsyncStream (or a Combine publisher)",
+      "DispatchSemaphore",
+      "NotificationCenter"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Notifications are an ongoing sequence, so streams model them. Continuations are for single answers, semaphores block threads, and NotificationCenter loses type safety and back-pressure."
+    },
+    {
+     "id": "b10-l3-q3",
+     "type": "truefalse",
+     "question": "With a CheckedContinuation, resuming the same continuation twice is a programming error that Swift traps on.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "True. A continuation must be resumed exactly once. Resuming twice is a fatal error with checked continuations, and never resuming leaks the task. Both are common wrapper bugs."
+    },
+    {
+     "id": "b10-l3-q4",
+     "type": "single",
+     "question": "You need to run a BLE app's UI tests in the iOS simulator. What helps most?",
+     "options": [
+      "Enable Bluetooth in the simulator settings",
+      "Nordic's CoreBluetoothMock with simulated peripheral specs",
+      "Run tests on a Mac with Bluetooth on",
+      "RxBluetoothKit"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The simulator doesn't support Core Bluetooth radio access. CoreBluetoothMock mirrors the API and simulates peripherals there. RxBluetoothKit is a dormant Rx wrapper without simulation."
+    },
+    {
+     "id": "b10-l3-q5",
+     "type": "multi",
+     "question": "Which are good practices for a Swift Core Bluetooth wrapper? (Choose all that apply)",
+     "options": [
+      "Protect pending-operation state with an actor or the CB queue",
+      "Add timeouts and handle Task cancellation",
+      "Assume every didUpdateValueFor is a read response",
+      "Keep strong references to connected peripherals"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "Isolation, timeouts/cancellation and strong references are essential. Assuming every value update is a read reply mixes up notifications and reads."
+    }
+   ]
+  },
+  {
+   "id": "b10-l4",
+   "title": "App architecture for BLE: repositories, state machines and errors",
+   "subtitle": "Where BLE code lives, who owns a connection, and how to make failures boring.",
+   "minutes": 30,
+   "objectives": [
+    "Structure a BLE app into UI, device repository, per-device connection managers and a transport layer",
+    "Model connection lifecycles as explicit state machines exposed through StateFlow",
+    "Design a typed error model that maps platform codes into actionable categories",
+    "Choose the right scope and lifetime for connections (process vs. screen)"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "The first BLE prototype always looks the same: a `ViewModel` holding a `BluetoothGatt`, callbacks updating `mutableStateOf`, and a `when` on status codes scattered across three screens. It works on the demo phone. Then the user rotates the screen and the connection dies with the ViewModel. Two screens open two connections to the same device. A 133 on the settings screen shows a raw number to the user.\n\nGood BLE architecture is mostly **ownership**. Who owns a connection, how long does it live, and who's allowed to talk to it? Get that right and most \"random\" bugs stop happening."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Air traffic control",
+     "text": "Each device is an aircraft. You don't let every screen in the app talk to the pilot directly. There's **one controller per aircraft** (the connection manager) who keeps a strict log of its state: taxiing, taking off, cruising, landing. The **control tower** (the device repository) knows every aircraft and hands out radio access. Screens are passengers: they can see the flight status board (a `StateFlow`), and they can make requests, but they never grab the radio."
+    },
+    {
+     "type": "heading",
+     "text": "The layers"
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "A layered BLE app",
+     "caption": "Dependencies point downwards. Only the transport layer touches platform BLE types.",
+     "items": [
+      {
+       "label": "UI (Compose / SwiftUI)",
+       "sub": "renders state, sends intents"
+      },
+      {
+       "label": "ViewModels",
+       "sub": "map device state to screen state"
+      },
+      {
+       "label": "Device repository",
+       "sub": "known devices, one connection each"
+      },
+      {
+       "label": "Connection manager",
+       "sub": "state machine, protocol, retries"
+      },
+      {
+       "label": "BLE transport",
+       "sub": "library or raw API behind an interface"
+      },
+      {
+       "label": "Platform",
+       "sub": "BluetoothGatt / CBPeripheral"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Two rules make this work. **The repository is a process-scoped singleton** (provided by Hilt/Koin), not tied to any screen, so rotating the phone or navigating away doesn't kill connections. And **there's exactly one connection manager per physical device**. The repository caches it by device ID, so two screens asking for \"Sensor-42\" get the same object and the same state."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "The repository contract",
+     "code": "interface DeviceRepository {\n    /** Devices the user has paired with this app. */\n    val knownDevices: StateFlow<List<KnownDevice>>\n\n    /** Nearby candidates while the pairing screen is open. */\n    fun scan(): Flow<List<ScanCandidate>>\n\n    /** Always the same instance for the same device. */\n    fun connection(id: DeviceId): DeviceConnection\n\n    suspend fun pair(candidate: ScanCandidate): Result<KnownDevice>\n    suspend fun forget(id: DeviceId)\n}",
+     "caption": "DeviceId is your own type (serial number), not a MAC: it must work on iOS too (Module 9)."
+    },
+    {
+     "type": "heading",
+     "text": "Connections are state machines"
+    },
+    {
+     "type": "text",
+     "text": "A connection isn't a boolean. Between \"disconnected\" and \"ready\" there are connecting, discovering services, negotiating MTU, bonding, initialising your protocol, and on the way down, disconnecting and backing off before a retry. Model it **explicitly** as a sealed type, with **one place** that performs transitions. Every invalid transition, like \"write while discovering\", then becomes a compile-time or an obvious runtime error, not a 133 three layers down."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Connection state machine",
+     "caption": "Every arrow is a deliberate transition in one place in code. The Backoff state prevents retry storms that trigger more 133s.",
+     "height": 75,
+     "nodes": [
+      {
+       "id": "disc",
+       "label": "Disconnected",
+       "x": 10,
+       "y": 20
+      },
+      {
+       "id": "conn",
+       "label": "Connecting",
+       "sub": "attempt n, timeout",
+       "x": 40,
+       "y": 20
+      },
+      {
+       "id": "setup",
+       "label": "Setting up",
+       "sub": "discovery · MTU · CCCD",
+       "x": 70,
+       "y": 20
+      },
+      {
+       "id": "ready",
+       "label": "Ready",
+       "sub": "protocol initialised",
+       "x": 92,
+       "y": 60
+      },
+      {
+       "id": "fail",
+       "label": "Backoff",
+       "sub": "wait 1 s, 2 s, 4 s...",
+       "x": 40,
+       "y": 80
+      },
+      {
+       "id": "err",
+       "label": "Failed",
+       "sub": "typed BleError",
+       "x": 10,
+       "y": 80
+      }
+     ],
+     "edges": [
+      {
+       "from": "disc",
+       "to": "conn",
+       "label": "connect()"
+      },
+      {
+       "from": "conn",
+       "to": "setup",
+       "label": "link up"
+      },
+      {
+       "from": "setup",
+       "to": "ready",
+       "label": "done"
+      },
+      {
+       "from": "ready",
+       "to": "disc",
+       "label": "user disconnect",
+       "dashed": true
+      },
+      {
+       "from": "conn",
+       "to": "fail",
+       "label": "timeout / 133"
+      },
+      {
+       "from": "setup",
+       "to": "fail",
+       "label": "error"
+      },
+      {
+       "from": "ready",
+       "to": "fail",
+       "label": "link lost"
+      },
+      {
+       "from": "fail",
+       "to": "conn",
+       "label": "retry"
+      },
+      {
+       "from": "fail",
+       "to": "err",
+       "label": "gave up"
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Typed state and errors",
+     "code": "sealed interface ConnectionState {\n    data object Disconnected : ConnectionState\n    data class Connecting(val attempt: Int) : ConnectionState\n    data object SettingUp : ConnectionState\n    data class Ready(val mtu: Int, val firmware: String) : ConnectionState\n    data class Backoff(val retryIn: Duration, val cause: BleError) : ConnectionState\n    data class Failed(val error: BleError) : ConnectionState\n}\n\nsealed interface BleError {\n    data object BluetoothOff : BleError\n    data object PermissionMissing : BleError\n    data object Timeout : BleError\n    data object BondLost : BleError          // 5/15 loops, peerRemovedPairingInformation\n    data class LinkLost(val hciReason: Int?) : BleError  // 8, 19, 22...\n    data class Gatt(val status: Int) : BleError         // 133 and friends, keep the raw code\n    data class Protocol(val message: String) : BleError // your device said no\n}",
+     "caption": "Keep the raw platform code inside the error for logs. Map it to a category for UI and retry decisions."
+    },
+    {
+     "type": "heading",
+     "text": "Error modelling: categories beat codes"
+    },
+    {
+     "type": "text",
+     "text": "Users and UI care about *what to do*, not the number. Group errors by **actionability**. Some the user can fix (Bluetooth off, permission missing, device out of range). Some the app retries automatically (timeouts, 133, link loss). Some need guided recovery (bond lost: \"forget the device and pair again\"). Some are bugs or device faults (protocol errors, unexpected GATT tables). Each category gets one UI treatment and one retry policy."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Category",
+      "Examples (Android / iOS)",
+      "Retry?",
+      "UI"
+     ],
+     "rows": [
+      [
+       "User-fixable",
+       "Bluetooth off, permission denied, location services off (old Android)",
+       "No, wait for user",
+       "Inline prompt with a button"
+      ],
+      [
+       "Transient",
+       "133, status 8, `CBError.connectionTimeout`, timeouts",
+       "Yes, with backoff",
+       "\"Reconnecting...\" (quiet)"
+      ],
+      [
+       "Recovery needed",
+       "Bond lost: 5/15 loops, `peerRemovedPairingInformation`",
+       "No",
+       "Guided re-pair flow"
+      ],
+      [
+       "Device / protocol",
+       "Missing service, CRC failure, firmware NACK",
+       "Maybe once",
+       "Error + support code"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Exponential backoff with jitter",
+     "text": "Retrying instantly after a 133 often causes another 133, and reconnect loops drain batteries. Use exponential backoff (1 s, 2 s, 4 s... capped at, say, 60 s), add random jitter, and reset after a stable connection. If several devices reconnect at once (a gateway app with 5 sensors), stagger them so the stack isn't asked to open five connections in the same second."
+    },
+    {
+     "type": "linechart",
+     "title": "Reconnect attempts: naive loop vs. backoff (illustrative)",
+     "caption": "Cumulative attempts during a 10-minute outage. The naive loop hammers the stack. Backoff with a 60 s cap keeps trying without burning battery.",
+     "xLabel": "Minutes since link loss",
+     "yLabel": "Cumulative reconnect attempts",
+     "series": [
+      {
+       "name": "Retry every 2 s",
+       "points": [
+        [
+         0,
+         0
+        ],
+        [
+         2,
+         60
+        ],
+        [
+         4,
+         120
+        ],
+        [
+         6,
+         180
+        ],
+        [
+         8,
+         240
+        ],
+        [
+         10,
+         300
+        ]
+       ]
+      },
+      {
+       "name": "Backoff, cap 60 s",
+       "points": [
+        [
+         0,
+         0
+        ],
+        [
+         2,
+         7
+        ],
+        [
+         4,
+         9
+        ],
+        [
+         6,
+         11
+        ],
+        [
+         8,
+         13
+        ],
+        [
+         10,
+         15
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Scopes and lifetimes"
+    },
+    {
+     "type": "text",
+     "text": "Give each `DeviceConnection` its own `CoroutineScope` (a child of an application scope, with a `SupervisorJob`), so a failure in one device's protocol never cancels another's. Expose state with `StateFlow` so any screen can join late and get the current value. Use a **single-threaded dispatcher or a `Mutex`** inside the connection manager, so the state machine is never mutated concurrently. On Android, tie *long-lived* connections to a foreground service (Module 6/8) and let the repository outlive screens. On iOS, the equivalent anchor is the central manager created at app launch with state restoration (Module 9)."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Anti-pattern: BLE in the ViewModel",
+      "points": [
+       "Connection dies on rotation or navigation",
+       "Two screens = two connections to the same device",
+       "Status codes leak into UI strings",
+       "Impossible to unit test without a phone"
+      ]
+     },
+     "right": {
+      "title": "Pattern: repository + connection managers",
+      "points": [
+       "Process-scoped, survives screens",
+       "One manager per device, shared state",
+       "Typed errors mapped to UI categories",
+       "Transport interface enables fakes (Lesson 5)"
+      ]
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the architectural element to its job",
+     "pairs": [
+      {
+       "left": "Device repository",
+       "right": "Knows all devices and hands out one connection per device"
+      },
+      {
+       "left": "Connection manager",
+       "right": "Owns the state machine, retries and protocol for one device"
+      },
+      {
+       "left": "BLE transport interface",
+       "right": "Hides the library or raw platform API"
+      },
+      {
+       "left": "StateFlow<ConnectionState>",
+       "right": "Lets any screen observe the current connection status"
+      },
+      {
+       "left": "BleError categories",
+       "right": "Decide retry policy and UI treatment"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b10-l4-c1",
+      "type": "single",
+      "question": "Users report that opening the device settings screen sometimes disconnects the live dashboard. Each screen's ViewModel creates its own connection object for the device. What's the architectural fix?",
+      "options": [
+       "Increase the connection timeout",
+       "Make the device repository return a single shared connection manager per device ID, scoped to the process",
+       "Call requestConnectionPriority(HIGH) on both screens",
+       "Use autoConnect=true"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Two connection objects for one device fight over the link (and on Android can exhaust client slots or close each other). One process-scoped manager per device, shared by all screens, fixes the ownership problem. Timeouts, priority and autoConnect don't address it."
+     }
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "Architects say **\"single source of truth for device state\"** and **\"one connection per device\"**. Bug reports mention **\"connection storms\"** (retry loops) and **\"zombie connections\"** (a GATT client that was never closed). Code reviewers flag **\"BLE in the ViewModel\"** as a smell. Firmware engineers appreciate when the app team says **\"we back off exponentially\"**, because it means fewer hammering reconnects that look like attacks in their logs."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Draw (mentally or on paper) the states your product's connection goes through, including bonding and protocol handshake. Where would a 'firmware update in progress' state fit, and what transitions must it block?",
+     "answer": "Example: Disconnected → Connecting → SettingUp (discovery, MTU, CCCD) → Bonding (if needed) → Handshake (app-level auth/version check) → Ready. A FirmwareUpdate state branches from Ready. While in it, normal feature commands, user-initiated disconnects from other screens and automatic retries with a different protocol must be blocked. A disconnect during DFU goes to a dedicated 'DfuRecovery' path (Module 11), not the normal Backoff, because the device may reboot into a bootloader with a different GATT table."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Ownership is architecture: a process-scoped device repository and exactly one connection manager per device.",
+      "Model connections as explicit state machines (sealed types) and expose them as StateFlow.",
+      "Map platform codes into actionable error categories. Keep raw codes for logs.",
+      "Retry with exponential backoff and jitter, and stagger multi-device reconnects.",
+      "Per-device scopes with SupervisorJob and serialised state mutation. Anchor long-lived connections to a foreground service (Android) or restoration (iOS)."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Device repository",
+     "definition": "A process-scoped component that tracks known devices and provides one connection manager per device."
+    },
+    {
+     "term": "Connection manager",
+     "definition": "The object that owns a single device's connection state machine, protocol and retry logic."
+    },
+    {
+     "term": "State machine",
+     "definition": "A model with explicit states and allowed transitions. Here, used to make the connection lifecycle predictable."
+    },
+    {
+     "term": "StateFlow",
+     "definition": "A Kotlin hot Flow that always holds a current value, ideal for exposing connection state to any observer."
+    },
+    {
+     "term": "Exponential backoff",
+     "definition": "A retry strategy where the delay doubles after each failure, usually capped and randomised with jitter."
+    },
+    {
+     "term": "SupervisorJob",
+     "definition": "A coroutine Job whose child failures don't cancel siblings, isolating one device's errors from another's."
+    },
+    {
+     "term": "Error category",
+     "definition": "A grouping of platform-specific errors by what the app or user should do about them."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Guide to app architecture",
+     "url": "https://developer.android.com/topic/architecture",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 30,
+     "note": "The layered architecture, UDF and repository patterns this lesson applies to BLE."
+    },
+    {
+     "title": "The data layer",
+     "url": "https://developer.android.com/topic/architecture/data-layer",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "How repositories expose data with Flow and own their lifetime."
+    },
+    {
+     "title": "BLE Connectivity Architecture: The Ultimate Guide",
+     "url": "https://punchthrough.com/ble-connectivity-architecture/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 25,
+     "note": "System-level view of connection management, state and error handling in BLE products."
+    },
+    {
+     "title": "The Ultimate Guide to Managing Your BLE Connection",
+     "url": "https://punchthrough.com/manage-ble-connection/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 20,
+     "note": "Reconnection strategies and connection lifecycle advice from practitioners."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b10-l4-q1",
+     "type": "single",
+     "question": "Where should a long-lived BLE connection be owned in an Android app?",
+     "options": [
+      "In the Activity",
+      "In the screen's ViewModel",
+      "In a process-scoped repository/connection manager, anchored by a foreground service when it must survive in the background",
+      "In a Compose remember block"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Activities, ViewModels and composition are tied to UI lifecycles. A process-scoped owner (plus a foreground service for background survival) keeps the connection independent of screens."
+    },
+    {
+     "id": "b10-l4-q2",
+     "type": "single",
+     "question": "Why keep the raw platform status code inside your typed BleError?",
+     "options": [
+      "UI should show it to users",
+      "Logs and support need it for diagnosis, while UI and retry logic use the category",
+      "Kotlin requires it for sealed classes",
+      "To avoid mapping errors at all"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Categories drive behaviour, raw codes drive debugging. Showing '133' to users helps nobody, but losing it in logs makes field issues much harder to diagnose."
+    },
+    {
+     "id": "b10-l4-q3",
+     "type": "truefalse",
+     "question": "Retrying a failed connection immediately and continuously is the best way to recover from transient 133 errors.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. Tight retry loops often cause more 133s and drain the battery. Exponential backoff with jitter and a cap is the standard approach."
+    },
+    {
+     "id": "b10-l4-q4",
+     "type": "multi",
+     "question": "Which are benefits of exposing ConnectionState as a StateFlow from one connection manager per device? (Choose all that apply)",
+     "options": [
+      "Screens opened later immediately get the current state",
+      "All observers see consistent state",
+      "It increases the connection interval",
+      "It enables unit testing of UI logic with a fake connection"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "StateFlow replays the latest value to new collectors and gives a single source of truth that fakes can drive in tests. It has no effect on radio parameters."
+    },
+    {
+     "id": "b10-l4-q5",
+     "type": "single",
+     "question": "Which error should NOT trigger an automatic retry loop?",
+     "options": [
+      "Status 133 on connect",
+      "Supervision timeout (status 8)",
+      "Bond lost: repeated insufficient-encryption errors after a device factory reset",
+      "Operation timeout"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "A lost bond won't fix itself: retries just loop. It needs a guided recovery (remove the bond and re-pair). The others are typically transient and retryable with backoff."
+    }
+   ]
+  },
+  {
+   "id": "b10-l5",
+   "title": "Testing BLE apps: fakes, mocks, simulated peripherals and CI",
+   "subtitle": "You can't put a radio in a unit test. You can test almost everything else.",
+   "minutes": 30,
+   "objectives": [
+    "Build a BLE testing pyramid: pure protocol tests, fake transports, library mocks, simulated peripherals and real-device tests",
+    "Write fakes against your own transport interface and use library mock environments (Nordic Kotlin-BLE-Library, CoreBluetoothMock)",
+    "Set up simulated peripherals with nRF Connect, a dev kit (nRF52/ESP32), or Bumble",
+    "Plan realistic CI: what runs on every commit, and what needs a hardware-in-the-loop rig"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "\"How do you test your BLE code?\" is a question that makes many teams stare at their shoes. The honest answer is often: *we tap through it on two phones before release.* That catches the happy path and misses the rest: the 133 on reconnect, the bond-lost flow, the firmware that sends a malformed packet once a week.\n\nThe trick is realising that **most of a BLE app isn't radio**. Protocol encoding, parsing, state machines, retry policies, error mapping and UI states are all ordinary code. Push the radio to the edge behind an interface (Lesson 4), and 80% of your logic becomes testable on a laptop in milliseconds."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The flight simulator",
+     "text": "Pilots don't learn engine-failure procedures by breaking real engines. They train in **simulators** that reproduce failures on demand, then fly real aircraft for the final checks.\n\nYour fakes and mocks are the simulator: they can produce a 133, a lost bond or a malformed notification whenever you want, every time. Real phones and real devices are the check ride: fewer, slower and essential."
+    },
+    {
+     "type": "heading",
+     "text": "The BLE testing pyramid"
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "From many fast tests to few slow ones",
+     "caption": "Top: few, slow, real. Bottom: many, fast, deterministic.",
+     "items": [
+      {
+       "label": "Manual exploratory",
+       "sub": "new phones, OS betas, field repros"
+      },
+      {
+       "label": "Hardware-in-the-loop",
+       "sub": "real phones + real devices, nightly"
+      },
+      {
+       "label": "Simulated peripheral",
+       "sub": "nRF Connect server, dev kit, Bumble"
+      },
+      {
+       "label": "Fakes and library mocks",
+       "sub": "connection flows, errors, retries"
+      },
+      {
+       "label": "Pure unit tests",
+       "sub": "protocol, parsing, state machine"
+      }
+     ]
+    },
+    {
+     "type": "barchart",
+     "title": "A healthy test mix for a BLE app (illustrative)",
+     "caption": "Rough share of test cases by layer. The bottom of the pyramid carries most of the weight.",
+     "bars": [
+      {
+       "label": "Pure protocol/state tests",
+       "value": 55
+      },
+      {
+       "label": "Fake transport / mocks",
+       "value": 25
+      },
+      {
+       "label": "Simulated peripheral",
+       "value": 10
+      },
+      {
+       "label": "Hardware-in-the-loop",
+       "value": 7
+      },
+      {
+       "label": "Manual",
+       "value": 3
+      }
+     ],
+     "unit": "%"
+    },
+    {
+     "type": "heading",
+     "text": "Layer 1: pure tests for protocol and state"
+    },
+    {
+     "type": "text",
+     "text": "Your command encoder, response parser, CRC, chunking and reassembly logic are pure functions. Test them with **golden test vectors** agreed with the firmware team: \"this command with these parameters must produce exactly these bytes\". Share the vectors as a file both teams' tests read. They're also the best cross-platform contract (Module 9), since Kotlin, Swift and C must all pass them."
+    },
+    {
+     "type": "heading",
+     "text": "Layer 2: fakes and library mocks"
+    },
+    {
+     "type": "text",
+     "text": "Behind your `BleTransport` interface, a **fake** implementation lets you script the world: connect succeeds after 200 ms, the third write fails with status 133, a notification arrives with a corrupted CRC. Kotlin coroutine tests with virtual time (`runTest`) make retry and backoff logic testable without real waiting. Some libraries ship their own mocks: **Nordic's Kotlin-BLE-Library v2** has `MockAndroidEnvironment` (per-API-level presets, permission flags) and simulated peripherals defined with `PeripheralSpec`. On iOS, **CoreBluetoothMock** plays that role."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "A scripted fake transport in a coroutine test",
+     "code": "class FakeTransport : BleTransport {\n    val connectResults = ArrayDeque<Result<Unit>>()\n    val notifications = MutableSharedFlow<ByteArray>()\n\n    override suspend fun connect(): Result<Unit> = connectResults.removeFirst()\n    override fun notifications(): Flow<ByteArray> = notifications\n    // write(), disconnect() ...\n}\n\n@Test fun `retries 133 with backoff, then becomes ready`() = runTest {\n    val fake = FakeTransport().apply {\n        connectResults += Result.failure(GattException(133))\n        connectResults += Result.success(Unit)\n    }\n    val conn = DeviceConnection(fake, backgroundScope)\n    conn.connect()\n    advanceUntilIdle()                       // virtual time: no real waiting\n    assertIs<ConnectionState.Ready>(conn.state.value)\n}",
+     "caption": "The state machine, backoff and error mapping are all exercised, with no phone or radio involved."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Fakes over mocking frameworks",
+     "text": "Mocking `BluetoothGatt` with Mockito-style frameworks is fragile: it's a final class with callback-driven behaviour, and the mocks end up encoding your *assumptions* about the stack. A hand-written fake of **your own** interface is simpler, reusable across tests, and doubles as a demo mode for designers and screenshots."
+    },
+    {
+     "type": "heading",
+     "text": "Layer 3: simulated peripherals"
+    },
+    {
+     "type": "text",
+     "text": "Next, real radios with a *controllable* peripheral. Options: **nRF Connect for Mobile** can run a configurable **GATT server** on a spare Android phone, which is great for quick manual checks. A **dev kit** (Nordic nRF52/nRF54 DK, an ESP32 board) running test firmware that can be told to misbehave on command: delay responses, drop the link, change its GATT table. And **Bumble**, Google's open-source Python Bluetooth stack, which can act as a scriptable virtual peripheral. Bumble can attach to the Android Emulator's virtual controller (netsim/Rootcanal), so emulators can do BLE without any RF at all."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Option",
+      "Strengths",
+      "Limits"
+     ],
+     "rows": [
+      [
+       "nRF Connect GATT server (spare phone)",
+       "Zero setup, editable services",
+       "Manual. Phone stack quirks of its own"
+      ],
+      [
+       "Dev kit with test firmware",
+       "Real radio, scriptable faults, same SoC as product",
+       "Needs firmware help, lab space"
+      ],
+      [
+       "Bumble (Python) + emulator netsim",
+       "Fully scriptable, runs in CI, no RF",
+       "Not real RF or OEM stack behaviour"
+      ],
+      [
+       "Android as peripheral (`BluetoothGattServer` test app)",
+       "You control both sides in Kotlin",
+       "Android's peripheral role has its own quirks"
+      ],
+      [
+       "Production device",
+       "The truth",
+       "Hard to provoke rare failures"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Layer 4: hardware-in-the-loop and CI realities"
+    },
+    {
+     "type": "text",
+     "text": "Cloud device farms give you many phones, but **not your peripheral sitting next to them**, so they rarely help with BLE. Teams that take BLE seriously build a small **hardware-in-the-loop (HIL) rig**: a self-hosted CI runner with a few phones over USB (adb / Xcode), the product (or a dev kit) on a programmable power supply, and sometimes an RF-shielded box to keep office Wi-Fi from causing noise. Run pure and fake tests on every commit, and run the HIL suite nightly and before release. Expect flakiness from RF: retry the test *once*, record the logs, and track the flake rate as a metric."
+    },
+    {
+     "type": "steps",
+     "title": "A pragmatic CI plan",
+     "steps": [
+      {
+       "title": "Every commit",
+       "text": "Unit tests (protocol, golden vectors, state machine, error mapping) + fake-transport tests. Minutes, fully deterministic."
+      },
+      {
+       "title": "Every PR touching BLE",
+       "text": "Library-mock / CoreBluetoothMock flows, plus an emulator + Bumble smoke test if you've set it up."
+      },
+      {
+       "title": "Nightly",
+       "text": "HIL rig: connect, bond, stream, reconnect after power-cycle, DFU, on 3-6 representative phones."
+      },
+      {
+       "title": "Before release",
+       "text": "Manual exploratory pass on the device matrix (Module 8) + newest OS betas, with HCI logs captured."
+      },
+      {
+       "title": "After release",
+       "text": "Field telemetry (Lesson 6) tells you which phones and flows to add to the rig next."
+      }
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Testing vocabulary",
+     "cards": [
+      {
+       "front": "Golden test vectors",
+       "back": "Agreed input → exact byte output pairs, shared by firmware and app tests."
+      },
+      {
+       "front": "Fake transport",
+       "back": "Your own scripted implementation of the BLE interface for tests and demo mode."
+      },
+      {
+       "front": "MockAndroidEnvironment",
+       "back": "Nordic Kotlin-BLE-Library v2's simulated Android Bluetooth environment for tests."
+      },
+      {
+       "front": "Bumble",
+       "back": "Google's open-source Python Bluetooth stack, usable as a virtual peripheral and with emulator netsim."
+      },
+      {
+       "front": "HIL rig",
+       "back": "Hardware-in-the-loop: real phones and devices automated by CI."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b10-l5-c1",
+      "type": "single",
+      "question": "You want a CI test proving that the app backs off correctly after three consecutive 133 errors. What's the best tool?",
+      "options": [
+       "A real phone in a cloud device farm",
+       "A fake transport scripted to fail three times, run with coroutine virtual time",
+       "nRF Connect's GATT server on a spare phone",
+       "Manual testing before each release"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "A scripted fake reproduces exactly three 133s every time, and virtual time makes backoff instant to test. Real radios can't produce a specific error sequence on demand, and cloud farms don't have your peripheral."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the test goal to the best layer",
+     "pairs": [
+      {
+       "left": "Parser handles a truncated packet",
+       "right": "Pure unit test with a golden vector"
+      },
+      {
+       "left": "Retry policy after 133",
+       "right": "Fake transport + virtual time"
+      },
+      {
+       "left": "UI flow in the iOS simulator",
+       "right": "CoreBluetoothMock"
+      },
+      {
+       "left": "Bonding works on a Samsung with Android 16",
+       "right": "HIL rig or manual on real hardware"
+      },
+      {
+       "left": "Quick check of a new characteristic",
+       "right": "nRF Connect GATT server or dev kit"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "Teams talk about **\"the rig\"** (HIL setup), **\"golden vectors\"**, **\"the fake\"** (also used as \"demo mode\"), and **\"flaky because RF\"**. Firmware engineers say **\"flash the test image on the DK\"** (development kit). You'll hear **\"Bumble\"** from Google-adjacent folks and **\"CBM\"** from iOS developers. **\"It passed on the rig\"** is the strongest claim anyone can make about BLE code before release."
+    },
+    {
+     "type": "reflect",
+     "prompt": "List the three BLE failure scenarios your product's users would hate most. For each, say which pyramid layer would catch it earliest and how you'd provoke it.",
+     "answer": "Example: 1) Bond lost after a device factory reset. Fake transport returning insufficient-encryption to test the recovery UI, plus a HIL test that factory-resets a dev kit via a debug command. 2) Data corruption in large transfers. Golden vectors for chunking/reassembly with dropped and duplicated chunks, plus HIL with a long transfer at low RSSI (attenuator or distance). 3) No reconnect after the phone leaves and returns. Fake transport for state-machine logic, plus HIL that power-cycles the device with a programmable supply and asserts reconnection within N seconds on each phone."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Most BLE app logic isn't radio: test protocol, parsing and state machines as pure code with golden vectors.",
+      "Fakes of your own transport interface + coroutine virtual time make retries and error flows deterministic.",
+      "Library mocks: Nordic Kotlin-BLE-Library v2 mock environment (Android), CoreBluetoothMock (iOS).",
+      "Simulated peripherals: nRF Connect GATT server, dev kits with test firmware, Bumble + emulator netsim.",
+      "CI reality: fast tests on every commit, a hardware-in-the-loop rig nightly, manual device-matrix passes before release."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Testing pyramid",
+     "definition": "A strategy with many fast, isolated tests at the bottom and few slow, end-to-end tests at the top."
+    },
+    {
+     "term": "Fake",
+     "definition": "A working, simplified implementation of an interface used in tests, as opposed to a mock that only verifies calls."
+    },
+    {
+     "term": "Golden test vectors",
+     "definition": "Fixed input/output examples (often bytes) that every implementation of a protocol must reproduce exactly."
+    },
+    {
+     "term": "Virtual time",
+     "definition": "In kotlinx-coroutines-test, a scheduler that skips delays instantly so time-based logic can be tested quickly."
+    },
+    {
+     "term": "Bumble",
+     "definition": "Google's open-source Python Bluetooth stack, usable to simulate devices and to connect to the Android Emulator's virtual controller."
+    },
+    {
+     "term": "Netsim / Rootcanal",
+     "definition": "The Android Emulator's virtual Bluetooth controller infrastructure, which lets emulators use Bluetooth without real radio."
+    },
+    {
+     "term": "Hardware-in-the-loop (HIL)",
+     "definition": "Automated testing with real hardware (phones and devices) controlled by a test runner."
+    },
+    {
+     "term": "Development kit (DK)",
+     "definition": "A vendor board, such as the Nordic nRF52 DK or an ESP32 dev board, used to run test or prototype firmware."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Nordic CoreBluetoothMock",
+     "url": "https://github.com/nordicsemi/IOS-CoreBluetooth-Mock",
+     "kind": "docs",
+     "source": "Nordic Semiconductor",
+     "minutes": 15,
+     "note": "Simulate peripherals for iOS unit/UI tests and in the simulator."
+    },
+    {
+     "title": "Bumble: Android emulator integration",
+     "url": "https://google.github.io/bumble/platforms/android.html",
+     "kind": "docs",
+     "source": "Google Bumble",
+     "minutes": 15,
+     "note": "How to connect a scriptable Bumble device to the Android Emulator's virtual Bluetooth controller."
+    },
+    {
+     "title": "Advanced emulator networking (Bluetooth / netsim)",
+     "url": "https://developer.android.com/studio/run/emulator-networking-advanced",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "Official notes on the emulator's virtual Bluetooth and netsim options."
+    },
+    {
+     "title": "Use test doubles in Android",
+     "url": "https://developer.android.com/training/testing/fundamentals/test-doubles",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "Fakes vs mocks vs stubs, and why fakes of your own interfaces scale best."
+    },
+    {
+     "title": "nRF Connect for Mobile (Google Play)",
+     "url": "https://play.google.com/store/apps/details?id=no.nordicsemi.android.mcp",
+     "kind": "interactive",
+     "source": "Nordic Semiconductor",
+     "minutes": 10,
+     "note": "Scanner, client and configurable GATT server: your pocket test peripheral."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b10-l5-q1",
+     "type": "single",
+     "question": "Which part of a BLE app gives the best return on unit testing?",
+     "options": [
+      "The scan callback threading",
+      "Protocol encoding/decoding and the connection state machine",
+      "The Android Bluetooth stack",
+      "The radio's RSSI readings"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Protocol and state logic are pure, deterministic and full of edge cases, ideal for fast unit tests with golden vectors. The stack and the radio can't be unit tested."
+    },
+    {
+     "id": "b10-l5-q2",
+     "type": "single",
+     "question": "Why are cloud device farms of limited use for BLE end-to-end tests?",
+     "options": [
+      "They don't run Android",
+      "Your peripheral isn't physically next to their phones",
+      "BLE is disabled by law in data centres",
+      "They only support iOS"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "End-to-end BLE needs your device within radio range of the phone. Cloud farms provide phones, not your hardware, which is why teams build their own HIL rigs."
+    },
+    {
+     "id": "b10-l5-q3",
+     "type": "truefalse",
+     "question": "The Android Emulator can't participate in any Bluetooth testing.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. Recent emulators include a virtual Bluetooth controller (netsim/Rootcanal), and tools like Bumble can attach virtual devices to it. It doesn't reproduce real RF or OEM behaviour, but it's useful for smoke tests in CI."
+    },
+    {
+     "id": "b10-l5-q4",
+     "type": "multi",
+     "question": "Which are good uses of a hand-written fake BLE transport? (Choose all that apply)",
+     "options": [
+      "Reproducing a specific sequence of errors in a unit test",
+      "Measuring real-world throughput on a Pixel",
+      "Demo mode for designers and screenshots",
+      "Testing UI states without hardware"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "Fakes give deterministic, hardware-free behaviour for tests, demos and UI work. Real throughput needs real radios and phones."
+    },
+    {
+     "id": "b10-l5-q5",
+     "type": "single",
+     "question": "What's a sensible CI split for BLE code?",
+     "options": [
+      "Run the hardware-in-the-loop suite on every commit and skip unit tests",
+      "Run unit and fake-transport tests on every commit, HIL nightly, and manual device-matrix testing before release",
+      "Only manual testing, since BLE is too flaky to automate",
+      "Only emulator tests"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Fast deterministic tests give quick feedback on every change. Slower, flakier hardware tests run on a schedule, and manual passes cover what automation can't."
+    }
+   ]
+  },
+  {
+   "id": "b10-l6",
+   "title": "Observability: structured BLE logs, field telemetry and support playbooks",
+   "subtitle": "The bug you can't reproduce is happening right now on 3% of your users' phones. Can you see it?",
+   "minutes": 30,
+   "objectives": [
+    "Design structured BLE logs that capture operations, timings, codes and context",
+    "Define field telemetry metrics (connect success rate, time to ready, disconnect reasons) segmented by phone, OS and firmware",
+    "Build user-facing troubleshooting that resolves common issues without support tickets",
+    "Write a support playbook that turns field reports into actionable data, including HCI logs"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "A support ticket arrives: *\"Doesn't connect. Pixel 9. Please fix.\"* Without observability, that's a dead end. You can't reproduce it, you don't know what happened, and the firmware team asks for \"logs\" that you don't have.\n\nWith observability, the same ticket comes with a session ID. You open the log and see: scan found the device at −91 dBm, connect attempt 1 failed with 133 after 29.8 s, attempt 2 failed with 133, bond state was BONDED, firmware 2.3.1. In thirty seconds you know it's a weak-signal case on an old firmware with a known issue. **BLE bugs are field bugs.** Observability is how you see the field."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The flight data recorder",
+     "text": "Aircraft carry a black box not because crashes are common, but because when something goes wrong you need *what happened, in order, with timings*. A BLE app needs the same thing: a compact, structured record of every scan, connect, operation and error, cheap enough to keep running always, and easy to retrieve when a user says \"it didn't work\"."
+    },
+    {
+     "type": "heading",
+     "text": "Structured BLE logs"
+    },
+    {
+     "type": "text",
+     "text": "`Log.d(\"BLE\", \"write ok\")` doesn't scale. Log **events** with consistent fields: what happened, to which device, how long it took, and the raw result. Include context that explains behaviour: phone model, OS version, app and firmware versions, Bluetooth on/off, permission state, app in foreground or background, RSSI at connect time. Use the *same* event names on Android and iOS so dashboards and queries work across both."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Structured log lines for one connection attempt",
+     "code": "ts=12:04:01.120 evt=scan_hit   dev=SN-4F21 rssi=-91 adv_ms=1022\nts=12:04:01.135 evt=connect_start dev=SN-4F21 attempt=1 auto=false phy=1M\nts=12:04:30.951 evt=connect_end dev=SN-4F21 attempt=1 ok=false status=133 dur_ms=29816\nts=12:04:32.960 evt=connect_start dev=SN-4F21 attempt=2 auto=false phy=1M\nts=12:04:33.802 evt=connect_end dev=SN-4F21 attempt=2 ok=true dur_ms=842\nts=12:04:34.110 evt=mtu dev=SN-4F21 mtu=247\nts=12:04:34.655 evt=ready dev=SN-4F21 fw=2.3.1 time_to_ready_ms=33535\nctx app=4.12.0 os=Android 16 model=Pixel 9 bond=BONDED fg=true",
+     "caption": "Key=value (or JSON) lines are easy to grep, parse and upload. Note the device is identified by serial, not MAC."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Privacy first",
+     "text": "BLE logs can be personal data. MAC addresses, device names (\"Anna's Insulin Pump\"), location-correlated scan results and health payloads must not end up in third-party analytics. **Log identifiers you control (serial or a hashed ID), never payload contents by default, and keep scan logs local unless the user sends them.** Respect consent and GDPR/HIPAA-style rules for your market. Your telemetry should explain failures without describing the user's life."
+    },
+    {
+     "type": "heading",
+     "text": "Field telemetry: the numbers that matter"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Metric",
+      "Definition",
+      "Why it matters"
+     ],
+     "rows": [
+      [
+       "Connect success rate",
+       "Successful connects / attempts (first try and within N tries)",
+       "The headline BLE health number"
+      ],
+      [
+       "Time to ready",
+       "From user tap (or reconnect trigger) to protocol-ready",
+       "What users actually feel"
+      ],
+      [
+       "Disconnect reasons",
+       "Distribution of status / HCI reasons (8, 19, 22, 133...)",
+       "Separates RF problems from firmware and app bugs"
+      ],
+      [
+       "Bond-loss events",
+       "Encryption failures needing re-pair",
+       "Drives UX and firmware fixes"
+      ],
+      [
+       "Sync completeness",
+       "Data received vs expected (sequence gaps)",
+       "Silent data loss is the worst bug"
+      ],
+      [
+       "Background survival",
+       "Time connected while app backgrounded",
+       "OEM killers and iOS restoration issues show up here"
+      ]
+     ]
+    },
+    {
+     "type": "barchart",
+     "title": "Connect success rate by phone family (illustrative dashboard)",
+     "caption": "Segmenting by model, OS and firmware turns 'BLE is flaky' into 'this OEM on this Android version with firmware < 2.4'.",
+     "bars": [
+      {
+       "label": "Pixel (Android 16)",
+       "value": 98.7
+      },
+      {
+       "label": "Samsung (One UI 8)",
+       "value": 97.9
+      },
+      {
+       "label": "Xiaomi (HyperOS)",
+       "value": 94.2
+      },
+      {
+       "label": "iPhone (iOS 26)",
+       "value": 99.1
+      },
+      {
+       "label": "Older Android 10-11",
+       "value": 91.5
+      }
+     ],
+     "unit": "%"
+    },
+    {
+     "type": "linechart",
+     "title": "Disconnects per device-day after a firmware release (illustrative)",
+     "caption": "Telemetry by firmware version caught a regression in v2.5.0 within two days, and v2.5.1 fixed it.",
+     "xLabel": "Days since v2.5.0 rollout",
+     "yLabel": "Disconnects per device-day",
+     "series": [
+      {
+       "name": "fw 2.4.x",
+       "points": [
+        [
+         0,
+         0.8
+        ],
+        [
+         1,
+         0.8
+        ],
+        [
+         2,
+         0.7
+        ],
+        [
+         3,
+         0.8
+        ],
+        [
+         4,
+         0.8
+        ],
+        [
+         5,
+         0.7
+        ]
+       ]
+      },
+      {
+       "name": "fw 2.5.0",
+       "points": [
+        [
+         0,
+         0.9
+        ],
+        [
+         1,
+         2.4
+        ],
+        [
+         2,
+         2.6
+        ],
+        [
+         3,
+         2.5
+        ],
+        [
+         4,
+         2.5
+        ],
+        [
+         5,
+         2.6
+        ]
+       ]
+      },
+      {
+       "name": "fw 2.5.1",
+       "points": [
+        [
+         3,
+         0.9
+        ],
+        [
+         4,
+         0.7
+        ],
+        [
+         5,
+         0.7
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "User-facing troubleshooting"
+    },
+    {
+     "type": "text",
+     "text": "Most \"doesn't connect\" tickets have boring causes the app can detect itself: Bluetooth off, permission denied, location services off on old Android, battery optimisation killing the app (Module 8), device connected to another phone, bond lost after a factory reset, device firmware too old. Build a **diagnostics screen** that checks these automatically and gives one clear action for each. Every issue the app resolves itself is a ticket that never gets filed."
+    },
+    {
+     "type": "steps",
+     "title": "A self-service 'Connection check' screen",
+     "steps": [
+      {
+       "title": "Bluetooth & permissions",
+       "text": "Adapter on? `BLUETOOTH_SCAN`/`CONNECT` granted (Android) or `.allowedAlways` (iOS)? One-tap fix links."
+      },
+      {
+       "title": "Battery & background",
+       "text": "Android: is the app exempt from battery optimisation? Known aggressive OEM? Link to the dontkillmyapp.com guide for that brand."
+      },
+      {
+       "title": "Can we see the device?",
+       "text": "Run a 10 s filtered scan. Show RSSI as 'signal: good/weak', and suggest moving closer if weak."
+      },
+      {
+       "title": "Bond state",
+       "text": "Bonded on the phone but encryption fails? Show the guided 'forget and re-pair' flow (iOS: Settings steps; Android: removeBond flow or Settings)."
+      },
+      {
+       "title": "Firmware version",
+       "text": "Older than the minimum supported? Offer the update."
+      },
+      {
+       "title": "Send a report",
+       "text": "Bundle the last N minutes of structured logs + context with a short support code the user can read out to support."
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Support playbooks and deep logs"
+    },
+    {
+     "type": "text",
+     "text": "When self-service fails, support needs a **playbook**: which questions to ask, which report to request, and when to escalate. For hard cases you need packet-level truth. On Android, ask the user (or tester) to enable **Bluetooth HCI snoop log** in Developer options, reproduce, and capture a **bug report** that includes the btsnoop file. On iOS, install Apple's **Bluetooth logging profile**, reproduce, then collect a sysdiagnose for analysis in PacketLogger. Module 12 teaches you to read these traces. Here the point is to make collecting them a documented routine, not heroics."
+    },
+    {
+     "type": "order",
+     "title": "Escalation ladder for a 'won't connect' ticket",
+     "prompt": "Order the support steps from cheapest to most expensive.",
+     "items": [
+      "Point the user to the in-app connection check",
+      "Ask for the in-app report (support code + structured logs)",
+      "Compare against telemetry for that phone model, OS and firmware",
+      "Request an HCI snoop log (Android) or Bluetooth profile + sysdiagnose (iOS)",
+      "Reproduce in the lab on the same phone model, or add it to the HIL rig"
+     ]
+    },
+    {
+     "type": "flashcards",
+     "title": "Observability vocabulary",
+     "cards": [
+      {
+       "front": "Structured logging",
+       "back": "Logging events as consistent key-value fields instead of free text, so they can be queried."
+      },
+      {
+       "front": "Time to ready",
+       "back": "Elapsed time from connect trigger to the protocol being usable. The user-perceived latency."
+      },
+      {
+       "front": "Segmentation",
+       "back": "Splitting metrics by phone model, OS, app and firmware version to find where problems cluster."
+      },
+      {
+       "front": "Support code",
+       "back": "A short ID linking a user's report to uploaded logs without exposing personal data."
+      },
+      {
+       "front": "HCI snoop log",
+       "back": "Android's capture of host-controller Bluetooth traffic (btsnoop format), enabled in Developer options."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b10-l6-c1",
+      "type": "single",
+      "question": "Connect success dropped from 98% to 93% this week. Which telemetry slice will most quickly tell you whether it's an app, OS or firmware issue?",
+      "options": [
+       "Total number of app installs",
+       "Success rate segmented by app version, phone model/OS version and firmware version",
+       "Average RSSI across all users",
+       "Crash-free sessions"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Segmentation isolates the change. If only firmware 2.5.0 dropped, it's firmware. If only one OEM's new OS dropped, it's the platform. If only the new app version dropped, it's yours. Installs, average RSSI and crash rates don't pinpoint the cause."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the signal to what it usually reveals",
+     "pairs": [
+      {
+       "left": "Spike in status 8 disconnects",
+       "right": "RF / range problems or supervision timeout too short"
+      },
+      {
+       "left": "Spike in 133 on one OEM after an OS update",
+       "right": "Platform stack regression or new behaviour"
+      },
+      {
+       "left": "Sequence-number gaps in synced data",
+       "right": "Silent data loss in the transfer protocol"
+      },
+      {
+       "left": "Background connection time collapses on one brand",
+       "right": "OEM battery optimisation killing the app"
+      },
+      {
+       "left": "Repeated insufficient-encryption errors",
+       "right": "Lost bond needing re-pair"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "Teams say **\"what's our connect rate?\"** and **\"time-to-ready regressed\"**. Support asks for **\"a snoop\"** or **\"a btsnoop\"** (Android) and **\"a PacketLogger trace\"** (iOS). Firmware engineers want **\"the disconnect reason histogram\"**. Product managers love **\"the connection check screen cut tickets by X%\"**. And privacy reviewers will ask **\"are we logging MACs?\"**. The answer should be no."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Define the five BLE telemetry events you'd ship in your app's next release, with the fields each carries. Then name one dashboard you'd build from them.",
+     "answer": "Example events: 1) connect_attempt {device_id_hash, attempt, auto_connect, phy, fg/bg}; 2) connect_result {ok, status/cbError, duration_ms, rssi_at_start}; 3) ready {time_to_ready_ms, mtu, fw_version}; 4) disconnect {reason_code, connected_duration_s, fg/bg}; 5) sync_result {expected_records, received_records, gaps}. All carry app version, OS version and phone model, never MACs or payloads. Dashboard: connect success rate and p50/p90 time-to-ready, split by phone family × OS × firmware, with release annotations, so regressions like 'fw 2.5.0' or 'One UI update' are visible within days."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "BLE bugs are field bugs: you need structured, always-on, privacy-safe logs of scans, connects, operations and errors.",
+      "Use the same event names on Android and iOS, and identify devices by your own ID, never MAC.",
+      "Track connect success, time to ready, disconnect reasons, bond loss, sync completeness and background survival, segmented by phone/OS/firmware.",
+      "A self-service connection check resolves the boring causes before they become tickets.",
+      "Support playbook: in-app report → telemetry comparison → HCI snoop / Bluetooth profile → lab or HIL repro."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Observability",
+     "definition": "The ability to understand a system's behaviour in the field from its logs, metrics and traces."
+    },
+    {
+     "term": "Structured logging",
+     "definition": "Recording events as consistent key-value fields that can be searched and aggregated."
+    },
+    {
+     "term": "Telemetry",
+     "definition": "Metrics and events sent from apps in the field to a backend for analysis."
+    },
+    {
+     "term": "Connect success rate",
+     "definition": "The share of connection attempts that succeed, usually measured per attempt and per user action."
+    },
+    {
+     "term": "Time to ready",
+     "definition": "Time from a connect trigger until the device is usable at the protocol level."
+    },
+    {
+     "term": "HCI snoop log",
+     "definition": "Android's capture of Bluetooth host-controller traffic, saved in btsnoop format and included in bug reports."
+    },
+    {
+     "term": "Support playbook",
+     "definition": "A documented procedure for support staff: questions, data to collect and escalation steps."
+    },
+    {
+     "term": "Segmentation",
+     "definition": "Breaking metrics down by dimensions like phone model, OS, app and firmware version."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Verifying and debugging Bluetooth (HCI snoop logs)",
+     "url": "https://source.android.com/docs/core/connect/bluetooth/verifying_debugging",
+     "kind": "docs",
+     "source": "Android Open Source Project",
+     "minutes": 10,
+     "note": "How to enable the HCI snoop log and collect Bluetooth debug info on Android."
+    },
+    {
+     "title": "Apple: Profiles and Logs (Bluetooth)",
+     "url": "https://developer.apple.com/bug-reporting/profiles-and-logs/?name=bluetooth",
+     "kind": "docs",
+     "source": "Apple Developer",
+     "minutes": 10,
+     "note": "Install the Bluetooth logging profile and gather logs from iPhones."
+    },
+    {
+     "title": "Don't kill my app!",
+     "url": "https://dontkillmyapp.com/",
+     "kind": "interactive",
+     "source": "dontkillmyapp.com",
+     "minutes": 10,
+     "note": "Per-OEM guides to link from your in-app connection check when background syncing fails."
+    },
+    {
+     "title": "Architecting iOS and Android Apps for IoT BLE Systems",
+     "url": "https://punchthrough.com/architecting-ble-ios-android-apps/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 20,
+     "note": "Includes guidance on logging, error handling and diagnosing field issues across platforms."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b10-l6-q1",
+     "type": "single",
+     "question": "Which logging practice is best for a BLE app shipped to consumers?",
+     "options": [
+      "Log full MAC addresses and payloads to a third-party analytics SDK",
+      "Log structured events with your own device ID, timings and result codes, and keep payloads and scan details out of remote telemetry by default",
+      "Log nothing to protect privacy",
+      "Only log crashes"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Structured, privacy-safe events give you diagnosability without exposing personal data. Logging nothing or only crashes leaves BLE issues invisible, and MACs or payloads in third-party analytics are a privacy risk."
+    },
+    {
+     "id": "b10-l6-q2",
+     "type": "single",
+     "question": "Users say 'it takes forever to connect'. Which metric captures this best?",
+     "options": [
+      "Crash-free sessions",
+      "Time to ready (p50/p90) from tap to protocol-ready",
+      "Number of scans per day",
+      "App size"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Time to ready measures what users feel, including retries, discovery and setup. Percentiles show the slow tail. The other metrics don't measure connection latency."
+    },
+    {
+     "id": "b10-l6-q3",
+     "type": "truefalse",
+     "question": "Segmenting connection metrics by phone model, OS version and firmware version is often the fastest way to find the cause of a regression.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "True. Regressions usually cluster in one dimension (a firmware release, an OEM OS update, an app version), and segmentation exposes that cluster quickly."
+    },
+    {
+     "id": "b10-l6-q4",
+     "type": "multi",
+     "question": "Which checks belong in an in-app 'connection check' screen? (Choose all that apply)",
+     "options": [
+      "Bluetooth adapter on and permissions granted",
+      "Battery optimisation / known aggressive OEM",
+      "Signal strength from a short filtered scan",
+      "The user's home address"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Adapter, permissions, battery optimisation and signal strength are common, detectable causes with clear fixes. A home address is irrelevant and a privacy concern."
+    },
+    {
+     "id": "b10-l6-q5",
+     "type": "single",
+     "question": "Support can't explain a recurring disconnect on one tester's Android phone, even with app logs. What's the next step?",
+     "options": [
+      "Ask the tester to reinstall the app forever",
+      "Ask them to enable the Bluetooth HCI snoop log, reproduce, and send a bug report",
+      "Disable bonding for everyone",
+      "Switch to a different BLE library immediately"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The HCI snoop log shows the packet-level truth: disconnect reasons, parameter updates, and who terminated the link. Reinstalling, disabling bonding or swapping libraries without evidence is guesswork."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Libraries & App Architecture",
+  "description": "15 questions across BLE libraries on Android and iOS, architecture, error modelling, testing and observability.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "b10-cp-q1",
+    "type": "multi",
+    "question": "Which recurring raw-API problems do Android BLE libraries typically solve? (Choose all that apply)",
+    "options": [
+     "Serialising GATT operations",
+     "Writing the CCCD when enabling notifications",
+     "Raising the phone's radio transmit power",
+     "Splitting writes longer than the MTU"
+    ],
+    "answer": [
+     0,
+     1,
+     3
+    ],
+    "explanation": "Queueing, CCCD handling and splitting are classic library features. Transmit power is controlled by the phone, not by app libraries."
+   },
+   {
+    "id": "b10-cp-q2",
+    "type": "single",
+    "question": "Which statement about BLE libraries and status 133 is most accurate?",
+    "options": [
+     "A good library eliminates 133 because it replaces the Android stack",
+     "Libraries reduce 133 by avoiding misuse and retrying, but they can't remove its root causes",
+     "133 only happens without libraries",
+     "Libraries convert 133 into iOS errors"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Libraries sit on the same stack. They help with discipline and retries, not with weak signals or stack limits."
+   },
+   {
+    "id": "b10-cp-q3",
+    "type": "single",
+    "question": "In Nordic's Android-BLE-Library, which pair of methods do you override to find characteristics and then set up notifications?",
+    "options": [
+     "onCreate / onResume",
+     "isRequiredServiceSupported / initialize",
+     "onScanResult / onBatchScanResults",
+     "connect / disconnect"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "isRequiredServiceSupported receives the discovered BluetoothGatt. initialize enqueues setup requests such as MTU and enabling notifications."
+   },
+   {
+    "id": "b10-cp-q4",
+    "type": "single",
+    "question": "Which library is a coroutine-first rewrite from Nordic, in beta in late 2026, with a MockAndroidEnvironment for tests?",
+    "options": [
+     "RxAndroidBle",
+     "Nordic Kotlin-BLE-Library v2",
+     "Blue Falcon",
+     "blessed-android"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Nordic's Kotlin-BLE-Library v2 introduces native and mock environments and CoreBluetooth-style naming. RxAndroidBle is RxJava-based, Blue Falcon is KMP, and blessed-android is Java."
+   },
+   {
+    "id": "b10-cp-q5",
+    "type": "multi",
+    "question": "Which libraries let you share BLE code between Android and iOS via Kotlin Multiplatform? (Choose all that apply)",
+    "options": [
+     "Kable",
+     "Blue Falcon",
+     "RxAndroidBle",
+     "Nordic Android-BLE-Library"
+    ],
+    "answer": [
+     0,
+     1
+    ],
+    "explanation": "Kable and Blue Falcon are KMP libraries. The others are Android-only."
+   },
+   {
+    "id": "b10-cp-q6",
+    "type": "single",
+    "question": "Why do many iOS teams wrap Core Bluetooth themselves instead of adopting a big library?",
+    "options": [
+     "Core Bluetooth already queues operations and handles CCCD and MTU, so wrappers mainly add async/stream ergonomics and testability",
+     "Apple rejects apps with BLE libraries",
+     "Swift packages can't use Core Bluetooth",
+     "Libraries don't support iOS 18"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "The hardest parts are handled by the OS on iOS. What remains is API ergonomics (async/await, streams) and making the code testable."
+   },
+   {
+    "id": "b10-cp-q7",
+    "type": "single",
+    "question": "In a Swift wrapper, a read() call occasionally returns a notification's value. What's the bug?",
+    "options": [
+     "The wrapper doesn't distinguish pending read replies from unsolicited notifications in didUpdateValueFor",
+     "Notifications must be disabled during reads",
+     "The continuation was resumed with the wrong type",
+     "The MTU is below 23"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Reads and notifications share the same delegate callback. The wrapper must track pending reads and route the rest to the notification stream."
+   },
+   {
+    "id": "b10-cp-q8",
+    "type": "truefalse",
+    "question": "A Swift CheckedContinuation must be resumed exactly once: resuming twice is a fatal error, and never resuming leaves the task suspended forever.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "True. Both failure modes are common in hand-written Core Bluetooth wrappers, which is why timeouts and careful bookkeeping matter."
+   },
+   {
+    "id": "b10-cp-q9",
+    "type": "single",
+    "question": "Two screens each create their own connection object for the same device, and the link keeps dropping. What's the fix?",
+    "options": [
+     "Use autoConnect=true on both",
+     "One process-scoped connection manager per device, handed out by a repository and shared via StateFlow",
+     "Increase the MTU",
+     "Disconnect when each screen pauses"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Single ownership per device removes the conflict. The other options don't address two clients competing for one device."
+   },
+   {
+    "id": "b10-cp-q10",
+    "type": "single",
+    "question": "Which retry strategy is recommended after transient connection failures?",
+    "options": [
+     "Retry immediately in a tight loop",
+     "Exponential backoff with jitter and a cap, staggering multiple devices",
+     "Never retry. Ask the user",
+     "Retry only after an app restart"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Backoff with jitter avoids hammering the stack and battery while still recovering automatically. Staggering prevents many devices from reconnecting at once."
+   },
+   {
+    "id": "b10-cp-q11",
+    "type": "single",
+    "question": "Which error category should lead to a guided recovery flow instead of automatic retries?",
+    "options": [
+     "Status 133 on connect",
+     "Operation timeout",
+     "Bond lost (repeated insufficient-encryption errors after a device reset)",
+     "Link lost at the edge of range"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "A lost bond won't recover on its own. The user must remove the old bond and re-pair. The others are transient and retryable."
+   },
+   {
+    "id": "b10-cp-q12",
+    "type": "single",
+    "question": "What's the best way to test that your app handles 'two 133s then success' correctly on every CI run?",
+    "options": [
+     "A cloud device farm",
+     "A scripted fake transport with coroutine virtual time",
+     "Manual testing with a real device",
+     "Logging and hoping"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Only a fake can reproduce an exact error sequence deterministically. Virtual time makes the backoff delays instant."
+   },
+   {
+    "id": "b10-cp-q13",
+    "type": "multi",
+    "question": "Which tools let you test BLE flows without your production hardware? (Choose all that apply)",
+    "options": [
+     "Nordic CoreBluetoothMock (iOS)",
+     "Bumble attached to the Android Emulator's virtual controller",
+     "nRF Connect for Mobile's GATT server on a spare phone",
+     "Firebase Crashlytics"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Mocks, virtual controllers and simulated peripherals all stand in for real devices at different levels. Crashlytics is crash reporting, not a test peripheral."
+   },
+   {
+    "id": "b10-cp-q14",
+    "type": "single",
+    "question": "Which telemetry setup best supports diagnosing BLE regressions in the field?",
+    "options": [
+     "Total daily active users",
+     "Connect success rate, time to ready and disconnect reasons, segmented by phone model, OS, app and firmware version",
+     "Average app session length",
+     "Number of scans started"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Segmented BLE health metrics reveal which change (firmware, OS update, app release) caused a regression. Generic engagement metrics don't."
+   },
+   {
+    "id": "b10-cp-q15",
+    "type": "single",
+    "question": "An Android tester reports a disconnect that app logs can't explain. What's the standard next data to collect?",
+    "options": [
+     "A screen recording only",
+     "Bluetooth HCI snoop log plus a bug report after reproducing the problem",
+     "The phone's MAC address",
+     "A new install of the app"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "The HCI snoop log shows packet-level events, including disconnect reasons and parameter updates, which app logs can't see."
+   }
+  ]
+ }
+}

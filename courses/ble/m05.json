@@ -1,0 +1,3290 @@
+{
+ "id": "b05",
+ "number": 5,
+ "title": "Security, Pairing & Bonding",
+ "subtitle": "Keys, dialogs, attacks, and what really keeps a BLE product safe",
+ "description": "Understand exactly what pairing, bonding and encryption do, how LE Secure Connections and the association models work, and which real-world attacks broke BLE products. Leave able to debug bonding problems on phones and to threat-model a product beyond the link layer.",
+ "icon": "🔐",
+ "color": "#EF4444",
+ "lessons": [
+  {
+   "id": "b05-l1",
+   "title": "Pairing vs bonding vs encryption: three words, three jobs",
+   "subtitle": "Most BLE security confusion comes from using these three words as if they were one.",
+   "minutes": 30,
+   "objectives": [
+    "Define pairing, bonding and encryption precisely and say which layer of the stack does each",
+    "Describe what happens on the first connection compared with every later reconnection of a bonded device",
+    "Read LE Security Mode 1 levels 1–4 and explain what an attribute's security requirement means",
+    "Decide when a product needs pairing only, pairing plus bonding, or neither"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "A support ticket lands on your desk: *\"I paired the sensor yesterday. Today the app asks me to pair it again.\"* Your firmware colleague reads it over your shoulder and says: \"Sounds like it's paired but not bonded.\" The PM asks: \"Isn't that the same thing? And is the data encrypted or not?\"\n\nThis lesson gives you the vocabulary to answer all three questions in one sentence. **Pairing**, **bonding** and **encryption** are three separate things. They usually happen together, which is why people mix them up."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The secret handshake, the coded talk and the notebook",
+     "text": "Two spies meet for the first time. First they agree on a secret code word. That is **pairing**: working out a shared secret.\n\nThen they talk using that code so eavesdroppers hear nonsense. That is **encryption**.\n\nFinally, each spy writes the code word in a notebook so next week they can skip the introductions and start talking in code straight away. That is **bonding**: storing the keys for next time."
+    },
+    {
+     "type": "heading",
+     "text": "Three words, three different jobs"
+    },
+    {
+     "type": "text",
+     "text": "**Pairing** is the procedure in which two devices create shared keys. It is run by the **Security Manager Protocol (SMP)** in the host, over a fixed L2CAP channel. Pairing may include a user step, such as confirming a 6-digit number.\n\n**Encryption** is what the Link Layer does with a key once it has one. The controller encrypts every data packet with **AES-CCM** and adds a 4-byte **MIC** (message integrity check), so packets can't be read or tampered with unnoticed. Encryption needs a key, but it doesn't care where the key came from.\n\n**Bonding** means *storing* the keys from pairing in non-volatile memory, on both sides, so later connections can encrypt immediately without pairing again."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Word",
+      "What actually happens",
+      "When",
+      "Survives a disconnect?"
+     ],
+     "rows": [
+      [
+       "Pairing",
+       "SMP exchanges features, authenticates (maybe with the user) and generates keys",
+       "First time, or after keys are lost",
+       "No. It is a one-off procedure"
+      ],
+      [
+       "Encryption",
+       "Link Layer encrypts every packet with AES-CCM and checks the MIC",
+       "Each connection, after the keys are available",
+       "No. It must be restarted on every connection"
+      ],
+      [
+       "Bonding",
+       "Both sides save the LTK (and usually IRK, identity address) to flash",
+       "At the end of pairing, if both sides set the bonding flag",
+       "Yes. That is the whole point"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "First connection with bonding",
+     "caption": "Pairing happens once. Everything to the right of it is what makes the next connection instant.",
+     "items": [
+      {
+       "label": "Connect",
+       "sub": "link is plaintext"
+      },
+      {
+       "label": "Pairing (SMP)",
+       "sub": "features, auth, key generation"
+      },
+      {
+       "label": "Encrypt link",
+       "sub": "AES-CCM, using the new key"
+      },
+      {
+       "label": "Distribute keys",
+       "sub": "LTK, IRK, identity address"
+      },
+      {
+       "label": "Store bond",
+       "sub": "flash on device, OS storage on phone"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Where security lives in the stack"
+    },
+    {
+     "type": "text",
+     "text": "Recall the stack tour from Module 1. Security is split across it. The **host** decides policy: SMP runs the pairing protocol, and the GATT server decides which attributes need which security. The **controller** does the heavy lifting: the Link Layer encrypts and decrypts every packet in hardware, so encryption costs almost no battery.\n\nThe host tells the controller to start encryption through HCI (the `LE Enable Encryption` command on the central side). The peripheral's controller asks its host for the stored key with an `LE Long Term Key Request` event. That is how a bond gets used."
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Security responsibilities by layer",
+     "caption": "Policy at the top, cryptography at the bottom.",
+     "items": [
+      {
+       "label": "GATT / ATT",
+       "sub": "permissions: open, encrypted, authed"
+      },
+      {
+       "label": "SMP",
+       "sub": "pairing, key generation, distribution"
+      },
+      {
+       "label": "L2CAP",
+       "sub": "SMP has its own fixed channel (0x0006)"
+      },
+      {
+       "label": "HCI",
+       "sub": "host tells controller to encrypt"
+      },
+      {
+       "label": "Link Layer",
+       "sub": "AES-CCM encryption + MIC on every packet"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Security mode 1: four levels"
+    },
+    {
+     "type": "text",
+     "text": "The Core spec describes how strong a link's security is as **LE Security Mode 1** with four **levels**. Firmware engineers use these numbers all the time: \"that characteristic needs level 3\". The level depends on two questions: is the link encrypted, and was the key produced with protection against a man-in-the-middle (MITM)?"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Level",
+      "Meaning",
+      "Typical way to get there"
+     ],
+     "rows": [
+      [
+       "1",
+       "No security: no encryption, no authentication",
+       "Just connect"
+      ],
+      [
+       "2",
+       "Encrypted, but *unauthenticated* (no MITM protection)",
+       "Just Works pairing"
+      ],
+      [
+       "3",
+       "Encrypted and *authenticated* (MITM protection)",
+       "Passkey Entry, Numeric Comparison or OOB"
+      ],
+      [
+       "4",
+       "Authenticated **LE Secure Connections** with a 128-bit key",
+       "LESC + Numeric Comparison, Passkey or OOB"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Attributes pull the trigger",
+     "text": "Each GATT attribute has permissions, such as *read requires encryption* or *write requires authenticated encryption*. If your app reads a protected characteristic over a link with too little security, the server answers with an ATT error: `0x05` **Insufficient Authentication** or `0x0F` **Insufficient Encryption**. On Android these show up as GATT status 5 and 15. The phone's stack usually reacts by starting pairing. You'll see this in practice in Lesson 5."
+    },
+    {
+     "type": "steps",
+     "title": "A bonded device's life, day 1 and day 2",
+     "steps": [
+      {
+       "title": "Day 1: connect",
+       "text": "The phone connects. The link is plaintext, at security level 1."
+      },
+      {
+       "title": "Day 1: hit a protected attribute",
+       "text": "The app reads a characteristic that needs encryption. The device answers 'Insufficient Authentication'."
+      },
+      {
+       "title": "Day 1: pair",
+       "text": "The phone's stack runs SMP. The user confirms a dialog. Both sides now share a Long Term Key (LTK)."
+      },
+      {
+       "title": "Day 1: encrypt and bond",
+       "text": "The link is encrypted. Keys are distributed and both sides store them. The read is retried and succeeds."
+      },
+      {
+       "title": "Day 2: reconnect",
+       "text": "The phone connects and immediately asks the controller to start encryption with the stored LTK. No dialog appears."
+      },
+      {
+       "title": "Day 2: just work",
+       "text": "The link reaches the same security level as yesterday within a few connection events."
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Pairing without bonding, and when that makes sense"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Pair only (no bond)",
+      "points": [
+       "Keys live only for this connection",
+       "Every new connection means pairing again (and maybe a dialog)",
+       "Nothing left behind on shared phones or kiosks",
+       "Good for gym machines, hotel room controls, demo units"
+      ]
+     },
+     "right": {
+      "title": "Pair + bond",
+      "points": [
+       "Keys stored on both sides",
+       "Reconnects encrypt silently and quickly",
+       "Lets the phone resolve the device's private address (via the IRK)",
+       "Good for wearables, medical sensors, locks, anything personal"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Encrypted is not the same as 'talking to the right device'",
+     "text": "Just Works pairing gives you an encrypted link (level 2), but nobody checked *who* is on the other end. An attacker in the middle could have paired with both sides. Encryption protects the pipe; **authentication** proves who is at each end of it. Lesson 3 is about exactly that difference."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b05-l1-c1",
+      "type": "single",
+      "question": "A device's firmware deletes its keys after every disconnect, but the phone keeps them. What will the user most likely see on the next connection?",
+      "options": [
+       "Nothing. The phone's copy of the keys is enough",
+       "The phone automatically sends its keys to the device again",
+       "The link stays unencrypted but everything works",
+       "Encryption fails because only one side still has the bond, so the link drops or pairing must be redone"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "A bond is a *shared* secret: both sides must store it. The phone will try to encrypt with the old LTK, the device no longer knows it, and encryption fails. Usually you see a disconnect or a new pairing prompt. Keys are never re-sent automatically, and the phone's half alone is useless."
+     }
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Is it bonded or just paired?**\" asks whether the keys were stored. \"**We need level 3 on the control point**\" means that characteristic requires authenticated encryption. \"**The link isn't encrypted yet, so the read bounced with insufficient auth**\" is a normal Tuesday. Android's Settings list of \"Paired devices\" actually shows **bonded** devices, and `BluetoothDevice.getBondState()` returns `BOND_BONDED` for them. Firmware folk say \"**SMP**\" for the pairing machinery and \"**LTK**\" for the key that matters most."
+    },
+    {
+     "type": "match",
+     "title": "Match the word to the job",
+     "pairs": [
+      {
+       "left": "Pairing",
+       "right": "Creating shared keys, possibly with a user step"
+      },
+      {
+       "left": "Encryption",
+       "right": "AES-CCM on every Link Layer packet"
+      },
+      {
+       "left": "Bonding",
+       "right": "Storing the keys for future connections"
+      },
+      {
+       "left": "SMP",
+       "right": "The host protocol that runs pairing"
+      },
+      {
+       "left": "Security level 3",
+       "right": "Encrypted with MITM protection"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "You're designing a smart bathroom scale shared by a family of four, each with their own phone. Would you require bonding? What could go wrong if you do, and what if you don't?",
+     "answer": "Bonding is reasonable: each phone gets its own bond and reconnects quietly, and the scale can resolve each phone's private address. The risks are practical. Small chips can only store a limited number of bonds (a firmware setting, sometimes only a handful), so a fifth phone may silently replace an old bond. Factory resets also create 'lost bond' problems on every phone. Without bonding, each weigh-in would need pairing again, which is annoying if it shows a dialog. Many products only use Just Works encryption for convenience, and put user identity in the *app layer* (which family member is this?) rather than relying on the bond. Lesson 6 explains why."
+    },
+    {
+     "type": "flashcards",
+     "title": "Lock in the vocabulary",
+     "cards": [
+      {
+       "front": "Pairing",
+       "back": "The SMP procedure that creates shared keys between two devices."
+      },
+      {
+       "front": "Bonding",
+       "back": "Saving the keys from pairing so later connections can encrypt without pairing again."
+      },
+      {
+       "front": "Encryption (LE)",
+       "back": "Link Layer AES-CCM encryption of packets, with a MIC for integrity."
+      },
+      {
+       "front": "LTK",
+       "back": "Long Term Key: the key used to encrypt the link on reconnection."
+      },
+      {
+       "front": "Security level 2 vs 3",
+       "back": "2 = encrypted but unauthenticated. 3 = encrypted with MITM protection."
+      },
+      {
+       "front": "Insufficient Authentication (0x05)",
+       "back": "ATT error: you need a more secure link to touch this attribute."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Pairing** creates keys, **encryption** uses them, **bonding** stores them.",
+      "SMP (host) runs pairing. The Link Layer (controller) encrypts with AES-CCM.",
+      "LE Security Mode 1 has levels 1–4. Level 3+ means the key is protected against MITM, and level 4 means LE Secure Connections.",
+      "GATT attribute permissions trigger security. Errors 0x05/0x0F tell the client to pair or encrypt.",
+      "A bond is shared. If either side loses its keys, reconnection fails until you pair again.",
+      "Encryption without authentication (Just Works) protects against eavesdroppers, not impostors."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Pairing",
+     "definition": "The procedure, run by the Security Manager Protocol, in which two devices generate shared encryption keys, possibly with user involvement."
+    },
+    {
+     "term": "Bonding",
+     "definition": "Storing the keys created during pairing in non-volatile memory on both devices, so later connections can encrypt without pairing again."
+    },
+    {
+     "term": "Link-layer encryption",
+     "definition": "AES-CCM encryption of every BLE data packet by the controller, plus a message integrity check (MIC)."
+    },
+    {
+     "term": "Security Manager Protocol (SMP)",
+     "definition": "The host-layer protocol that runs pairing and key distribution over its own fixed L2CAP channel."
+    },
+    {
+     "term": "Long Term Key (LTK)",
+     "definition": "The 128-bit (or shorter, if negotiated) key used to encrypt the link when bonded devices reconnect."
+    },
+    {
+     "term": "LE Security Mode 1",
+     "definition": "The Core spec's scale of link security: level 1 (none) to level 4 (authenticated LE Secure Connections)."
+    },
+    {
+     "term": "Authentication (in pairing)",
+     "definition": "Proof that the device you paired with is really the one you meant, which gives protection against man-in-the-middle attacks."
+    },
+    {
+     "term": "Insufficient Authentication / Encryption",
+     "definition": "ATT errors 0x05 and 0x0F that a GATT server returns when the link's security is too low for an attribute."
+    }
+   ],
+   "resources": [
+    {
+     "title": "BLE Pairing and Bonding Explained",
+     "url": "https://punchthrough.com/ble-pairing-and-bonding-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 12,
+     "note": "Clear definitions and when to use pairing alone versus bonding, with Android and iOS notes."
+    },
+    {
+     "title": "Bluetooth LE Fundamentals, Lesson 5: Security (pairing process)",
+     "url": "https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-5-bluetooth-le-security-fundamentals/topic/pairing-process/",
+     "kind": "course",
+     "source": "Nordic Developer Academy",
+     "minutes": 45,
+     "note": "Free, hands-on lesson covering the pairing phases and security levels, with exercises on an nRF board."
+    },
+    {
+     "title": "Bluetooth LE Fundamentals: Security",
+     "url": "https://docs.silabs.com/bluetooth/latest/bluetooth-le-fundamentals/08-bluetooth-smart-security",
+     "kind": "docs",
+     "source": "Silicon Labs",
+     "minutes": 15,
+     "note": "Compact vendor-neutral explanation of pairing, bonding, keys and security modes."
+    },
+    {
+     "title": "Bluetooth pairing part 1: Pairing feature exchange",
+     "url": "https://www.bluetooth.com/blog/bluetooth-pairing-part-1-pairing-feature-exchange/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "The SIG's own blog series on pairing. Start here and continue through the series."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b05-l1-q1",
+     "type": "single",
+     "question": "A firmware engineer says: \"The device is paired but not bonded.\" What does that mean in practice?",
+     "options": [
+      "Only the IRK was exchanged",
+      "The device stored keys but the phone didn't",
+      "The link was never encrypted",
+      "Keys were created for this connection but not stored, so the next connection will need pairing again"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Paired-but-not-bonded means SMP ran and produced keys that encrypted *this* connection, but neither side saved them. Next time, pairing must run again. The link *was* encrypted. 'Only one side stored keys' is a broken bond, not 'not bonded'."
+    },
+    {
+     "id": "b05-l1-q2",
+     "type": "single",
+     "question": "Which component actually encrypts BLE packets on air?",
+     "options": [
+      "The GATT server",
+      "The Link Layer in the controller, using AES-CCM",
+      "The app, using javax.crypto",
+      "SMP, using ECDH"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Packet encryption happens in the controller's Link Layer with AES-CCM, usually in hardware. SMP *creates* the keys (ECDH is used in LE Secure Connections pairing), and GATT only decides which attributes need encryption. The app normally doesn't encrypt at all, unless you add application-layer security (Lesson 6)."
+    },
+    {
+     "id": "b05-l1-q3",
+     "type": "single",
+     "question": "Your app reads a characteristic and gets GATT status 15 on Android. What is the server telling you?",
+     "options": [
+      "The characteristic doesn't exist",
+      "The device is out of range",
+      "The link must be encrypted before this attribute can be accessed",
+      "The MTU is too small"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Status 15 (0x0F) is the ATT error Insufficient Encryption: the attribute requires an encrypted link. Status 5 is the sibling error, Insufficient Authentication. Neither is about MTU or range."
+    },
+    {
+     "id": "b05-l1-q4",
+     "type": "single",
+     "question": "Which security level does a link have after Just Works pairing with LE Secure Connections?",
+     "options": [
+      "Level 3",
+      "Level 4",
+      "Level 1",
+      "Level 2"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Just Works gives encryption but no MITM protection, so it is level 2 (unauthenticated encryption), even with LESC. Level 4 requires *authenticated* LE Secure Connections (Numeric Comparison, Passkey or OOB)."
+    },
+    {
+     "id": "b05-l1-q5",
+     "type": "multi",
+     "question": "A bonded heart-rate strap reconnects to a phone. Which statements are true?",
+     "options": [
+      "The phone can start encryption right away using the stored LTK",
+      "The user must confirm a dialog again",
+      "No new pairing procedure is needed",
+      "The strap must re-send its IRK"
+     ],
+     "answer": [
+      0,
+      2
+     ],
+     "explanation": "That's the point of bonding: on reconnection the central starts encryption with the stored LTK, with no pairing and no dialog. Keys such as the IRK were distributed once during pairing and stay stored. They aren't resent."
+    }
+   ]
+  },
+  {
+   "id": "b05-l2",
+   "title": "LE Legacy pairing vs LE Secure Connections, and the key ring",
+   "subtitle": "One of them can be cracked from a sniffer capture in about a second. The other uses elliptic curves and doesn't care who is listening.",
+   "minutes": 30,
+   "objectives": [
+    "Walk through the three phases of LE pairing and name what is exchanged in each",
+    "Explain why LE Legacy pairing is weak against passive eavesdroppers and how LE Secure Connections (ECDH P-256) fixes it",
+    "Name the keys produced by pairing (STK, LTK, IRK, CSRK, identity address) and what each is for",
+    "Tell from a pairing request whether a device is asking for Secure Connections"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "In 2013 security researcher **Mike Ryan** released a tool called **crackle**. You give it a sniffer capture of two BLE devices pairing with LE Legacy pairing, and within moments it prints the key and decrypts the whole conversation. No attack on the radio and no special hardware beyond a cheap sniffer. The weakness was in the maths of the pairing protocol itself.\n\nThe Bluetooth SIG's answer arrived with Bluetooth 4.2 in December 2014: **LE Secure Connections (LESC)**. This lesson explains both, because you'll meet legacy-only devices in the field for years to come."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Whispered PIN vs mixing paint",
+     "text": "**Legacy pairing** is like two people building a lock from a 6-digit PIN they agreed on in a crowded café. Anyone who overheard the conversation can simply try all one million PINs at home.\n\n**Secure Connections** uses the famous 'paint mixing' trick of Diffie–Hellman. Each side keeps a secret colour, mixes it with a public one and swaps the mixture. Each then adds its own secret colour again, and both end up with the same final colour. An eavesdropper sees only the mixtures and can't 'unmix' them. With elliptic curves, unmixing would take longer than the age of the universe."
+    },
+    {
+     "type": "heading",
+     "text": "The three phases of pairing"
+    },
+    {
+     "type": "steps",
+     "title": "LE pairing, phase by phase",
+     "steps": [
+      {
+       "title": "Phase 1: Feature exchange",
+       "text": "The central sends a **Pairing Request** and the peripheral answers with a **Pairing Response**. Each lists its IO capabilities, whether it has OOB data, its AuthReq flags (Bonding, MITM, Secure Connections, Keypress) and its maximum key size (7–16 bytes), plus which keys each side will distribute. This exchange is unencrypted."
+      },
+      {
+       "title": "Phase 2: Authentication and key generation",
+       "text": "Both sides pick an association model (Lesson 3) and run it. Legacy pairing produces a temporary **STK**. Secure Connections produces the **LTK** directly from an ECDH shared secret. The link is then encrypted with that key."
+      },
+      {
+       "title": "Phase 3: Key distribution",
+       "text": "Over the now-encrypted link, each side sends the keys it promised: the IRK and identity address, maybe a CSRK, and in legacy pairing the LTK with its EDIV/Rand. If bonding was requested, everything is stored."
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Reading a pairing request",
+     "code": "Pairing Request (SMP code 0x01), 7 bytes\n\nbyte 0  Code                    0x01 = Pairing Request\nbyte 1  IO Capability           0x04 = KeyboardDisplay (a typical phone)\nbyte 2  OOB data flag           0x00 = no OOB data\nbyte 3  AuthReq                 0x2D = 0b0010_1101\n          bits 0-1 Bonding       01 = bonding requested\n          bit 2    MITM          1  = wants MITM protection\n          bit 3    SC            1  = supports Secure Connections\n          bit 4    Keypress      0\n          bit 5    CT2           1\nbyte 4  Max encryption key size 0x10 = 16 bytes\nbyte 5  Initiator key dist.     0x0B (EncKey, IdKey, LinkKey)\nbyte 6  Responder key dist.     0x0F (EncKey, IdKey, SignKey, LinkKey)",
+     "caption": "This is what you'll see in a Wireshark or btsnoop trace. If the SC bit is 0 on either side, you're getting LE Legacy pairing."
+    },
+    {
+     "type": "heading",
+     "text": "LE Legacy pairing (Bluetooth 4.0 / 4.1)"
+    },
+    {
+     "type": "text",
+     "text": "Legacy pairing builds everything from a **Temporary Key (TK)**. For Just Works the TK is **zero**. For Passkey Entry it is the 6-digit passkey, a number between 0 and 999,999 (about 20 bits). For OOB it is a full 128-bit value delivered some other way, such as NFC.\n\nBoth sides exchange confirm and random values computed from the TK, then derive a **Short Term Key (STK)** from it. The link is encrypted with the STK, and in phase 3 the peripheral sends a **Long Term Key (LTK)** plus two identifiers, **EDIV** and **Rand**, that the central uses later to say which LTK to use.\n\nThe flaw: an eavesdropper who captured the pairing can try every possible TK offline until the confirm values match. With TK = 0 there's nothing to try at all, and a million passkeys take a laptop less than a second. Once the STK is known, the LTK sent in phase 3 is exposed too."
+    },
+    {
+     "type": "heading",
+     "text": "LE Secure Connections (Bluetooth 4.2+)"
+    },
+    {
+     "type": "text",
+     "text": "Secure Connections swaps the TK for **Elliptic-Curve Diffie–Hellman (ECDH)** on the NIST **P-256** curve. Each side generates a key pair and sends its public key. Each side combines its private key with the other's public key to compute the same **DHKey**, which never goes over the air.\n\nThe association model (Just Works, Numeric Comparison, Passkey or OOB) is then used only to *authenticate*, to prove nobody swapped the public keys in transit. A final **DHKey check** confirms both sides computed the same secret. The LTK is derived from the DHKey with AES-CMAC-based functions (`f5`) and is **never transmitted**. In LESC phase 3, only the IRK/identity address and optional CSRK are distributed."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "ECDH in LE Secure Connections",
+     "caption": "Public keys travel over the air. Private keys and the DHKey never do, so a passive sniffer learns nothing useful.",
+     "nodes": [
+      {
+       "id": "c",
+       "label": "Phone (central)",
+       "x": 12,
+       "y": 30,
+       "sub": "private a, public A"
+      },
+      {
+       "id": "p",
+       "label": "Device (peripheral)",
+       "x": 88,
+       "y": 30,
+       "sub": "private b, public B"
+      },
+      {
+       "id": "e",
+       "label": "Eavesdropper",
+       "x": 50,
+       "y": 85,
+       "sub": "sees A and B only"
+      },
+      {
+       "id": "k1",
+       "label": "DHKey = a·B",
+       "x": 12,
+       "y": 70,
+       "sub": "computed locally"
+      },
+      {
+       "id": "k2",
+       "label": "DHKey = b·A",
+       "x": 88,
+       "y": 70,
+       "sub": "same value"
+      }
+     ],
+     "edges": [
+      {
+       "from": "c",
+       "to": "p",
+       "label": "public key A"
+      },
+      {
+       "from": "p",
+       "to": "c",
+       "label": "public key B"
+      },
+      {
+       "from": "c",
+       "to": "k1"
+      },
+      {
+       "from": "p",
+       "to": "k2"
+      },
+      {
+       "from": "e",
+       "to": "c",
+       "label": "listens",
+       "dashed": true
+      },
+      {
+       "from": "e",
+       "to": "p",
+       "label": "listens",
+       "dashed": true
+      }
+     ],
+     "height": 70
+    },
+    {
+     "type": "barchart",
+     "title": "How much an eavesdropper must guess",
+     "caption": "Effective secret strength against a *passive* sniffer that captured the pairing. Legacy Just Works offers none; all LESC methods inherit roughly 128-bit strength from P-256 ECDH.",
+     "bars": [
+      {
+       "label": "Legacy Just Works",
+       "value": 0
+      },
+      {
+       "label": "Legacy Passkey",
+       "value": 20
+      },
+      {
+       "label": "Legacy OOB (128-bit TK)",
+       "value": 128
+      },
+      {
+       "label": "LESC Just Works",
+       "value": 128
+      },
+      {
+       "label": "LESC Numeric Comparison",
+       "value": 128
+      }
+     ],
+     "unit": "bits"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "LE Legacy pairing",
+      "points": [
+       "Bluetooth 4.0 / 4.1",
+       "Built on a Temporary Key: 0, a 6-digit passkey, or OOB",
+       "STK first, then LTK *sent* over the link",
+       "Passive sniffing breaks Just Works and Passkey (crackle)",
+       "No Numeric Comparison model"
+      ]
+     },
+     "right": {
+      "title": "LE Secure Connections",
+      "points": [
+       "Bluetooth 4.2 and later",
+       "ECDH on P-256, plus a DHKey check",
+       "LTK *derived* on both sides, never sent",
+       "Safe against passive sniffing even with Just Works",
+       "Adds Numeric Comparison"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "The key ring"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Key",
+      "Full name",
+      "What it's for",
+      "Notes"
+     ],
+     "rows": [
+      [
+       "STK",
+       "Short Term Key",
+       "Encrypts the link during legacy pairing only",
+       "Discarded after pairing"
+      ],
+      [
+       "LTK",
+       "Long Term Key",
+       "Encrypts the link on every reconnection",
+       "Legacy: sent with EDIV + Rand. LESC: derived, EDIV/Rand are zero"
+      ],
+      [
+       "IRK",
+       "Identity Resolving Key",
+       "Lets the peer recognise this device behind a rotating private address",
+       "See Module 2, Lesson 4 on RPAs"
+      ],
+      [
+       "Identity address",
+       "Public or static random address",
+       "The device's stable 'real' identity",
+       "Sent together with the IRK"
+      ],
+      [
+       "CSRK",
+       "Connection Signature Resolving Key",
+       "Signs data for signed writes without encryption",
+       "Rarely used in practice"
+      ],
+      [
+       "Link Key (via CTKD)",
+       "BR/EDR link key",
+       "Lets dual-mode devices derive a Classic key from LE pairing (or the reverse)",
+       "Cross-Transport Key Derivation, see Lesson 4"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Why bonding and privacy go together",
+     "text": "Phones use **resolvable private addresses** that change every few minutes (Module 2). A device can only recognise 'my phone' behind a new address if it holds that phone's **IRK**, and the IRK is handed over in phase 3 of pairing. That's why allow-lists, 'reconnect only to my owner' logic and privacy all depend on bonding."
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "From crackle to 'Secure Connections Only'",
+     "text": "Bluetooth 4.0 (2010) shipped only legacy pairing. After crackle (2013) showed passive attacks were practical, Bluetooth 4.2 (2014) added LE Secure Connections. Today the SIG and chip vendors recommend LESC for all new designs, and stacks like Zephyr and Nordic's SoftDevice support a **Secure Connections Only** mode that refuses legacy pairing outright. That corresponds to security mode 1, level 4."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b05-l2-c1",
+      "type": "single",
+      "question": "You captured a legacy Just Works pairing with a sniffer. Why can you decrypt the session afterwards?",
+      "options": [
+       "Because Just Works never encrypts the link",
+       "Because the Temporary Key is zero, so the STK can be computed and the LTK read during key distribution",
+       "Because the IRK reveals the LTK",
+       "Because ECDH private keys are sent in plaintext"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "In legacy Just Works the TK is 0, so anyone with the captured random values can compute the STK, decrypt phase 3 and read the LTK. The link *is* encrypted, just with a key an eavesdropper can work out. ECDH isn't used in legacy pairing at all, and the IRK is unrelated to the LTK."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Put pairing in order",
+     "prompt": "Arrange the LE Secure Connections pairing steps in the order they happen.",
+     "items": [
+      "Pairing Request / Pairing Response exchange features",
+      "Both sides exchange P-256 public keys",
+      "Association model authenticates the exchange (e.g. Numeric Comparison)",
+      "DHKey check confirms both computed the same secret",
+      "Link is encrypted with the derived LTK",
+      "IRK and identity address are distributed and the bond is stored"
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Is it LESC or legacy?**\" is the first question in any BLE security review. \"**SC Only mode**\" means the device refuses legacy pairing. \"**They're doing legacy Just Works, so it's basically plaintext to a sniffer**\" is a fair summary. \"**Key size is 16, right?**\" checks the max encryption key size isn't negotiated down to 7. When debugging reconnects you'll hear \"**the IRK wasn't distributed, so it can't resolve the RPA**\" and \"**EDIV/Rand mismatch**\" for legacy LTK lookups."
+    },
+    {
+     "type": "match",
+     "title": "Match each key to its purpose",
+     "pairs": [
+      {
+       "left": "LTK",
+       "right": "Encrypts the link on reconnection"
+      },
+      {
+       "left": "IRK",
+       "right": "Resolves rotating private addresses"
+      },
+      {
+       "left": "STK",
+       "right": "Temporary key in legacy pairing"
+      },
+      {
+       "left": "DHKey",
+       "right": "Shared ECDH secret in LESC"
+      },
+      {
+       "left": "CSRK",
+       "right": "Signs data without encryption"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your hardware team must keep an old chip whose stack only supports LE Legacy pairing for one more product generation. The device shows nothing and has no buttons. What would you tell the PM about the risk, and what could you do about it?",
+     "answer": "With legacy Just Works, anyone who sniffs the *first* pairing can derive the keys and decrypt that session and later ones that use the same LTK. Practically, the radio link should be treated as public. Options: pair in a controlled place (in the store, or at setup with a QR code as OOB data if the stack supports legacy OOB, which uses a strong 128-bit TK); add **application-layer encryption and authentication** on top (Lesson 6); keep sensitive data and commands out of plain GATT; and plan the migration to an LESC-capable chip. Then document the residual risk honestly."
+    },
+    {
+     "type": "flashcards",
+     "title": "Key ring flashcards",
+     "cards": [
+      {
+       "front": "LE Secure Connections (LESC)",
+       "back": "Pairing based on ECDH P-256, added in Bluetooth 4.2. The LTK is derived on both sides, never sent."
+      },
+      {
+       "front": "Temporary Key (TK)",
+       "back": "Legacy pairing's seed: 0 for Just Works, the passkey for Passkey Entry, 128 bits for OOB."
+      },
+      {
+       "front": "EDIV and Rand",
+       "back": "Identifiers sent with a legacy LTK so the peers can look up which key to use. Zero in LESC."
+      },
+      {
+       "front": "Pairing Request AuthReq",
+       "back": "Flags for Bonding, MITM, Secure Connections (SC), Keypress and CT2."
+      },
+      {
+       "front": "Max encryption key size",
+       "back": "Negotiated between 7 and 16 bytes. Always aim for 16."
+      },
+      {
+       "front": "crackle",
+       "back": "Mike Ryan's 2013 tool that cracks LE Legacy pairing from a sniffer capture."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Pairing has three phases: feature exchange, authentication + key generation, key distribution.",
+      "Legacy pairing derives keys from a small Temporary Key, so passive sniffing breaks Just Works and Passkey.",
+      "LESC (4.2+) uses ECDH P-256. The LTK is derived and never sent, so passive sniffing gets nothing.",
+      "The association model's job in LESC is authentication (stopping MITM), not secrecy.",
+      "Keys: LTK (reconnect encryption), IRK + identity address (privacy), CSRK (signing), STK (legacy, temporary).",
+      "Check the SC bit in the Pairing Request/Response and the key size (16) in a trace."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "LE Legacy Pairing",
+     "definition": "The original LE pairing from Bluetooth 4.0/4.1, based on a Temporary Key. It is vulnerable to passive eavesdropping except with OOB."
+    },
+    {
+     "term": "LE Secure Connections (LESC)",
+     "definition": "The pairing method added in Bluetooth 4.2 that uses ECDH on the P-256 curve. The LTK is derived locally and never transmitted."
+    },
+    {
+     "term": "ECDH",
+     "definition": "Elliptic-Curve Diffie–Hellman: two parties derive the same secret from exchanged public keys without ever sending the secret."
+    },
+    {
+     "term": "Temporary Key (TK)",
+     "definition": "The value legacy pairing is built on: zero (Just Works), the 6-digit passkey, or a 128-bit OOB value."
+    },
+    {
+     "term": "Short Term Key (STK)",
+     "definition": "A temporary key in legacy pairing, used to encrypt the link while the LTK and other keys are distributed."
+    },
+    {
+     "term": "Identity Resolving Key (IRK)",
+     "definition": "A key that lets a bonded peer recognise a device behind its rotating resolvable private address."
+    },
+    {
+     "term": "Identity address",
+     "definition": "A device's stable public or static random address, shared with bonded peers together with its IRK."
+    },
+    {
+     "term": "CSRK",
+     "definition": "Connection Signature Resolving Key, used to sign ATT data sent without encryption (signed write)."
+    },
+    {
+     "term": "DHKey check",
+     "definition": "The final step of LESC authentication that proves both sides computed the same Diffie–Hellman secret."
+    },
+    {
+     "term": "Secure Connections Only mode",
+     "definition": "A device policy that accepts only LESC pairing, matching security mode 1, level 4."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth pairing part 2: key generation methods",
+     "url": "https://www.bluetooth.com/blog/bluetooth-pairing-part-2-key-generation-methods/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "The SIG's walkthrough of how legacy and Secure Connections generate keys."
+    },
+    {
+     "title": "Bluetooth pairing part 4: LE Secure Connections – Numeric Comparison",
+     "url": "https://www.bluetooth.com/blog/bluetooth-pairing-part-4/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "Step-by-step ECDH, confirm values and the DHKey check, with packet diagrams."
+    },
+    {
+     "title": "crackle: crack Bluetooth Smart encryption",
+     "url": "https://lacklustre.net/projects/crackle/",
+     "kind": "interactive",
+     "source": "Mike Ryan (lacklustre.net)",
+     "minutes": 10,
+     "note": "The original tool and write-up showing why legacy pairing falls to passive sniffing."
+    },
+    {
+     "title": "Bluetooth LE Fundamentals: Security",
+     "url": "https://docs.silabs.com/bluetooth/latest/bluetooth-le-fundamentals/08-bluetooth-smart-security",
+     "kind": "docs",
+     "source": "Silicon Labs",
+     "minutes": 15,
+     "note": "Vendor-neutral summary of the pairing phases, keys and security modes."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b05-l2-q1",
+     "type": "single",
+     "question": "Which change in Bluetooth 4.2 makes LE Secure Connections safe against a passive sniffer, even with Just Works?",
+     "options": [
+      "The advertising interval became random",
+      "Keys come from ECDH on P-256, so the LTK is derived locally and never sent",
+      "Pairing packets became encrypted from the first byte",
+      "The passkey grew from 6 to 8 digits"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "LESC uses ECDH: only public keys travel over the air, and the LTK is derived on both sides from the DHKey. A sniffer can't recover it. Passkeys are still 6 digits, and the Pairing Request/Response are still sent in the clear."
+    },
+    {
+     "id": "b05-l2-q2",
+     "type": "single",
+     "question": "In a btsnoop trace, the phone's Pairing Request has the SC bit set, but the device's Pairing Response has SC = 0. What happens?",
+     "options": [
+      "LE Secure Connections is used anyway",
+      "Pairing fails immediately",
+      "LE Legacy pairing is used, because both sides must support SC",
+      "The phone retries with Classic Bluetooth"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Secure Connections is used only if *both* sides set the SC flag. Otherwise the devices fall back to legacy pairing, unless one side enforces SC Only mode, in which case pairing fails. That's why 'is it LESC?' has to be checked in the trace."
+    },
+    {
+     "id": "b05-l2-q3",
+     "type": "single",
+     "question": "What is the IRK used for?",
+     "options": [
+      "Signing firmware images",
+      "Generating the passkey",
+      "Resolving a peer's rotating resolvable private address back to a known identity",
+      "Encrypting the link on reconnection"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "The IRK lets a bonded peer check whether a random-looking address belongs to a known device. The LTK encrypts the link. Firmware signing and passkeys are unrelated."
+    },
+    {
+     "id": "b05-l2-q4",
+     "type": "multi",
+     "question": "Which statements about LE Legacy pairing are true?",
+     "options": [
+      "The LTK is sent over the link during key distribution",
+      "OOB with a 128-bit TK is the only legacy method that resists passive eavesdropping",
+      "With Just Works, the Temporary Key is 0",
+      "It supports Numeric Comparison"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Legacy Just Works uses TK = 0. The LTK is distributed in phase 3 (encrypted with the STK, which a sniffer can work out). Only a strong 128-bit OOB TK resists passive attacks. Numeric Comparison exists only in LE Secure Connections."
+    },
+    {
+     "id": "b05-l2-q5",
+     "type": "truefalse",
+     "question": "True or false: in LE Secure Connections, the EDIV and Rand values sent with the LTK are what keep it secret.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. In LESC the LTK is never sent at all, and EDIV and Rand are zero. Even in legacy pairing, EDIV and Rand are only identifiers for looking up the key, not secrets."
+    }
+   ]
+  },
+  {
+   "id": "b05-l3",
+   "title": "Association models: Just Works, Passkey, Numeric Comparison, OOB",
+   "subtitle": "Why your phone sometimes asks 'Pair?', sometimes shows six digits, and sometimes wants you to type them.",
+   "minutes": 30,
+   "objectives": [
+    "Describe the four association models and what the user does in each",
+    "List the five IO capabilities and predict which model two devices will use",
+    "Explain what MITM protection means and which models provide it",
+    "Choose a sensible association model for a product given its hardware"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Pair a cheap fitness band and your phone shows a plain *\"Pair with Band?\"* dialog. Pair a blood-glucose meter and the meter shows `482913` while the phone asks you to type it. Pair two phones and both show the same six digits with *\"Does this code match?\"*\n\nThe phone isn't being random. During the Pairing Request/Response, each side declared its **IO capabilities**, whether it has **OOB data**, and whether it wants **MITM protection**. A fixed table in the Core spec turns those into the **association model**. You can predict the dialog before you see it."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Four ways to meet a stranger at the door",
+     "text": "**Just Works**: you open the door to whoever knocks. Polite, quick, and you have no idea who it is.\n\n**Numeric Comparison**: you and the visitor each read a code from your own phone screen and check they match.\n\n**Passkey Entry**: the visitor holds up a code and you type it into your intercom.\n\n**Out of Band (OOB)**: a mutual friend gave you both a sealed envelope beforehand, by a different channel such as NFC or a QR code."
+    },
+    {
+     "type": "heading",
+     "text": "The four association models"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Model",
+      "What the user does",
+      "MITM protection?",
+      "Available in"
+     ],
+     "rows": [
+      [
+       "Just Works",
+       "Nothing, or taps 'Pair' on a consent dialog",
+       "No",
+       "Legacy and LESC"
+      ],
+      [
+       "Passkey Entry",
+       "One side shows a 6-digit number, the other types it (or both type the same one)",
+       "Yes",
+       "Legacy and LESC"
+      ],
+      [
+       "Numeric Comparison",
+       "Both show a 6-digit number, the user confirms they match",
+       "Yes",
+       "**LESC only**"
+      ],
+      [
+       "Out of Band (OOB)",
+       "Nothing visible. Data is exchanged via NFC, QR code or another channel",
+       "Yes, if the OOB channel is secure",
+       "Legacy (both need OOB data) and LESC (one side is enough)"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "**MITM protection** means an attacker who sits between the two devices during pairing, relaying and altering messages, will be detected. In Just Works the attacker can pair with each victim separately and nobody notices. In Numeric Comparison, the attacker can't make both screens show the same number. In Passkey Entry, the attacker doesn't know the passkey the user typed."
+    },
+    {
+     "type": "heading",
+     "text": "IO capabilities decide the model"
+    },
+    {
+     "type": "text",
+     "text": "Each device declares one of five **IO capabilities** in phase 1:\n\n`DisplayOnly` can show a number. `DisplayYesNo` can show a number and has a yes/no button. `KeyboardOnly` can type digits but shows nothing. `NoInputNoOutput` has neither, which describes most sensors and beacons. `KeyboardDisplay` has both, which is what phones declare.\n\nThe rules: if OOB data is available (both sides for legacy, either side for LESC), use **OOB**. Otherwise, if *neither* side set the MITM flag, use **Just Works**. Otherwise look up the IO capability table."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "How the model is chosen",
+     "caption": "Simplified from the Core spec (Vol 3, Part H). The IO table is the last step, not the first.",
+     "root": {
+      "label": "Features exchanged",
+      "children": [
+       {
+        "label": "OOB data present?",
+        "sub": "legacy: both sides · LESC: either",
+        "children": [
+         {
+          "label": "Yes → OOB"
+         }
+        ]
+       },
+       {
+        "label": "Neither sets MITM?",
+        "children": [
+         {
+          "label": "Yes → Just Works"
+         }
+        ]
+       },
+       {
+        "label": "IO capability table",
+        "children": [
+         {
+          "label": "Passkey Entry",
+          "sub": "one side can type"
+         },
+         {
+          "label": "Numeric Comparison",
+          "sub": "both yes/no + display, LESC"
+         },
+         {
+          "label": "Just Works",
+          "sub": "either side NoInputNoOutput"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Device declares (phone = KeyboardDisplay)",
+      "LESC result",
+      "Legacy result"
+     ],
+     "rows": [
+      [
+       "NoInputNoOutput (sensor, tag)",
+       "Just Works",
+       "Just Works"
+      ],
+      [
+       "DisplayOnly (meter with a screen)",
+       "Passkey: device shows, phone types",
+       "Passkey: device shows, phone types"
+      ],
+      [
+       "KeyboardOnly (keypad lock, keyboard)",
+       "Passkey: phone shows, user types on device",
+       "Passkey: phone shows, user types on device"
+      ],
+      [
+       "DisplayYesNo (watch with a button)",
+       "Numeric Comparison",
+       "Passkey: device shows, phone types"
+      ],
+      [
+       "KeyboardDisplay (another phone)",
+       "Numeric Comparison",
+       "Passkey Entry"
+      ]
+     ]
+    },
+    {
+     "type": "steps",
+     "title": "Numeric Comparison, step by step",
+     "steps": [
+      {
+       "title": "Swap public keys",
+       "text": "Phone and watch exchange P-256 public keys (Lesson 2)."
+      },
+      {
+       "title": "Commit",
+       "text": "The responder sends a commitment: a hash of its public key and a fresh random nonce. It can't change its mind later."
+      },
+      {
+       "title": "Reveal",
+       "text": "Both sides swap nonces, and the initiator checks the commitment."
+      },
+      {
+       "title": "Compute the number",
+       "text": "Each side computes a 6-digit value from both public keys and both nonces (function `g2`)."
+      },
+      {
+       "title": "User confirms",
+       "text": "Both screens show, for example, 482 913. The user taps 'Pair' on both if they match."
+      },
+      {
+       "title": "DHKey check",
+       "text": "Both prove they hold the same DHKey. The LTK is derived and the link is encrypted."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Static passkeys are weaker than they look",
+     "text": "Many devices print a fixed passkey on a label (\"PIN 123456\") so they can use Passkey Entry without a display. In LESC, the passkey is checked **one bit per round over 20 rounds**, so an active attacker who takes part in one pairing can learn the passkey bit by bit and reuse it next time. The spec expects a fresh random passkey for each pairing. A static passkey is better than Just Works against casual attacks, but don't sell it as strong MITM protection."
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Real products, real models",
+     "text": "A fitness band or beacon with no screen: **Just Works**. A glucose meter with an LCD: **Passkey** (meter shows, phone types). A Bluetooth keyboard: **Passkey** (phone shows, you type on the keyboard). A smartwatch with a touchscreen: **Numeric Comparison**. Headphones with NFC tap-to-pair: an NFC tag carries the pairing data, which is the classic **OOB** pattern."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b05-l3-c1",
+      "type": "single",
+      "question": "A phone (KeyboardDisplay) pairs with an LESC-capable sensor that declares NoInputNoOutput. The sensor sets the MITM flag. Which model is used?",
+      "options": [
+       "Numeric Comparison",
+       "Just Works",
+       "Pairing fails because MITM can't be satisfied",
+       "Passkey Entry"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "The IO table maps NoInputNoOutput to Just Works whatever the other side has. Setting the MITM flag doesn't add a screen. The resulting key is *unauthenticated*, so if the sensor's GATT requires level 3, pairing will succeed but access will still be refused. That's a classic firmware misconfiguration."
+     }
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Passkey Entry",
+      "points": [
+       "Needs a display on one side and a keyboard on the other, or a shared static code",
+       "The user *transfers* a number",
+       "Works in legacy and LESC (secure against sniffing only in LESC)",
+       "Typos cause 'Confirm Value Failed' errors"
+      ]
+     },
+     "right": {
+      "title": "Numeric Comparison",
+      "points": [
+       "Needs a display and a yes/no input on both sides",
+       "The user *compares* two numbers",
+       "LESC only",
+       "Fast, but users tend to tap 'Yes' without looking"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "Method Confusion (2021)",
+     "text": "At IEEE Security & Privacy 2021, researchers from TU Munich (Tschirschnitz et al.) showed the **Method Confusion** attack. A man in the middle runs Numeric Comparison with one victim and Passkey Entry with the other. Both devices show a 6-digit number, so the user types the 'comparison' number as a passkey. In their study, none of 40 participants noticed. The crypto wasn't broken. The UX was. The SIG's advice is clear UI telling users exactly what to do with the number."
+    },
+    {
+     "type": "match",
+     "title": "Which model would these products most likely use?",
+     "pairs": [
+      {
+       "left": "Temperature tag, no screen or button",
+       "right": "Just Works"
+      },
+      {
+       "left": "Smartwatch with touchscreen",
+       "right": "Numeric Comparison"
+      },
+      {
+       "left": "Blood-pressure cuff with LCD only",
+       "right": "Passkey Entry (device shows)"
+      },
+      {
+       "left": "Keypad door lock",
+       "right": "Passkey Entry (user types on lock)"
+      },
+      {
+       "left": "Speaker with NFC tap-to-pair",
+       "right": "Out of Band"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**It's Just Works, so no MITM**\" is shorthand for level-2 security. \"**IO caps are NoInputNoOutput**\" explains why you'll never see a passkey dialog. \"**We set MITM but it still fell back to Just Works**\" is the misconfiguration above. Hardware PMs say \"**can we add a button so we get numeric comparison?**\" On Android, the dialog types appear in code as `PAIRING_VARIANT_PIN` and `PAIRING_VARIANT_PASSKEY_CONFIRMATION` on `BluetoothDevice`."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your team builds a medical patch with no screen and no buttons, and the regulator asks how you prevent a man-in-the-middle during pairing. Which options do you have?",
+     "answer": "With NoInputNoOutput the IO table can only give you Just Works, which has no MITM protection. Options: (1) **OOB pairing**: print a QR code or embed an NFC tag with OOB data (random value + confirm for LESC, generated per device) that the app scans; (2) **application-layer authentication**: a per-device key or certificate provisioned at the factory and verified by the app or backend after Just Works pairing (Lesson 6); (3) procedural controls, such as pairing in a clinic, which is weaker. Most serious medical products combine (1) or (2) with LESC."
+    },
+    {
+     "type": "flashcards",
+     "title": "Association model flashcards",
+     "cards": [
+      {
+       "front": "Just Works",
+       "back": "No user check. Encrypts (LESC: safe from sniffing) but gives no MITM protection."
+      },
+      {
+       "front": "Passkey Entry",
+       "back": "A 6-digit number shown on one side and typed on the other. MITM-protected."
+      },
+      {
+       "front": "Numeric Comparison",
+       "back": "Both sides show a 6-digit value and the user confirms they match. LESC only."
+      },
+      {
+       "front": "Out of Band (OOB)",
+       "back": "Pairing data exchanged over another channel such as NFC or a QR code."
+      },
+      {
+       "front": "NoInputNoOutput",
+       "back": "IO capability of devices with no display or input. Always results in Just Works."
+      },
+      {
+       "front": "MITM flag",
+       "back": "AuthReq bit asking for an authenticated key. It only has an effect if the IO capabilities allow it."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Four models: Just Works, Passkey Entry, Numeric Comparison (LESC only), OOB.",
+      "Order of decision: OOB data? → was MITM requested? → IO capability table.",
+      "Phones declare KeyboardDisplay. The *device's* IO capability decides what the user sees.",
+      "Only authenticated models (Passkey, NC, OOB) give MITM protection, which means security level 3/4.",
+      "Static printed passkeys are weaker than random ones, especially in LESC.",
+      "Method Confusion shows that UI matters: tell users exactly what to do with the number."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Association model",
+     "definition": "The way pairing authenticates the devices: Just Works, Passkey Entry, Numeric Comparison or Out of Band."
+    },
+    {
+     "term": "IO capabilities",
+     "definition": "What a device declares it can show or input: DisplayOnly, DisplayYesNo, KeyboardOnly, NoInputNoOutput or KeyboardDisplay."
+    },
+    {
+     "term": "Just Works",
+     "definition": "An association model with no user verification. It encrypts the link but gives no MITM protection."
+    },
+    {
+     "term": "Passkey Entry",
+     "definition": "An association model in which a 6-digit number is displayed on one device and entered on the other."
+    },
+    {
+     "term": "Numeric Comparison",
+     "definition": "An LESC-only association model in which both devices show a 6-digit value and the user confirms they match."
+    },
+    {
+     "term": "Out of Band (OOB)",
+     "definition": "Pairing that exchanges authentication data over another channel such as NFC or a QR code."
+    },
+    {
+     "term": "MITM protection",
+     "definition": "The guarantee that an attacker relaying messages between two devices during pairing will be detected."
+    },
+    {
+     "term": "Method Confusion attack",
+     "definition": "A 2021 MITM attack that makes one victim use Numeric Comparison and the other Passkey Entry, exploiting user confusion."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth pairing part 4: LE Secure Connections – Numeric Comparison",
+     "url": "https://www.bluetooth.com/blog/bluetooth-pairing-part-4/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "How Numeric Comparison works under the hood, from the SIG itself."
+    },
+    {
+     "title": "Bluetooth LE legacy pairing: Passkey Entry",
+     "url": "https://www.bluetooth.com/blog/bluetooth-pairing-passkey-entry/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "Passkey Entry in legacy pairing, with the confirm/random exchange explained."
+    },
+    {
+     "title": "Bluetooth legacy pairing: Out of Band",
+     "url": "https://www.bluetooth.com/blog/bluetooth-pairing-part-5-legacy-pairing-out-of-band/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 8,
+     "note": "Why OOB is the strongest legacy option and how the TK travels out of band."
+    },
+    {
+     "title": "Security Notice: Method-Confusion Attack",
+     "url": "https://www.bluetooth.com/learn-about-bluetooth/key-attributes/bluetooth-security/method-vulnerability/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 5,
+     "note": "The SIG's response to the Method Confusion research and its UI recommendations."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b05-l3-q1",
+     "type": "single",
+     "question": "A phone pairs with a smartwatch. Both support LESC, both set MITM, and the watch declares DisplayYesNo. What will the user see?",
+     "options": [
+      "The same 6-digit number on both screens to confirm",
+      "A request to type a passkey shown on the watch",
+      "Nothing, because OOB is used",
+      "A plain 'Pair?' dialog (Just Works)"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Phone (KeyboardDisplay) + DisplayYesNo with LESC and MITM gives Numeric Comparison: both show a number and the user confirms. With *legacy* pairing the same pair would use Passkey Entry, because Numeric Comparison exists only in LESC."
+    },
+    {
+     "id": "b05-l3-q2",
+     "type": "multi",
+     "question": "Which association models provide MITM protection?",
+     "options": [
+      "Just Works",
+      "Passkey Entry",
+      "Numeric Comparison",
+      "OOB with a secure out-of-band channel"
+     ],
+     "answer": [
+      1,
+      2,
+      3
+     ],
+     "explanation": "Passkey, Numeric Comparison and OOB all authenticate the exchange. Just Works doesn't. With LESC it still protects against passive eavesdropping, but not against an active man in the middle."
+    },
+    {
+     "id": "b05-l3-q3",
+     "type": "single",
+     "question": "Firmware sets the MITM flag and requires security level 3 on a characteristic, but the device is NoInputNoOutput. What happens when a phone tries to use it?",
+     "options": [
+      "The device switches to Bluetooth Classic",
+      "The phone shows a passkey dialog anyway",
+      "Pairing falls back to Just Works, producing an unauthenticated key, so access to the level-3 characteristic is still refused",
+      "The phone automatically uses Numeric Comparison"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "The MITM flag can't create IO hardware. NoInputNoOutput forces Just Works, which gives an unauthenticated key (level 2), so a level-3 requirement fails, typically with an Insufficient Authentication error. Fix: change the IO capability, use OOB, or relax the requirement and add app-layer authentication."
+    },
+    {
+     "id": "b05-l3-q4",
+     "type": "truefalse",
+     "question": "True or false: Numeric Comparison can be used with LE Legacy pairing if both devices have screens.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. Numeric Comparison was introduced with LE Secure Connections (Bluetooth 4.2). Two legacy devices with screens and keyboards use Passkey Entry instead."
+    },
+    {
+     "id": "b05-l3-q5",
+     "type": "single",
+     "question": "In the Method Confusion attack, what does the attacker actually exploit?",
+     "options": [
+      "The 30-second SMP timeout",
+      "The fact that two devices can run different association models without noticing, and users can't tell the 6-digit numbers apart",
+      "A weakness in the P-256 curve",
+      "A buffer overflow in the Android Bluetooth stack"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Method Confusion breaks no cryptography. The man in the middle runs Numeric Comparison with one side and Passkey Entry with the other, and the user carries the number across. It's a protocol-plus-UX flaw, which is why the SIG recommends clearer UI."
+    }
+   ]
+  },
+  {
+   "id": "b05-l4",
+   "title": "Attacks and history: from crackle to relay attacks on cars",
+   "subtitle": "A guided tour of the BLE security hall of fame, and what each attack teaches a product team.",
+   "minutes": 30,
+   "objectives": [
+    "Classify BLE attacks as passive sniffing, MITM, spoofing, relay or implementation bugs",
+    "Summarise what KNOB, BLESA, BLURtooth, SweynTooth, BrakTooth and Method Confusion exploited",
+    "Explain why link-layer encryption doesn't stop relay attacks and what does",
+    "Tell a specification flaw from an implementation bug and know who has to fix each"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "May 2022. Researchers at **NCC Group** park next to a 2020 **Tesla Model 3**. The owner's iPhone is about 25 metres away. Two small relay devices, one near the car and one near the phone, forward BLE traffic between them. The car believes its 'phone key' is right beside it. It unlocks, and the researchers can drive away.\n\nNothing was decrypted and no keys were stolen. The researchers relayed encrypted packets they couldn't read. This lesson is a tour of attacks like that one, because knowing *how* BLE products get broken is the fastest way to design ones that don't."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The walkie-talkie accomplices",
+     "text": "Your car key is in your hallway. One thief stands by your front door with a walkie-talkie, another stands by your car with a second one. The car whispers a challenge, the walkie-talkies carry it to the key, and the key's answer comes back the same way. The thieves never understood a word. They just made a 30-metre conversation look like a 30-centimetre one. That's a **relay attack**."
+    },
+    {
+     "type": "heading",
+     "text": "A vocabulary of attackers"
+    },
+    {
+     "type": "text",
+     "text": "Security people sort attacks by what the attacker can do. A **passive eavesdropper** only listens, using a sniffer. An **active man-in-the-middle (MITM)** sits between two devices and alters or injects traffic. A **spoofer** pretends to be a known device. A **relay** forwards traffic to fake proximity. **Implementation attacks** send malformed packets to crash or take over a buggy stack. **Trackers** follow a device using its advertising."
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "Ways to attack a BLE product",
+     "caption": "Each spoke needs a different defence. Encryption covers only some of them.",
+     "center": "Your BLE product",
+     "items": [
+      {
+       "label": "Passive sniffing",
+       "sub": "read traffic, crack legacy pairing"
+      },
+      {
+       "label": "Man-in-the-middle",
+       "sub": "sit inside pairing"
+      },
+      {
+       "label": "Spoofing",
+       "sub": "pretend to be the peer"
+      },
+      {
+       "label": "Relay",
+       "sub": "fake proximity"
+      },
+      {
+       "label": "Stack bugs",
+       "sub": "malformed packets, fuzzing"
+      },
+      {
+       "label": "Tracking",
+       "sub": "follow adverts and addresses"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "The hall of fame"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Year",
+      "Name",
+      "What it abused",
+      "Lesson for you"
+     ],
+     "rows": [
+      [
+       "2013",
+       "crackle (Mike Ryan)",
+       "LE Legacy pairing maths: small TK",
+       "Use LE Secure Connections"
+      ],
+      [
+       "2017",
+       "BlueBorne (Armis)",
+       "Bugs in Bluetooth stacks, including remote code execution on Android",
+       "Keep OS and firmware stacks patched"
+      ],
+      [
+       "2019",
+       "KNOB (Antonioli et al.)",
+       "Key-size negotiation: BR/EDR down to 1 byte; a follow-up showed LE down to 7 bytes",
+       "Insist on 16-byte keys"
+      ],
+      [
+       "2020",
+       "SweynTooth (SUTD)",
+       "Bugs in BLE SDKs from several SoC vendors: crashes, deadlocks, security bypass",
+       "Update vendor SDKs, fuzz your firmware"
+      ],
+      [
+       "2020",
+       "BLESA (Purdue/EPFL)",
+       "Reconnection to a bonded device without properly re-checking security",
+       "Enforce encryption on reconnect"
+      ],
+      [
+       "2020",
+       "BLURtooth (EPFL/Purdue)",
+       "Cross-Transport Key Derivation in 4.2–5.0 overwriting existing keys",
+       "Restrict CTKD (Core 5.1+ rules)"
+      ],
+      [
+       "2021",
+       "BrakTooth (SUTD)",
+       "Bugs in Bluetooth Classic chip firmware (e.g. ESP32 code execution)",
+       "Vendor patches. Classic, not LE"
+      ],
+      [
+       "2021",
+       "Method Confusion (TU Munich)",
+       "Two association models shown to the user at once",
+       "Clear pairing UI"
+      ],
+      [
+       "2022",
+       "NCC Group BLE relay",
+       "Proximity assumed from BLE connection or RSSI",
+       "Distance bounding, user intent"
+      ]
+     ]
+    },
+    {
+     "type": "scatter",
+     "title": "Where the famous attacks sit",
+     "caption": "Rough, illustrative placement. Further right = harder to pull off in the field. Higher = worse if it succeeds. Spec flaws need a standard change; implementation bugs need a patch.",
+     "xLabel": "Attacker effort (low → high)",
+     "yLabel": "Impact (low → high)",
+     "points": [
+      {
+       "label": "crackle",
+       "x": -6,
+       "y": 4,
+       "group": "Spec flaw"
+      },
+      {
+       "label": "KNOB",
+       "x": 3,
+       "y": 5,
+       "group": "Spec flaw"
+      },
+      {
+       "label": "BLURtooth",
+       "x": 4,
+       "y": 3,
+       "group": "Spec flaw"
+      },
+      {
+       "label": "Method Confusion",
+       "x": 5,
+       "y": 6,
+       "group": "Spec flaw"
+      },
+      {
+       "label": "BLESA",
+       "x": -1,
+       "y": 3,
+       "group": "Spec flaw"
+      },
+      {
+       "label": "BlueBorne",
+       "x": -3,
+       "y": 9,
+       "group": "Implementation bug"
+      },
+      {
+       "label": "SweynTooth",
+       "x": -5,
+       "y": 5,
+       "group": "Implementation bug"
+      },
+      {
+       "label": "BrakTooth",
+       "x": -2,
+       "y": 7,
+       "group": "Implementation bug"
+      },
+      {
+       "label": "Relay (NCC)",
+       "x": 1,
+       "y": 8,
+       "group": "Design assumption"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Spec flaws vs implementation bugs"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Specification flaw",
+      "points": [
+       "The standard itself permits the attack",
+       "Every correct implementation is affected",
+       "Examples: crackle (legacy pairing), KNOB, BLURtooth, Method Confusion",
+       "Fixed by spec errata, new spec versions and qualification tests",
+       "Mitigations often ship as stricter stack defaults"
+      ]
+     },
+     "right": {
+      "title": "Implementation bug",
+      "points": [
+       "A vendor's code does something the spec forbids",
+       "Only certain chips, SDKs or OS versions are affected",
+       "Examples: BlueBorne, SweynTooth, BrakTooth",
+       "Fixed by firmware updates or OS security patches",
+       "Your product is only as safe as your update path"
+      ]
+     }
+    },
+    {
+     "type": "text",
+     "text": "**KNOB** (Key Negotiation Of Bluetooth, 2019, CVE-2019-9506) showed an attacker could make two Classic devices agree on a 1-byte key, then brute-force it. LE allows key sizes from 7 to 16 bytes, and a follow-up paper showed the same downgrade down to 7 bytes on LE. The fix is simple: don't accept less than 16. **BLURtooth** abused **Cross-Transport Key Derivation (CTKD)**, where pairing over LE also creates a Classic key (or vice versa). An attacker could pair on one transport and overwrite a good key on the other. The SIG's mitigation is the CTKD restrictions in Core 5.1 and later."
+    },
+    {
+     "type": "steps",
+     "title": "How BLESA works",
+     "steps": [
+      {
+       "title": "Before",
+       "text": "A phone and a sensor are bonded. The sensor's data characteristic requires encryption."
+      },
+      {
+       "title": "Spoof",
+       "text": "The attacker advertises as the sensor, using its address, and the phone reconnects to the attacker."
+      },
+      {
+       "title": "Skip the check",
+       "text": "Vulnerable stacks let the reconnection continue unencrypted when the 'device' says it can't encrypt, or only check security reactively."
+      },
+      {
+       "title": "Feed fake data",
+       "text": "The phone's app accepts spoofed readings from what it thinks is its bonded sensor."
+      },
+      {
+       "title": "Fix",
+       "text": "Stacks enforce encryption with the stored key before trusting any data. Apple fixed this in iOS 13.4 (CVE-2020-9770), and the Linux BlueZ maintainers announced a fix. On other stacks, check the patch status yourself."
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Relay attacks: why encryption doesn't help"
+    },
+    {
+     "type": "text",
+     "text": "A relay forwards packets without understanding them, so encryption, bonding and LESC don't matter. NCC Group's 2022 tool relayed at the Link Layer and added as little as about 8 ms of round-trip latency, well inside BLE's timing tolerances. Neither link-layer encryption nor encrypted connection-parameter updates stopped it. Any product that infers *\"the phone is near, so unlock\"* from a BLE connection or RSSI is exposed."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "A BLE relay attack",
+     "caption": "The car and the phone talk normally. The relay just stretches the distance.",
+     "nodes": [
+      {
+       "id": "car",
+       "label": "Car / lock",
+       "x": 8,
+       "y": 30,
+       "sub": "wants owner nearby"
+      },
+      {
+       "id": "ra",
+       "label": "Relay A",
+       "x": 36,
+       "y": 30,
+       "sub": "near the car"
+      },
+      {
+       "id": "rb",
+       "label": "Relay B",
+       "x": 64,
+       "y": 30,
+       "sub": "near the phone"
+      },
+      {
+       "id": "ph",
+       "label": "Owner's phone",
+       "x": 92,
+       "y": 30,
+       "sub": "in a pocket"
+      },
+      {
+       "id": "note",
+       "label": "Encrypted packets",
+       "x": 50,
+       "y": 80,
+       "sub": "forwarded, never decrypted"
+      }
+     ],
+     "edges": [
+      {
+       "from": "car",
+       "to": "ra",
+       "label": "BLE"
+      },
+      {
+       "from": "ra",
+       "to": "rb",
+       "label": "long-range link"
+      },
+      {
+       "from": "rb",
+       "to": "ph",
+       "label": "BLE"
+      },
+      {
+       "from": "note",
+       "to": "ra",
+       "dashed": true
+      },
+      {
+       "from": "note",
+       "to": "rb",
+       "dashed": true
+      }
+     ],
+     "height": 60
+    },
+    {
+     "type": "text",
+     "text": "Real defences measure **physical distance** rather than signal presence. Options: UWB time-of-flight ranging (how many cars now do it), Bluetooth 6.0 **Channel Sounding** (coming up in Module 12), or demand **explicit user intent**, such as a tap, a button press or a biometric prompt, before a sensitive action. Timing checks at the application layer help a little, but a good relay is fast."
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Try the passive attack yourself (on your own devices)",
+     "text": "With an nRF52840 dongle running **nRF Sniffer for Bluetooth LE** and Wireshark, you can capture a legacy pairing between two of your own dev boards and watch Wireshark decrypt it once you supply the key, or let crackle find it. Do the same with LESC Just Works and you'll see only ciphertext. Module 12 walks through sniffer setup in detail."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b05-l4-c1",
+      "type": "single",
+      "question": "A smart lock unlocks automatically when the owner's bonded phone connects with RSSI above −60 dBm. The link uses LESC with Numeric Comparison. Which attack is it most exposed to?",
+      "options": [
+       "crackle",
+       "KNOB",
+       "A relay attack",
+       "Passive eavesdropping"
+      ],
+      "answer": [
+       2
+      ],
+      "explanation": "Strong pairing protects the content, not the *distance*. A relay forwards the encrypted traffic so the lock sees a valid, strong connection while the phone is far away. crackle and passive sniffing target legacy pairing, and KNOB targets key-size negotiation."
+     }
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "What a mobile developer can actually do",
+     "text": "You can't patch the phone's Bluetooth stack, but you can: require LESC and 16-byte keys in the firmware spec; refuse to treat 'connected' as 'nearby' for anything that matters; ask for explicit user intent before sensitive actions; add application-layer authentication (Lesson 6); keep advertising free of personal data; and make sure the device can actually receive **firmware updates**, because SweynTooth-style bugs are fixed only by new firmware."
+    },
+    {
+     "type": "match",
+     "title": "Match the attack to what it abused",
+     "pairs": [
+      {
+       "left": "KNOB",
+       "right": "Key-size negotiation"
+      },
+      {
+       "left": "BLURtooth",
+       "right": "Cross-Transport Key Derivation"
+      },
+      {
+       "left": "BLESA",
+       "right": "Reconnection without enforced encryption"
+      },
+      {
+       "left": "SweynTooth",
+       "right": "Bugs in vendor BLE SDKs"
+      },
+      {
+       "left": "NCC relay",
+       "right": "Proximity assumed from a BLE link"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Is it a spec issue or an implementation issue?**\" decides whether you wait for a vendor patch or an erratum. \"**We're vulnerable to relay, it's passive entry**\" means the product unlocks on proximity alone. \"**Pin the key size to 16**\" is KNOB hygiene. \"**Did the SDK pick up the SweynTooth fixes?**\" is a standard question for an old firmware branch. Security folks say \"**PoC**\" (proof of concept) and \"**CVE**\" (the public vulnerability ID). The Bluetooth SIG publishes security notices for spec-level issues."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your company's bike lock unlocks when the owner's phone is connected and the owner taps 'Unlock' in the app. The PM wants to drop the tap and auto-unlock on approach. Which attacks does that open up, and what would you need before agreeing?",
+     "answer": "Dropping the tap turns the lock into a **passive entry** system, which is exactly what relay attacks target: an attacker relays between the lock and the owner's phone (in a café 30 m away) and the lock opens. Before agreeing you'd want real **distance measurement** (UWB, or Bluetooth 6.0 Channel Sounding on both ends), or an extra signal of intent (phone unlocked, motion matching walking towards the bike), plus app-layer authentication of the unlock command and a way to disable the feature. If the hardware can't range securely, keep the tap."
+    },
+    {
+     "type": "flashcards",
+     "title": "Attack flashcards",
+     "cards": [
+      {
+       "front": "Relay attack",
+       "back": "Forwarding (still encrypted) radio traffic to make two distant devices seem close."
+      },
+      {
+       "front": "KNOB",
+       "back": "2019 attack that negotiates a tiny encryption key (1 byte on Classic, 7 bytes on LE) and brute-forces it."
+      },
+      {
+       "front": "BLESA",
+       "back": "2020 spoofing attack on reconnections to bonded devices that didn't enforce encryption."
+      },
+      {
+       "front": "BLURtooth / CTKD",
+       "back": "Abuse of Cross-Transport Key Derivation to overwrite keys on the other transport (Core 4.2–5.0)."
+      },
+      {
+       "front": "SweynTooth",
+       "back": "2020 family of bugs in several vendors' BLE SDKs, found by fuzzing."
+      },
+      {
+       "front": "Spec flaw vs implementation bug",
+       "back": "Spec flaws affect every correct implementation. Implementation bugs affect specific vendors."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Attackers sniff, sit in the middle, spoof, relay, exploit stack bugs or track.",
+      "crackle → use LESC. KNOB → enforce 16-byte keys. BLURtooth → restrict CTKD. BLESA → enforce encryption on reconnect.",
+      "SweynTooth, BlueBorne and BrakTooth were implementation bugs, fixed only by updates.",
+      "Relay attacks beat encryption. Defend with distance measurement or explicit user intent.",
+      "Method Confusion shows that pairing UX is part of security.",
+      "Your best levers as an app developer: firmware requirements, intent-based UX, app-layer auth and an update path."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Passive eavesdropping",
+     "definition": "Listening to radio traffic with a sniffer without transmitting, for example to capture a pairing."
+    },
+    {
+     "term": "Man-in-the-middle (MITM)",
+     "definition": "An active attacker who sits between two devices, relaying and possibly modifying their messages."
+    },
+    {
+     "term": "Relay attack",
+     "definition": "Forwarding traffic between two distant devices so they believe they are close, without decrypting it."
+    },
+    {
+     "term": "KNOB",
+     "definition": "Key Negotiation Of Bluetooth (2019): forcing a very short encryption key so it can be brute-forced."
+    },
+    {
+     "term": "BLESA",
+     "definition": "Bluetooth Low Energy Spoofing Attack (2020) against reconnections to previously bonded devices."
+    },
+    {
+     "term": "Cross-Transport Key Derivation (CTKD)",
+     "definition": "Deriving a Bluetooth Classic link key from LE pairing, or the reverse, on dual-mode devices."
+    },
+    {
+     "term": "SweynTooth",
+     "definition": "A 2020 family of vulnerabilities in BLE SDKs from multiple chip vendors, found by fuzzing."
+    },
+    {
+     "term": "Fuzzing",
+     "definition": "Automatically sending large numbers of malformed or random inputs to find crashes and security bugs."
+    },
+    {
+     "term": "Distance bounding",
+     "definition": "Measuring physical distance with signal timing (for example UWB or Channel Sounding) so relays can be detected."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Technical Advisory: Tesla BLE Phone-as-a-Key Passive Entry Vulnerable to Relay Attacks",
+     "url": "https://www.nccgroup.com/research/technical-advisory-tesla-ble-phone-as-a-key-passive-entry-vulnerable-to-relay-attacks/",
+     "kind": "article",
+     "source": "NCC Group",
+     "minutes": 10,
+     "note": "The original relay-attack advisory, including why encryption doesn't help."
+    },
+    {
+     "title": "KNOB Attack",
+     "url": "https://knobattack.com/",
+     "kind": "paper",
+     "source": "Antonioli, Tippenhauer, Rasmussen",
+     "minutes": 15,
+     "note": "Paper, FAQ and demo for key-size negotiation attacks on Bluetooth."
+    },
+    {
+     "title": "BLESA: Bluetooth Low Energy Spoofing Attacks",
+     "url": "https://pursec.cs.purdue.edu/projects/blesa.html",
+     "kind": "paper",
+     "source": "Purdue PurSec Lab",
+     "minutes": 15,
+     "note": "Project page for the reconnection spoofing research, with affected stacks."
+    },
+    {
+     "title": "SweynTooth disclosure",
+     "url": "https://asset-group.github.io/disclosures/sweyntooth/",
+     "kind": "article",
+     "source": "SUTD ASSET Group",
+     "minutes": 15,
+     "note": "The list of BLE SDK bugs found by fuzzing, by vendor and impact."
+    },
+    {
+     "title": "BLURtooth security notice",
+     "url": "https://www.bluetooth.com/learn-about-bluetooth/key-attributes/bluetooth-security/blurtooth/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 5,
+     "note": "The SIG's statement on CTKD and the recommended Core 5.1+ restrictions."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b05-l4-q1",
+     "type": "single",
+     "question": "A colleague says: \"We use LESC with Numeric Comparison, so we're safe from relay attacks.\" What's wrong with that?",
+     "options": [
+      "Nothing. LESC prevents relays",
+      "Relays forward encrypted packets without decrypting them, so pairing strength doesn't matter. Only distance measurement or user intent helps",
+      "Relays only work against Bluetooth Classic",
+      "Numeric Comparison is weaker than Just Works against relays"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "A relay never needs the keys. It just carries the encrypted conversation over a longer distance. Strong pairing stops sniffing and MITM, not relays. Distance bounding (UWB, Channel Sounding) or explicit user action are the real defences."
+    },
+    {
+     "id": "b05-l4-q2",
+     "type": "multi",
+     "question": "Which of these were implementation bugs rather than specification flaws?",
+     "options": [
+      "SweynTooth",
+      "KNOB",
+      "BlueBorne",
+      "BrakTooth"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "SweynTooth (BLE SDKs), BlueBorne (stack bugs) and BrakTooth (Classic chip firmware) were vendor code bugs, fixed by patches. KNOB exploited the spec's key-size negotiation, which the SIG addressed by changing its recommendations and qualification tests."
+    },
+    {
+     "id": "b05-l4-q3",
+     "type": "single",
+     "question": "Which firmware setting directly mitigates KNOB-style downgrades on BLE?",
+     "options": [
+      "Disabling the IRK",
+      "Using a longer advertising interval",
+      "Requiring the maximum encryption key size of 16 bytes and refusing anything shorter",
+      "Using 2M PHY"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "KNOB tricks devices into a short key. LE negotiates 7–16 bytes, so refusing anything under 16 blocks the downgrade. The other options don't affect key length."
+    },
+    {
+     "id": "b05-l4-q4",
+     "type": "single",
+     "question": "What did BLURtooth abuse?",
+     "options": [
+      "The 30-second SMP timeout",
+      "Advertising packets that leak the device name",
+      "Cross-Transport Key Derivation, letting a pairing on one transport overwrite a key on the other",
+      "Long writes on GATT"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "BLURtooth (CVE-2020-15802) abused CTKD in dual-mode implementations of Core 4.2–5.0: pairing unauthenticated over one transport could overwrite a stronger key on the other. The SIG recommends the CTKD restrictions in Core 5.1 and later."
+    },
+    {
+     "id": "b05-l4-q5",
+     "type": "truefalse",
+     "question": "True or false: a mobile app developer can do nothing about implementation bugs like SweynTooth.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. You can't patch the chip's SDK yourself, but you can insist on current SDK versions, make sure your product has a working (and secure) firmware update path, and make the app nudge users to update. An update path is what turns a CVE into a fix."
+    }
+   ]
+  },
+  {
+   "id": "b05-l5",
+   "title": "Bonding in practice on phones",
+   "subtitle": "OS pairing dialogs, status 5 and 15, lost bonds and the 'forget device' dance.",
+   "minutes": 30,
+   "objectives": [
+    "Describe the three ways pairing gets triggered on Android and how the bond state machine reports progress",
+    "Diagnose insufficient-authentication/encryption errors and common SMP pairing failures",
+    "Explain what a 'lost bond' is on either side and how it shows up for users",
+    "Design a recovery flow for lost bonds, given what Android and iOS let apps do"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Here is a classic support ticket: *\"After the sensor's battery was replaced, the app can't connect any more. It connects for a second and drops. It only works after I go into Bluetooth settings and tap Forget.\"*\n\nThe crypto in Lessons 2 and 3 is clean. The pain comes when that crypto meets phones, operating systems, users and battery doors. This lesson covers the practical side: who owns the bond, how pairing is triggered, which errors you'll see, and how to get users out of the lost-bond trap."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Two halves of a friendship bracelet",
+     "text": "A bond is like matching friendship bracelets. If one friend loses theirs (factory reset, new battery wiping flash), the other still wears theirs and keeps showing it at the door: *\"It's me, remember?\"* The door has no record of them. Nobody is lying, but nobody gets in until both make new bracelets. That's re-pairing."
+    },
+    {
+     "type": "heading",
+     "text": "Who owns the bond on a phone?"
+    },
+    {
+     "type": "text",
+     "text": "On both Android and iOS the **operating system** owns the bond, not your app. Keys sit in the Bluetooth stack's storage. On Android, any app with `BLUETOOTH_CONNECT` permission can connect to a bonded device and get an encrypted link. Uninstalling your app doesn't remove the bond, and reinstalling doesn't create one. Android's Settings list of 'Paired devices' and `BluetoothAdapter.getBondedDevices()` show the same system-wide list.\n\nThat has consequences. Your app can't hide a bond from other apps, and two apps (yours plus a vendor's diagnostics tool, say) can share one device."
+    },
+    {
+     "type": "heading",
+     "text": "How pairing gets triggered on Android"
+    },
+    {
+     "type": "steps",
+     "title": "Three roads to a bond",
+     "steps": [
+      {
+       "title": "1. Explicitly, with createBond()",
+       "text": "Your app calls `BluetoothDevice.createBond()` (API 19+). It returns immediately. Progress arrives via the `ACTION_BOND_STATE_CHANGED` broadcast. Many teams bond first and then connect, or bond right after service discovery. The code details are covered in Module 7."
+      },
+      {
+       "title": "2. Implicitly, on a protected attribute",
+       "text": "Your app reads or writes a characteristic that needs encryption. The device answers with ATT error 0x05 or 0x0F. Android's stack usually starts pairing by itself and retries. Exactly how varies with Android version and OEM, so many teams prefer road 1 for predictability."
+      },
+      {
+       "title": "3. The device asks",
+       "text": "The peripheral sends an SMP **Security Request** right after connecting. The phone, as central, responds by starting pairing (or encryption, if already bonded)."
+      }
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Android bond states",
+     "caption": "Watch these transitions in ACTION_BOND_STATE_CHANGED. Numbers are the constant values you'll see in logs.",
+     "items": [
+      {
+       "label": "BOND_NONE (10)",
+       "sub": "no keys stored"
+      },
+      {
+       "label": "BOND_BONDING (11)",
+       "sub": "SMP running, dialog may show"
+      },
+      {
+       "label": "BOND_BONDED (12)",
+       "sub": "keys stored system-wide"
+      },
+      {
+       "label": "BOND_NONE (10) again",
+       "sub": "failed, rejected or forgotten"
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Listening to bond state changes",
+     "code": "// System broadcast: tells you how bonding went\nval bondReceiver = object : BroadcastReceiver() {\n    override fun onReceive(context: Context, intent: Intent) {\n        val device = IntentCompat.getParcelableExtra(\n            intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java\n        ) ?: return\n        val now = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)\n        val before = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.ERROR)\n        when {\n            now == BluetoothDevice.BOND_BONDED -> onBonded(device)\n            now == BluetoothDevice.BOND_NONE && before == BluetoothDevice.BOND_BONDING ->\n                onBondFailed(device)      // rejected, wrong passkey, timeout...\n            now == BluetoothDevice.BOND_NONE && before == BluetoothDevice.BOND_BONDED ->\n                onBondRemoved(device)     // user tapped \"Forget\"\n        }\n    }\n}\n\nContextCompat.registerReceiver(\n    context, bondReceiver,\n    IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),\n    ContextCompat.RECEIVER_EXPORTED\n)",
+     "caption": "Treat BONDING → NONE as a failure and BONDED → NONE as a removed bond. Don't start other GATT operations while BOND_BONDING is in progress."
+    },
+    {
+     "type": "text",
+     "text": "The user sees a **system** dialog or notification, not yours. Its form depends on the association model (Lesson 3): a consent prompt for Just Works, a 6-digit field for Passkey Entry, or a number to confirm for Numeric Comparison. Whether it appears as a dialog or a notification varies with Android version, OEM skin and whether your app is in the foreground. Users can miss a notification, and SMP gives up after **30 seconds** without progress. Tell users a pairing prompt is coming *before* it appears."
+    },
+    {
+     "type": "heading",
+     "text": "Errors you will meet"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "What you see",
+      "Where",
+      "Meaning",
+      "Usual fix"
+     ],
+     "rows": [
+      [
+       "GATT status 5",
+       "Read/write callback",
+       "ATT Insufficient Authentication: needs an (authenticated) bond",
+       "Bond first; check the IO caps give the required level"
+      ],
+      [
+       "GATT status 15",
+       "Read/write callback",
+       "ATT Insufficient Encryption: link not encrypted",
+       "Bond, or wait for encryption after reconnecting"
+      ],
+      [
+       "BONDING → NONE quickly",
+       "Bond broadcast",
+       "Pairing failed or was rejected",
+       "Check the SMP failure reason in btsnoop"
+      ],
+      [
+       "SMP 0x04 Confirm Value Failed",
+       "btsnoop / sniffer",
+       "Wrong passkey typed",
+       "Ask the user to retry and check the code shown"
+      ],
+      [
+       "SMP 0x03 Authentication Requirements",
+       "btsnoop / sniffer",
+       "One side requires MITM/SC the other can't do",
+       "Align IO caps and the SC/MITM flags"
+      ],
+      [
+       "SMP 0x05 Pairing Not Supported",
+       "btsnoop / sniffer",
+       "Device refuses pairing, often because it is already bonded to this identity",
+       "Clear the bond on the device or allow re-pairing"
+      ],
+      [
+       "Disconnect reason 0x06 / 0x3D",
+       "Connection state / btsnoop",
+       "PIN or Key Missing / MIC failure: the keys don't match",
+       "Lost bond: forget and re-pair"
+      ]
+     ]
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "A happy implicit bond in logcat (illustrative)",
+     "code": "D/BluetoothGatt: onCharacteristicRead() - Device=C4:7F:51:XX:XX:3A handle=0x002a Status=5\nI/BluetoothBondStateMachine: Bond State Change: C4:7F:51:XX:XX:3A BOND_NONE => BOND_BONDING\n   ...user confirms the system pairing dialog...\nI/BluetoothBondStateMachine: Bond State Change: C4:7F:51:XX:XX:3A BOND_BONDING => BOND_BONDED\nD/BluetoothGatt: onCharacteristicRead() - Device=C4:7F:51:XX:XX:3A handle=0x002a Status=0",
+     "caption": "Exact log tags and wording differ between Android versions and OEMs. Status=5 followed by a BONDING → BONDED transition is the pattern to look for."
+    },
+    {
+     "type": "heading",
+     "text": "Lost bonds: the support nightmare"
+    },
+    {
+     "type": "steps",
+     "title": "How a lost bond happens and why it loops",
+     "steps": [
+      {
+       "title": "The device forgets",
+       "text": "A factory reset, a firmware update that wipes the settings partition, or a battery swap on a device keeping bonds in RAM erases its keys."
+      },
+      {
+       "title": "The phone remembers",
+       "text": "Android still lists the device as bonded and holds the old LTK."
+      },
+      {
+       "title": "Reconnect, then encrypt",
+       "text": "On connection the phone immediately starts encryption with the stored LTK."
+      },
+      {
+       "title": "Rejection",
+       "text": "The device has no matching key. Its stack rejects encryption (often HCI error 0x06, 'PIN or Key Missing') or the link dies with a MIC failure (0x3D)."
+      },
+      {
+       "title": "Loop",
+       "text": "Your app sees a disconnect, retries, and fails again in exactly the same way. Some stacks fall back to re-pairing, but many don't."
+      },
+      {
+       "title": "Escape",
+       "text": "The bond is removed on the phone (the user taps Forget) and both sides pair from scratch."
+      }
+     ]
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Device lost its bond",
+      "points": [
+       "Phone still shows 'Paired'",
+       "Connects, then drops during encryption",
+       "Typical cause: factory reset, firmware update, battery swap",
+       "Fix: forget on the phone, then re-pair",
+       "Android 16+: the system broadcasts ACTION_KEY_MISSING"
+      ]
+     },
+     "right": {
+      "title": "Phone lost its bond",
+      "points": [
+       "User tapped Forget, or reset the phone's network settings",
+       "Device still holds the old keys for that phone's identity",
+       "New pairing may be refused (SMP 0x05 or similar)",
+       "Fix: clear bonds on the device (button or command) or allow overwrite",
+       "Many stacks don't let an unauthenticated pairing overwrite an existing bond, deliberately, to stop spoofing"
+      ]
+     }
+    },
+    {
+     "type": "text",
+     "text": "**What can an app do?** On Android, there is no public API for an app to delete an arbitrary bond. `removeBond()` exists only as a hidden method, which apps historically called via reflection, but non-SDK interface restrictions make that fragile. Android 16 (API 36) added `CompanionDeviceManager.removeBond(associationId)` for devices associated through Companion Device Manager (Module 6). It also added the `ACTION_KEY_MISSING` broadcast when a bonded device can't provide keys. On iOS there is no API at all. The user must go to Settings → Bluetooth → (i) → *Forget This Device* (Module 9)."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Design the recovery path up front",
+     "text": "Firmware: offer a 'clear bonds' button combination or reset, and decide deliberately whether a new pairing may overwrite an existing bond. App: detect the pattern (repeated disconnects during encryption, status 5/15 after a reset, `ACTION_KEY_MISSING` on Android 16+) and show a guided screen with OEM-specific screenshots of *Forget device*. Support: put 'Forget and re-pair' at the top of the playbook. This single flow prevents a lot of 1-star reviews."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b05-l5-c1",
+      "type": "single",
+      "question": "After a firmware update, users report the app connects for about a second and then disconnects. Bluetooth settings still list the device as paired. What's the most likely cause?",
+      "options": [
+       "The advertising interval changed",
+       "The phone's Bluetooth chip is broken",
+       "The MTU is too large",
+       "The update wiped the device's bonds, so the phone's stored LTK no longer matches and encryption fails"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "Connect-then-drop right after an update, with the phone still showing 'paired', is the classic lost-bond pattern. The phone starts encryption with the old LTK, the device has no matching key, and the link fails (often 0x06 or 0x3D). Fix: forget and re-pair, and stop firmware updates from wiping bonds."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Support playbook: recover from a lost bond",
+     "prompt": "Put the user-facing recovery steps in a sensible order.",
+     "items": [
+      "Confirm the symptom: connects then drops, device still listed as paired",
+      "Close the app so it stops retrying",
+      "Forget the device in the phone's Bluetooth settings",
+      "Clear bonds on the device (reset or button combo) if it still remembers the phone",
+      "Open the app and pair again, accepting the system prompt",
+      "Verify a protected characteristic reads successfully"
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Common self-inflicted wounds",
+     "text": "Starting GATT operations while bonding is in progress (results in timeouts or 133s). Calling `createBond()` *and* reading a protected characteristic at the same time, which triggers two pairing attempts. Treating `createBond()` returning `true` as success: it only means the request started. Assuming bonding is per app: the bond is system-wide."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**It's a bonding issue**\" usually means a lost or mismatched bond. \"**Forget and re-pair**\" is support's universal first step. \"**We got a 5 on the read, the stack should kick off pairing**\" describes the implicit road. \"**Key missing**\" is short for HCI error 0x06. \"**MIC failure**\" (0x3D) means the keys disagree. Firmware engineers ask \"**do we allow bond overwrite?**\", and Android devs ask \"**BONDING to NONE, did they cancel the dialog or time out?**\""
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your product is a pet tracker that users often factory-reset when changing owners. Sketch how the app and firmware should cooperate so the new owner never gets stuck in a lost-bond loop, and the old owner's phone can't keep connecting.",
+     "answer": "Firmware: a factory reset wipes all bonds *and* rotates any app-layer credentials, so old phones can't authenticate even if they reconnect. Firmware should also accept new pairing after a reset. App (new owner): onboarding includes a 'reset the device first' step and guides the user to forget any old entry in Bluetooth settings. Use CDM on Android where possible (and its `removeBond()` on Android 16+). Old owner's app: detect repeated encryption failures or `ACTION_KEY_MISSING`, mark the device as 'transferred or reset' and offer to remove it. Backend: ownership transfer revokes the old account's app-layer keys (Lesson 6)."
+    },
+    {
+     "type": "flashcards",
+     "title": "Bonding in practice",
+     "cards": [
+      {
+       "front": "createBond()",
+       "back": "Starts bonding asynchronously. Returns true if the request started, not if it succeeded."
+      },
+      {
+       "front": "ACTION_BOND_STATE_CHANGED",
+       "back": "Broadcast with EXTRA_BOND_STATE and EXTRA_PREVIOUS_BOND_STATE (10/11/12)."
+      },
+      {
+       "front": "Security Request",
+       "back": "SMP message a peripheral sends to ask the central to pair or encrypt."
+      },
+      {
+       "front": "Lost bond",
+       "back": "One side deleted its keys, so encryption fails on reconnect until both re-pair."
+      },
+      {
+       "front": "HCI 0x06 'PIN or Key Missing'",
+       "back": "Typical rejection when the device no longer has the LTK the phone is using."
+      },
+      {
+       "front": "ACTION_KEY_MISSING (API 36)",
+       "back": "Android 16 broadcast: a bonded device couldn't provide keys to establish encryption."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "The OS owns bonds. They are system-wide and survive app uninstall.",
+      "Pairing on Android starts via createBond(), via a protected-attribute error (5/15), or via the device's Security Request.",
+      "Watch ACTION_BOND_STATE_CHANGED. BONDING → NONE is a failure. Don't run GATT operations during bonding.",
+      "The user sees a system dialog or notification. Warn them first, because SMP times out after 30 s.",
+      "Lost bonds show up as connect-then-drop. The escape is 'forget and re-pair' on both sides.",
+      "Apps can't freely remove bonds (Android: CDM removeBond on 16+; iOS: never), so design recovery UX and firmware reset paths."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "createBond()",
+     "definition": "The Android BluetoothDevice method (API 19+) that asynchronously starts pairing and bonding with a remote device."
+    },
+    {
+     "term": "Bond state",
+     "definition": "Android's view of a device's bonding: BOND_NONE (10), BOND_BONDING (11) or BOND_BONDED (12)."
+    },
+    {
+     "term": "Security Request",
+     "definition": "An SMP message from a peripheral asking the central to start pairing, or encryption if already bonded."
+    },
+    {
+     "term": "Lost bond",
+     "definition": "A situation where one side has deleted its keys, so reconnection with encryption fails until the devices re-pair."
+    },
+    {
+     "term": "PIN or Key Missing (0x06)",
+     "definition": "The HCI error typically seen when one side has no key matching the other side's encryption request."
+    },
+    {
+     "term": "MIC failure (0x3D)",
+     "definition": "A connection termination caused by packets failing their integrity check, often because the two sides' keys don't match."
+    },
+    {
+     "term": "SMP Pairing Failed",
+     "definition": "The SMP message that aborts pairing, with a reason code such as 0x04 Confirm Value Failed or 0x05 Pairing Not Supported."
+    },
+    {
+     "term": "Forget device",
+     "definition": "The OS settings action that deletes a bond on the phone side. On iOS it's the only way to remove one."
+    }
+   ],
+   "resources": [
+    {
+     "title": "BLE Pairing and Bonding Explained",
+     "url": "https://punchthrough.com/ble-pairing-and-bonding-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 12,
+     "note": "How pairing is triggered on Android vs iOS and when bonding is worth it."
+    },
+    {
+     "title": "The Ultimate Guide to Android Bluetooth Low Energy (bonding section)",
+     "url": "https://punchthrough.com/android-ble-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 30,
+     "note": "Practical createBond() and bond-state handling, with OEM caveats."
+    },
+    {
+     "title": "Bonding – BLESSED how-to",
+     "url": "https://troido.github.io/bless-howto/docs/core/bonding.html",
+     "kind": "docs",
+     "source": "BLESSED library (Martijn van Welie)",
+     "minutes": 10,
+     "note": "Concise, battle-tested advice on when Android bonds by itself and when to call createBond()."
+    },
+    {
+     "title": "BluetoothDevice API reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothDevice",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "Bond states, ACTION_BOND_STATE_CHANGED, ACTION_KEY_MISSING (API 36) and pairing variants."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b05-l5-q1",
+     "type": "single",
+     "question": "Your app calls createBond() and it returns true. What do you know?",
+     "options": [
+      "The bonding request was started; you must wait for ACTION_BOND_STATE_CHANGED to learn the outcome",
+      "The device is now bonded",
+      "The user accepted the pairing dialog",
+      "Encryption is already active"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "createBond() is asynchronous. `true` only means the request started. The outcome comes from the broadcast: BONDING → BONDED is success and BONDING → NONE is failure. The user may still cancel or let it time out."
+    },
+    {
+     "id": "b05-l5-q2",
+     "type": "single",
+     "question": "A user uninstalls and reinstalls your app. What happens to the bond with their sensor?",
+     "options": [
+      "It stays but is now read-only",
+      "It stays, because the OS's Bluetooth stack owns it system-wide",
+      "It moves to the app's backup",
+      "It's deleted with the app's data"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Bonds belong to the OS Bluetooth stack, not to apps, so uninstalling doesn't touch them. That's also why a reinstalled app may find a device already bonded, and why another app with BLUETOOTH_CONNECT can use the same encrypted link."
+    },
+    {
+     "id": "b05-l5-q3",
+     "type": "multi",
+     "question": "Which symptoms point to a lost bond on the device side?",
+     "options": [
+      "Connections drop right after the phone tries to start encryption",
+      "Disconnect reasons such as 0x06 (PIN or Key Missing) or 0x3D (MIC failure)",
+      "The phone still lists the device as paired",
+      "Scan results stop arriving"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "The phone still believes it's bonded, starts encryption with the old LTK and gets rejected (0x06) or a key mismatch (0x3D), so the link drops. Scanning is unaffected: the device still advertises normally."
+    },
+    {
+     "id": "b05-l5-q4",
+     "type": "single",
+     "question": "On Android 16+, which API helps you detect that a bonded device no longer has matching keys?",
+     "options": [
+      "BluetoothAdapter.ACTION_STATE_CHANGED",
+      "ScanCallback.onScanFailed",
+      "BluetoothGatt.requestMtu",
+      "The BluetoothDevice.ACTION_KEY_MISSING broadcast"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "ACTION_KEY_MISSING (API 36) is broadcast when a previously bonded device couldn't provide keys to establish encryption. From API 36.1 it can also include a bond-loss reason. The other APIs concern scanning, MTU and adapter on/off state."
+    },
+    {
+     "id": "b05-l5-q5",
+     "type": "truefalse",
+     "question": "True or false: an iOS app can remove a bond programmatically if the user grants permission.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. Core Bluetooth offers no API to remove a bond. The user must go to Settings → Bluetooth → Forget This Device. Plan your recovery UX around that (Module 9)."
+    }
+   ]
+  },
+  {
+   "id": "b05-l6",
+   "title": "Application-layer security and threat modelling a BLE product",
+   "subtitle": "When bonding and encryption aren't enough, and how to decide what is.",
+   "minutes": 30,
+   "objectives": [
+    "List what link-layer security does not protect: users, apps, the cloud, firmware authenticity, proximity",
+    "Describe common app-layer patterns: authenticated sessions, challenge–response, signed tokens, replay counters",
+    "Explain secure DFU: signed images, verified boot and anti-rollback",
+    "Run a lightweight threat model for a BLE product and turn it into requirements"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Picture a perfectly configured smart lock: LE Secure Connections, Numeric Comparison, 16-byte keys, bonded. Now picture a different app on the same phone, one the owner installed yesterday, that has `BLUETOOTH_CONNECT` permission. It can connect to the lock and use the very same encrypted link, because the bond belongs to the phone, not to *your* app.\n\nLink-layer security protects the radio hop between two chips. It knows nothing about users, accounts, apps or the cloud. For anything valuable, such as doors, insulin and payments, you need security *inside* the data as well."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The armoured truck and the sealed envelope",
+     "text": "Link-layer encryption is an **armoured truck** between two buildings. Nobody on the street can read the cargo. But anyone the guard lets onto the loading dock can put a parcel in the truck, and nobody checks the parcel at the other end.\n\nApplication-layer security is a **sealed, signed envelope** inside the truck. The recipient checks the seal and the signature no matter how the envelope travelled, whether by BLE, Wi-Fi or carrier pigeon."
+    },
+    {
+     "type": "heading",
+     "text": "What link-layer security doesn't give you"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Who is the user?** A bond identifies a phone, not an account or a person.",
+      "**Which app?** Any app on the bonded phone with Bluetooth permission shares the encrypted link.",
+      "**End-to-end to the cloud.** Data is decrypted in the phone's stack, so a compromised or rooted phone sees plaintext.",
+      "**MITM protection on devices without IO.** Just Works gives encryption but no authentication (Lesson 3).",
+      "**Proximity.** Relays forward encrypted traffic happily (Lesson 4).",
+      "**Firmware authenticity.** An encrypted link will carry a malicious firmware image just as faithfully as a good one.",
+      "**Revocation.** You can't remotely 'un-bond' a lost or sold phone."
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Patterns that fill the gaps"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Pattern",
+      "What it protects",
+      "Typical use"
+     ],
+     "rows": [
+      [
+       "Per-device keys or certificates provisioned at the factory",
+       "Device identity: the app knows it's talking to a genuine unit",
+       "Every serious product. Never one global key in all units"
+      ],
+      [
+       "Authenticated session (ECDH + device key, then AES-GCM/CCM)",
+       "Confidentiality and integrity end to end, independent of pairing",
+       "Medical, locks, payments, anything sensitive"
+      ],
+      [
+       "Challenge–response",
+       "Proves the app knows a secret without sending it, and is fresh each time",
+       "Unlock commands, admin actions"
+      ],
+      [
+       "Signed, time-limited access tokens from the backend",
+       "Who may do what, and until when. Revocable",
+       "Shared access, guest keys, rentals"
+      ],
+      [
+       "Message counters / nonces",
+       "Replay protection: an old 'UNLOCK' can't be resent",
+       "Any command channel"
+      ],
+      [
+       "Signed firmware + verified boot",
+       "Only the vendor's firmware runs on the device",
+       "Secure DFU (below)"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Trust boundaries in a connected lock",
+     "caption": "The phone is a messenger, not the root of trust. The device and the backend share keys the phone never sees in plaintext.",
+     "nodes": [
+      {
+       "id": "cloud",
+       "label": "Backend",
+       "x": 50,
+       "y": 10,
+       "sub": "issues signed access tokens"
+      },
+      {
+       "id": "phone",
+       "label": "Phone app",
+       "x": 20,
+       "y": 60,
+       "sub": "user login, carries tokens"
+      },
+      {
+       "id": "dev",
+       "label": "Lock firmware",
+       "x": 80,
+       "y": 60,
+       "sub": "per-device key in secure storage"
+      },
+      {
+       "id": "os",
+       "label": "Phone BT stack",
+       "x": 50,
+       "y": 95,
+       "sub": "LESC link: the pipe only"
+      }
+     ],
+     "edges": [
+      {
+       "from": "cloud",
+       "to": "phone",
+       "label": "token (TLS)"
+      },
+      {
+       "from": "phone",
+       "to": "dev",
+       "label": "signed command over GATT"
+      },
+      {
+       "from": "cloud",
+       "to": "dev",
+       "label": "device key provisioned at factory",
+       "dashed": true
+      },
+      {
+       "from": "phone",
+       "to": "os"
+      },
+      {
+       "from": "os",
+       "to": "dev",
+       "label": "encrypted radio hop"
+      }
+     ],
+     "height": 80
+    },
+    {
+     "type": "steps",
+     "title": "A simple authenticated session (illustrative)",
+     "steps": [
+      {
+       "title": "Hello",
+       "text": "The app connects and sends a fresh random nonce plus its ephemeral ECDH public key in a GATT write."
+      },
+      {
+       "title": "Prove you're genuine",
+       "text": "The device answers with its own nonce and ephemeral public key, signed with its factory-provisioned device key. The app checks the signature against the vendor's certificate."
+      },
+      {
+       "title": "Derive the session key",
+       "text": "Both sides compute an ECDH secret and run it through a KDF (such as HKDF) with both nonces to get a per-session key."
+      },
+      {
+       "title": "Prove you're allowed",
+       "text": "The app sends a backend-signed access token for this user and device, encrypted with the session key."
+      },
+      {
+       "title": "Talk",
+       "text": "Commands travel as AES-GCM frames with a strictly increasing counter. Anything out of order or with a bad tag is dropped."
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "What a secured command might look like on the wire",
+     "code": "App-layer secure frame (inside a GATT write), illustrative\n\n+---------+-------------+----------------------+------------+\n| ver (1) | counter (4) | ciphertext (n bytes) | tag (16)   |\n+---------+-------------+----------------------+------------+\n  version   strictly       AES-GCM / AES-CCM      auth tag:\n  of the    increasing:    encrypted command      any bit flip\n  protocol  replay guard   e.g. UNLOCK            => reject\n\nsession key = derived per connection from ECDH + device key,\nnever a single global key baked into every unit",
+     "caption": "Use a vetted library on both sides (for example, platform crypto on the phone and the SoC's hardware crypto with a well-known library on the device). Don't invent primitives."
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "When the key was the MAC address",
+     "text": "In 2018 Pen Test Partners looked at the **Tapplock** smart padlock. The unlock key was derived from the lock's BLE MAC address, which the lock broadcasts to everyone. With a phone and a few lines of code, any lock nearby opened in seconds (CVE-2018-20958). The link-layer security was beside the point: the *app-layer* design gave the secret away. Derive keys from secrets, never from identifiers."
+    },
+    {
+     "type": "heading",
+     "text": "Secure DFU: the most important security feature you'll ship"
+    },
+    {
+     "type": "text",
+     "text": "Over-the-air firmware updates (Module 11) are how you fix the next SweynTooth. They are also the most dangerous feature you own: if anyone can push firmware, anyone can own the device. **Secure DFU** means the bootloader accepts only images **signed** with the vendor's private key, checked against a public key baked into the bootloader. Usually it also refuses older versions (**anti-rollback**), so attackers can't reinstall a known-vulnerable release.\n\nReal implementations: Nordic's nRF5 SDK **Secure DFU** (ECDSA P-256 signed init packet), **MCUboot** in Zephyr / nRF Connect SDK (signature verification of images, used with MCUmgr/SMP over BLE), and Espressif's **Secure Boot v2** on ESP32. In all of them, BLE is just the pipe. The signature is what makes it secure."
+    },
+    {
+     "type": "heading",
+     "text": "Threat modelling in one hour"
+    },
+    {
+     "type": "steps",
+     "title": "A lightweight threat model for a BLE product",
+     "steps": [
+      {
+       "title": "Assets",
+       "text": "What's worth protecting? Door access, health data, the user's location, firmware integrity, your brand."
+      },
+      {
+       "title": "Entry points",
+       "text": "Advertising, GATT services, pairing, DFU, debug ports (SWD/JTAG, UART), the companion app, the backend API."
+      },
+      {
+       "title": "Attackers",
+       "text": "A curious neighbour with nRF Connect, a thief with a relay kit, a malicious app on the same phone, a researcher with a sniffer and a fuzzer."
+      },
+      {
+       "title": "Threats",
+       "text": "Walk the categories from Lesson 4: sniff, MITM, spoof, relay, stack bugs, tracking, plus abuse of every GATT write and the DFU path."
+      },
+      {
+       "title": "Mitigations",
+       "text": "For each threat, pick a control: LESC + 16-byte keys, OOB or app-layer auth, user intent, signed DFU, locked debug ports, no personal data in adverts."
+      },
+      {
+       "title": "Residual risk",
+       "text": "Write down what you accept and why. Revisit it at every firmware release."
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Threat (smart lock)",
+      "Mitigation",
+      "Layer"
+     ],
+     "rows": [
+      [
+       "Sniffing the first pairing",
+       "LE Secure Connections only",
+       "Link"
+      ],
+      [
+       "Another app on the owner's phone sends UNLOCK",
+       "Backend-signed access tokens checked by the lock",
+       "App"
+      ],
+      [
+       "Replaying a captured UNLOCK frame",
+       "Counters/nonces in a session protocol",
+       "App"
+      ],
+      [
+       "Relay from a café to the front door",
+       "Require a tap or biometric. UWB / Channel Sounding for auto-unlock",
+       "Product"
+      ],
+      [
+       "Malicious firmware via DFU",
+       "Signed images, verified boot, anti-rollback",
+       "Bootloader"
+      ],
+      [
+       "Lost or sold phone",
+       "Revoke tokens in the backend. Rotate keys",
+       "Cloud"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Regulators are catching up",
+     "text": "Security is no longer optional paperwork. The EU's radio equipment rules have required cybersecurity measures for many wireless consumer devices since August 2025 (harmonised standard EN 18031). The EU **Cyber Resilience Act** adds obligations for products with digital elements, starting with vulnerability reporting in 2026 and phasing in fully by the end of 2027. ETSI EN 303 645 is the common consumer-IoT baseline, and in the US the FDA expects a cybersecurity plan for connected medical devices. A written threat model is becoming a deliverable, not a nice-to-have."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b05-l6-c1",
+      "type": "single",
+      "question": "Your glucose sensor uses LESC Just Works. The product team wants to ensure only *your* app, signed in as the patient, can read readings. What's the right approach?",
+      "options": [
+       "Hide the GATT service UUID",
+       "Add app-layer authentication: a per-device key and a backend-issued token or session, checked by the firmware",
+       "Require Numeric Comparison: that guarantees only your app connects",
+       "Use a longer advertising interval"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Link-layer pairing authenticates phones, not apps or users. Any app on the bonded phone can use the link. Only app-layer authentication tied to device keys and user identity achieves 'only our app, only this patient'. Hiding UUIDs is obscurity, and advertising intervals are irrelevant."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the threat to the control",
+     "pairs": [
+      {
+       "left": "Replay of an old command",
+       "right": "Message counters / nonces"
+      },
+      {
+       "left": "Malicious firmware upload",
+       "right": "Signed images + verified boot"
+      },
+      {
+       "left": "Other app on the same phone",
+       "right": "Backend-signed access tokens"
+      },
+      {
+       "left": "Passive sniffing of pairing",
+       "right": "LE Secure Connections"
+      },
+      {
+       "left": "Key derived from a public identifier",
+       "right": "Per-device secret keys from the factory"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Threat-model a BLE insulin pump in five minutes. Name the top three assets, the three scariest threats and the control you'd insist on for each.",
+     "answer": "Assets: (1) the integrity of dosing commands, (2) the confidentiality of health data, (3) firmware integrity. Threats and controls: **forged or replayed bolus commands** → authenticated app-layer sessions with per-device keys, counters and explicit user confirmation on the phone (and ideally on the pump); **malicious or rolled-back firmware** → signed DFU, verified boot, anti-rollback and locked debug ports; **MITM during pairing** (pumps rarely have rich IO) → OOB pairing via QR/NFC or factory-provisioned keys verified in the app layer, LESC only. Plus: a relay can't change dose integrity if every command needs user intent, and regulators (FDA, EU MDR) will expect this written down."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "\"**Don't rely on the link layer for auth**\" is the core message of this lesson. \"**Do we have per-device keys or one golden key?**\" (one golden key = a recall waiting to happen). \"**Is DFU signed? Is there anti-rollback?**\" \"**What's the root of trust?**\" (where the first trusted key lives: a bootloader, a secure element, a backend). \"**Threat model**\", \"**attack surface**\" and \"**STRIDE**\" (Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege) come up in security reviews and certification audits."
+    },
+    {
+     "type": "flashcards",
+     "title": "App-layer security flashcards",
+     "cards": [
+      {
+       "front": "Application-layer security",
+       "back": "Encryption and authentication inside your data, independent of BLE pairing."
+      },
+      {
+       "front": "Challenge–response",
+       "back": "The verifier sends a fresh random challenge, and the prover answers with a value only the key holder can compute."
+      },
+      {
+       "front": "Replay protection",
+       "back": "Counters or nonces so a captured message can't be accepted again."
+      },
+      {
+       "front": "Secure DFU",
+       "back": "Firmware updates accepted only if signed by the vendor, usually with anti-rollback."
+      },
+      {
+       "front": "Anti-rollback",
+       "back": "Refusing to install firmware older than the current version, so old bugs can't be brought back."
+      },
+      {
+       "front": "Threat model",
+       "back": "A structured list of assets, entry points, attackers, threats and mitigations for a product."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Link-layer security protects the radio hop only, not users, apps, the cloud, proximity or firmware.",
+      "A bond is phone-wide. Any app with Bluetooth permission on that phone can use it.",
+      "Use per-device keys, authenticated sessions, signed tokens and counters for anything valuable.",
+      "Secure DFU (signed images, verified boot, anti-rollback) is non-negotiable.",
+      "Never derive secrets from public identifiers (Tapplock). Use vetted crypto libraries.",
+      "A one-hour threat model (assets → entry points → attackers → threats → mitigations → residual risk) pays for itself."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Application-layer security",
+     "definition": "Encryption and authentication implemented in the app's own protocol on top of GATT, independent of BLE pairing."
+    },
+    {
+     "term": "Per-device key",
+     "definition": "A unique secret or certificate provisioned into each unit at manufacture, so compromising one unit doesn't compromise all of them."
+    },
+    {
+     "term": "Challenge–response",
+     "definition": "An authentication method where the verifier sends a random challenge and the prover returns a value only the key holder can compute."
+    },
+    {
+     "term": "Replay attack",
+     "definition": "Re-sending a previously captured valid message, such as an UNLOCK command, to repeat its effect."
+    },
+    {
+     "term": "Secure DFU",
+     "definition": "A firmware update process in which the bootloader only accepts images signed by the vendor."
+    },
+    {
+     "term": "Verified boot",
+     "definition": "Checking the firmware's signature at every boot, so tampered images don't run."
+    },
+    {
+     "term": "Anti-rollback",
+     "definition": "Refusing to install firmware versions older than the current one, to stop downgrades to vulnerable releases."
+    },
+    {
+     "term": "Root of trust",
+     "definition": "The first trusted key or component, such as a bootloader key or secure element, from which other trust is derived."
+    },
+    {
+     "term": "Threat model",
+     "definition": "A structured analysis of a product's assets, entry points, attackers, threats and mitigations."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Totally Pwning the Tapplock Smart Lock",
+     "url": "https://www.pentestpartners.com/security-blog/totally-pwning-the-tapplock-smart-lock/",
+     "kind": "article",
+     "source": "Pen Test Partners",
+     "minutes": 10,
+     "note": "A case study in why app-layer key design matters more than the radio link."
+    },
+    {
+     "title": "MCUboot design",
+     "url": "https://docs.mcuboot.com/design.html",
+     "kind": "docs",
+     "source": "MCUboot project",
+     "minutes": 20,
+     "note": "How a widely used open-source bootloader verifies signed images and handles upgrades."
+    },
+    {
+     "title": "ESP32 Secure Boot v2",
+     "url": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/security/secure-boot-v2.html",
+     "kind": "docs",
+     "source": "Espressif",
+     "minutes": 20,
+     "note": "Signed-image verification on ESP32, a good reference for what 'secure boot' really involves."
+    },
+    {
+     "title": "OWASP Internet of Things Project",
+     "url": "https://owasp.org/www-project-internet-of-things/",
+     "kind": "docs",
+     "source": "OWASP",
+     "minutes": 15,
+     "note": "The IoT Top 10 and testing guides, useful as threat-modelling checklists."
+    },
+    {
+     "title": "Bluetooth Security overview",
+     "url": "https://www.bluetooth.com/learn-about-bluetooth/key-attributes/bluetooth-security/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "The SIG's security hub, with links to all security notices (KNOB, BLURtooth, Method Confusion…)."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b05-l6-q1",
+     "type": "single",
+     "question": "Your smart lock is bonded with LESC + Numeric Comparison to the owner's phone. A malicious app on that phone has BLUETOOTH_CONNECT. Can it send commands to the lock?",
+     "options": [
+      "No. The bond belongs to your app",
+      "Only on rooted phones",
+      "Only if the user pairs again",
+      "Yes. The bond and encrypted link are phone-wide, so only app-layer authentication can stop it"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Bonds are owned by the OS and shared by all apps with Bluetooth permission. Link-layer security can't tell your app from another. App-layer authentication (backend-signed tokens, per-device keys) is what limits commands to authorised users and apps."
+    },
+    {
+     "id": "b05-l6-q2",
+     "type": "multi",
+     "question": "Which mechanisms protect against replaying a captured UNLOCK command?",
+     "options": [
+      "A fresh challenge (nonce) per command or session",
+      "Changing the device name",
+      "A strictly increasing message counter checked by the device",
+      "A longer connection interval"
+     ],
+     "answer": [
+      0,
+      2
+     ],
+     "explanation": "Counters and nonces make each valid message single-use. Connection intervals and device names have nothing to do with replay."
+    },
+    {
+     "id": "b05-l6-q3",
+     "type": "single",
+     "question": "What is the essential property of secure DFU?",
+     "options": [
+      "The update is sent over an encrypted BLE link",
+      "The update uses 2M PHY",
+      "The bootloader verifies a vendor signature on the image (and ideally refuses older versions)",
+      "The update requires bonding"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Only the signature check makes DFU secure. An encrypted or bonded link carries a malicious image just as happily. Anti-rollback stops attackers reinstalling a known-vulnerable version. PHY choice only affects speed."
+    },
+    {
+     "id": "b05-l6-q4",
+     "type": "single",
+     "question": "Why was the Tapplock design broken despite using BLE?",
+     "options": [
+      "Because it used Bluetooth Classic",
+      "Because its advertising interval was too short",
+      "Because it used LE Secure Connections",
+      "Because the unlock key was derived from the lock's broadcast MAC address, which anyone nearby can see"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Deriving a secret from a public identifier means anyone who hears the advertisement can compute it. The lesson: secrets must be random, per-device and provisioned securely, not derived from identifiers."
+    },
+    {
+     "id": "b05-l6-q5",
+     "type": "single",
+     "question": "In a threat model, which item is an 'entry point' rather than an 'asset'?",
+     "options": [
+      "The DFU characteristic",
+      "The user's health data",
+      "Firmware integrity",
+      "Door access"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Assets are what you protect (access, data, integrity). Entry points are ways in: GATT characteristics, DFU, debug ports, advertising, the app and APIs. The DFU characteristic is a classic high-value entry point."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Security, Pairing & Bonding",
+  "description": "Fifteen questions across pairing, keys, association models, attacks, bonding on phones and app-layer security.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "b05-cp-q1",
+    "type": "single",
+    "question": "Which statement correctly separates the three terms?",
+    "options": [
+     "They're synonyms in BLE",
+     "Pairing stores keys, bonding creates them, encryption authenticates the user",
+     "Bonding encrypts, pairing stores, encryption authenticates",
+     "Pairing creates shared keys, encryption uses them on the link, bonding stores them for later"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Pairing (SMP) generates keys, the Link Layer encrypts with them, and bonding saves them so reconnections can encrypt without pairing again."
+   },
+   {
+    "id": "b05-cp-q2",
+    "type": "single",
+    "question": "A characteristic requires security mode 1 level 3. Which pairing outcome satisfies it?",
+    "options": [
+     "Passkey Entry (legacy or LESC)",
+     "Just Works with LE Secure Connections",
+     "No pairing, but a short connection interval",
+     "Just Works with legacy pairing"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Level 3 needs encryption *with* MITM protection, which comes from an authenticated model such as Passkey Entry, Numeric Comparison or OOB. Just Works gives level 2 regardless of LESC."
+   },
+   {
+    "id": "b05-cp-q3",
+    "type": "single",
+    "question": "Why can a passive sniffer recover the keys from an LE Legacy Passkey pairing?",
+    "options": [
+     "The passkey is sent in plaintext",
+     "The LTK is never encrypted",
+     "The Temporary Key is only about 20 bits, so all passkeys can be tried offline against the captured confirm values",
+     "Legacy pairing doesn't use AES"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "The 6-digit passkey gives roughly a million possibilities. With the captured confirm/random values, brute force takes moments (crackle). The passkey itself isn't sent. The weakness is the small key space."
+   },
+   {
+    "id": "b05-cp-q4",
+    "type": "single",
+    "question": "In LE Secure Connections, how does the LTK reach both devices?",
+    "options": [
+     "The peripheral sends it during key distribution",
+     "Both derive it from the ECDH shared secret, so it's never transmitted",
+     "The central sends it inside the Pairing Request",
+     "It's printed on the device label"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "LESC derives the LTK on both sides from the DHKey (via f5). Only public keys travel over the air, which is why passive sniffing gets nothing."
+   },
+   {
+    "id": "b05-cp-q5",
+    "type": "single",
+    "question": "Which key lets a bonded phone recognise its device behind a rotating resolvable private address?",
+    "options": [
+     "STK",
+     "CSRK",
+     "IRK",
+     "LTK"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "The Identity Resolving Key is used to check whether a resolvable private address belongs to a known peer. LTK encrypts, CSRK signs, and STK is legacy pairing's temporary key."
+   },
+   {
+    "id": "b05-cp-q6",
+    "type": "single",
+    "question": "A phone pairs with a device that declares NoInputNoOutput. Which association model results?",
+    "options": [
+     "Passkey Entry",
+     "Just Works",
+     "Numeric Comparison",
+     "OOB, automatically"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "NoInputNoOutput always maps to Just Works in the IO table, unless OOB data is provided. OOB needs actual out-of-band data, such as NFC or a QR code, so it's never automatic."
+   },
+   {
+    "id": "b05-cp-q7",
+    "type": "single",
+    "question": "Which association models exist only in LE Secure Connections?",
+    "options": [
+     "Just Works",
+     "Numeric Comparison",
+     "OOB",
+     "Passkey Entry"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Numeric Comparison was introduced with LESC in Bluetooth 4.2. Just Works, Passkey Entry and OOB exist in both legacy and LESC (with different strength)."
+   },
+   {
+    "id": "b05-cp-q8",
+    "type": "single",
+    "question": "A device prints a fixed passkey '000000' on its label and uses LESC Passkey Entry. What's the honest assessment?",
+    "options": [
+     "Equivalent to Numeric Comparison",
+     "It's prohibited by Android",
+     "Breaks LESC encryption entirely",
+     "Better than nothing against casual attackers, but a static (and guessable) passkey gives weak MITM protection"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "The spec expects a fresh random passkey each time. A static passkey can be learned by an active attacker (bit by bit in LESC), and '000000' is guessable. Passive sniffing is still defeated by ECDH, so encryption isn't 'broken', but MITM protection is weak."
+   },
+   {
+    "id": "b05-cp-q9",
+    "type": "single",
+    "question": "What does a relay attack exploit?",
+    "options": [
+     "Weak encryption keys",
+     "The assumption that a working BLE connection (or strong RSSI) proves physical proximity",
+     "The 23-byte default MTU",
+     "Unsigned firmware"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Relays forward encrypted traffic over a longer distance. They don't touch the crypto. Anything that infers proximity from the link alone is exposed. Defences are distance measurement (UWB, Channel Sounding) or explicit user intent."
+   },
+   {
+    "id": "b05-cp-q10",
+    "type": "multi",
+    "question": "Which of these were specification-level issues rather than vendor bugs?",
+    "options": [
+     "KNOB",
+     "SweynTooth",
+     "Method Confusion",
+     "BLURtooth (CTKD)"
+    ],
+    "answer": [
+     0,
+     2,
+     3
+    ],
+    "explanation": "KNOB (key-size negotiation), BLURtooth (CTKD in Core 4.2–5.0) and Method Confusion (two models at once) are rooted in the spec. SweynTooth was a set of implementation bugs in vendor BLE SDKs."
+   },
+   {
+    "id": "b05-cp-q11",
+    "type": "single",
+    "question": "An Android read returns GATT status 5. What is the most appropriate next step?",
+    "options": [
+     "Switch to Coded PHY",
+     "Make sure the device gets bonded (the stack may start pairing automatically, or call createBond()), then retry",
+     "Increase the MTU",
+     "Restart scanning"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Status 5 is ATT Insufficient Authentication: the attribute needs an (authenticated) bond. Android often starts pairing by itself; many apps call createBond() explicitly for predictability. Then retry. MTU, scanning and PHY don't matter here."
+   },
+   {
+    "id": "b05-cp-q12",
+    "type": "single",
+    "question": "After a factory reset of the device, users' phones connect and drop repeatedly while still showing the device as paired. What's going on, and what's the fix?",
+    "options": [
+     "The device's advertising changed; rescan",
+     "The phone's Bluetooth needs a firmware update",
+     "The MTU exchange is failing",
+     "A lost bond: the phone uses an LTK the device no longer has. Forget the device on the phone and re-pair"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "The phone still holds keys, the device doesn't, so encryption fails (often 0x06 or 0x3D) and the link drops. Forget and re-pair. Android 16+ can also signal ACTION_KEY_MISSING."
+   },
+   {
+    "id": "b05-cp-q13",
+    "type": "multi",
+    "question": "Which statements about bonds on phones are true?",
+    "options": [
+     "iOS apps can't remove bonds programmatically",
+     "They're owned by the OS and shared by all apps with Bluetooth permission",
+     "Uninstalling your app removes them",
+     "Android 16 added CompanionDeviceManager.removeBond() for CDM-associated devices"
+    ],
+    "answer": [
+     0,
+     1,
+     3
+    ],
+    "explanation": "Bonds are system-wide and survive app uninstall. iOS offers no removal API. Android has no general public removeBond, but API 36 added one on CompanionDeviceManager for associated devices."
+   },
+   {
+    "id": "b05-cp-q14",
+    "type": "single",
+    "question": "Why does a smart lock need application-layer authentication even with LESC + Numeric Comparison?",
+    "options": [
+     "Link-layer security authenticates the phone's radio, not the user or app. Any app on the bonded phone can use the link, and access must be revocable",
+     "LESC is broken",
+     "Numeric Comparison only works on iOS",
+     "GATT doesn't support encryption"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "LESC protects the radio hop between two chips. User identity, app identity, revocation and end-to-end protection need app-layer mechanisms such as per-device keys, signed tokens and counters."
+   },
+   {
+    "id": "b05-cp-q15",
+    "type": "single",
+    "question": "Which is the essential control for secure firmware updates over BLE?",
+    "options": [
+     "Using write without response",
+     "Bonding before DFU",
+     "A 2M PHY connection",
+     "A vendor signature verified by the bootloader (plus anti-rollback)"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "Only signature verification guarantees the image comes from the vendor, and anti-rollback blocks downgrades to vulnerable firmware. Bonding, write types and PHY affect who can connect and how fast, not image authenticity."
+   }
+  ]
+ }
+}

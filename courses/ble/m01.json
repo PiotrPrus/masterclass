@@ -1,0 +1,2965 @@
+{
+ "id": "b01",
+ "number": 1,
+ "title": "Bluetooth Low Energy: The Big Picture",
+ "subtitle": "What BLE is, how the radio works, the stack, the roles and the versions",
+ "description": "Build the mental model everything else rests on: why BLE exists, how its radio and protocol stack work, who plays which role, and what each Bluetooth version added. After this module you can follow a hardware kickoff meeting and place any BLE term on the map.",
+ "icon": "📡",
+ "color": "#3B82F6",
+ "lessons": [
+  {
+   "id": "b01-l1",
+   "title": "What BLE is and why it exists",
+   "subtitle": "Same logo, two different radios: why Bluetooth Low Energy was invented and what it is (and isn't) good at.",
+   "minutes": 30,
+   "objectives": [
+    "Explain the difference between Bluetooth Classic (BR/EDR) and Bluetooth Low Energy (LE)",
+    "Describe what 'dual-mode' and 'single-mode' devices are and which one your phone is",
+    "Judge whether a product idea is a good fit for BLE, using power, data rate and range as criteria",
+    "Do back-of-the-envelope battery math for a coin-cell BLE device"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Look at your phone's Bluetooth settings. Your earbuds, your car, your smartwatch, a fitness band, a $3 luggage tag: all under the same blue rune. But under the hood there are **two different radio technologies** sharing that logo, and they can't even talk to each other directly over the air.\n\nOne of them, **Bluetooth Classic**, was built in the late 1990s to replace cables: headsets, keyboards, file transfer. The other, **Bluetooth Low Energy (BLE)**, arrived in 2010 with a very different goal: let a sensor run for *months or years* on a coin cell and still talk to a phone. That second one is what this whole course is about."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Phone call vs. postcards",
+     "text": "Bluetooth Classic behaves like a **phone call**: you dial, the line stays open, and audio streams continuously. Great for music, expensive in battery.\n\nBLE behaves like a **stream of postcards**: the device wakes up, sends a tiny message, and goes back to sleep. Most of the time it isn't using the radio at all. If your product sends a temperature reading once a second, you don't need a phone line. You need postcards."
+    },
+    {
+     "type": "heading",
+     "text": "A short history"
+    },
+    {
+     "type": "text",
+     "text": "The Bluetooth Special Interest Group (**SIG**) formed in 1998, and Classic Bluetooth shipped in phones and headsets in the early 2000s. In 2006 Nokia announced **Wibree**, an ultra-low-power radio for small gadgets. It was folded into the Bluetooth standard and shipped as **Bluetooth Low Energy** in the **Bluetooth 4.0** specification (2010).\n\nThe iPhone 4S (2011) was the first major phone with BLE. Android got a public BLE API in **Android 4.3 (API 18)** in 2013. For a few years BLE was marketed as **Bluetooth Smart**; the SIG dropped that branding around 2016, and today it's simply 'Bluetooth LE'."
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "Why it's called Bluetooth",
+     "text": "Intel engineer **Jim Kardach** proposed 'Bluetooth' as a temporary code name, after the 10th-century Danish king **Harald 'Bluetooth' Gormsson**, who united Denmark and Norway, just as the technology was meant to unite PCs and phones. The logo is a bind rune of Harald's initials, ᚼ and ᛒ. The code name stuck."
+    },
+    {
+     "type": "heading",
+     "text": "Classic vs. Low Energy"
+    },
+    {
+     "type": "text",
+     "text": "Both live in the same 2.4 GHz band, but they use **different channel layouts, different packet formats and different protocols**. A Classic-only headset and an LE-only sensor cannot talk to each other. They aren't 'versions' of each other; they are siblings.\n\nClassic, formally **BR/EDR** (Basic Rate / Enhanced Data Rate), uses 79 channels of 1 MHz and reaches up to 3 Mbit/s on air. It's optimised for **continuous streams**: stereo audio (A2DP), hands-free calls (HFP), serial ports (SPP). LE uses 40 channels of 2 MHz and is optimised for **short bursts with long sleeps in between**."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Bluetooth Classic (BR/EDR)",
+      "points": [
+       "Since Bluetooth 1.x (1999 onwards)",
+       "79 channels × 1 MHz",
+       "Up to 3 Mbit/s on air (EDR)",
+       "Built for continuous streams: audio, calls, serial",
+       "Connection setup takes seconds",
+       "Typical use: headsets, car kits, old keyboards"
+      ]
+     },
+     "right": {
+      "title": "Bluetooth Low Energy (LE)",
+      "points": [
+       "Since Bluetooth 4.0 (2010)",
+       "40 channels × 2 MHz",
+       "1 Mbit/s on air, 2 Mbit/s since 5.0",
+       "Built for small, bursty data and long sleep",
+       "Connects and sends data in milliseconds",
+       "Typical use: wearables, sensors, locks, tags, medical"
+      ]
+     }
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "One brand, two technologies",
+     "caption": "BLE is not 'Bluetooth 4'. It's a separate radio protocol living alongside Classic.",
+     "root": {
+      "label": "Bluetooth",
+      "sub": "Bluetooth SIG, one Core Specification",
+      "children": [
+       {
+        "label": "BR/EDR (Classic)",
+        "sub": "streams and cable replacement",
+        "children": [
+         {
+          "label": "A2DP / HFP",
+          "sub": "music and calls"
+         },
+         {
+          "label": "SPP / HID",
+          "sub": "serial port, keyboards"
+         }
+        ]
+       },
+       {
+        "label": "Low Energy (LE)",
+        "sub": "bursty, low power",
+        "children": [
+         {
+          "label": "GATT apps",
+          "sub": "sensors, wearables, locks"
+         },
+         {
+          "label": "Advertising",
+          "sub": "beacons, trackers"
+         },
+         {
+          "label": "LE Audio",
+          "sub": "LC3 codec, Auracast"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Dual-mode vs. single-mode"
+    },
+    {
+     "type": "text",
+     "text": "A **single-mode** device speaks only LE: a heart-rate strap, a smart lock, an AirTag-style tracker. It's cheaper, smaller and sips power.\n\nA **dual-mode** device has both Classic and LE: your phone, your laptop, many earbuds. It can talk to anything. When you write an Android BLE app, you're running on a dual-mode phone talking to (usually) a single-mode peripheral."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Device",
+      "Mode",
+      "Why"
+     ],
+     "rows": [
+      [
+       "Android phone / iPhone",
+       "Dual-mode",
+       "Must talk to Classic car kits *and* LE wearables"
+      ],
+      [
+       "Heart-rate chest strap",
+       "LE only (single-mode)",
+       "Tiny data, coin cell, years of life"
+      ],
+      [
+       "Wireless earbuds (2015–2022)",
+       "Dual-mode, audio on Classic",
+       "A2DP for audio, LE for the companion app"
+      ],
+      [
+       "LE Audio earbuds",
+       "LE for audio too",
+       "LC3 codec over isochronous LE channels"
+      ],
+      [
+       "Smart lock / tracker tag",
+       "LE only",
+       "Battery life dominates the design"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Why BLE sips power"
+    },
+    {
+     "type": "text",
+     "text": "The trick isn't a magic radio. A BLE radio draws roughly the same few milliamps as any other radio while it's transmitting. The trick is that it's **on very rarely**. A typical sensor wakes for about a millisecond, exchanges a packet or two, and sleeps for the rest of the second at a few **microamps**.\n\nWhat matters for battery life is the **average current**, and that is dominated by how often you wake up. That's the single most important intuition in BLE, and you'll meet it again with advertising intervals (Module 2) and connection intervals (Module 3)."
+    },
+    {
+     "type": "linechart",
+     "title": "Current draw of a BLE sensor over one second (illustrative)",
+     "caption": "Short spikes of a few mA when the radio is active, microamps the rest of the time. Average current is what drains the battery. Values are schematic, roughly what an nRF52-class chip shows.",
+     "xLabel": "Time (ms)",
+     "yLabel": "Current (mA)",
+     "series": [
+      {
+       "name": "Sensor current",
+       "points": [
+        [
+         0,
+         0.003
+        ],
+        [
+         99,
+         0.003
+        ],
+        [
+         100,
+         6
+        ],
+        [
+         102,
+         6
+        ],
+        [
+         103,
+         0.003
+        ],
+        [
+         599,
+         0.003
+        ],
+        [
+         600,
+         6
+        ],
+        [
+         602,
+         6
+        ],
+        [
+         603,
+         0.003
+        ],
+        [
+         1000,
+         0.003
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Back-of-the-envelope battery math",
+     "text": "A CR2032 coin cell holds about **225 mAh**. Suppose your sensor averages **20 µA** (0.02 mA).\n\n225 mAh ÷ 0.02 mA ≈ 11,000 hours ≈ **15 months**.\n\nNow a firmware bug makes it advertise 10× more often and the average climbs to 200 µA: battery life drops to about **6 weeks**. Same hardware, same app. This is why your firmware colleagues obsess over intervals."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b01-l1-c1",
+      "type": "single",
+      "question": "A product manager says: 'Our new earbuds are BLE, so they'll work with any Bluetooth 2.1 car kit.' What's wrong?",
+      "options": [
+       "BLE and Classic are different over-the-air protocols; a Classic-only car kit can't talk to an LE-only device",
+       "Car kits only support BLE when the phone is in pairing mode",
+       "Nothing. BLE is backwards compatible with all earlier versions",
+       "Bluetooth 2.1 car kits need a firmware update to support 2 Mbit/s"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "BLE is not an upgrade of Classic. It's a separate protocol, so a Classic-only car kit (BR/EDR, A2DP/HFP) can't talk to an LE-only device. The earbuds would need to be dual-mode and support Classic audio profiles. 'Backwards compatible' is the most common misconception: newer *Classic* versions are compatible with older Classic, but LE is a different branch."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "What BLE is good at, and what it isn't"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Great fit",
+      "points": [
+       "Small, periodic data: sensor readings, button presses, status",
+       "Battery-powered devices that must last months or years",
+       "Talking to phones: every modern phone has BLE",
+       "Broadcasting to anyone nearby: beacons, trackers",
+       "Quick connect, do something, disconnect: locks, tags"
+      ]
+     },
+     "right": {
+      "title": "Poor fit (or needs care)",
+      "points": [
+       "Bulk data: realistic app throughput is tens to a few hundred KB/s (Module 3)",
+       "Long range through walls: typically tens of metres indoors",
+       "Guaranteed latency: radio is shared with Wi-Fi and other devices",
+       "Large networks: mesh exists but adds complexity",
+       "Internet access: you need a phone or gateway in between"
+      ]
+     }
+    },
+    {
+     "type": "match",
+     "title": "Good fit or not?",
+     "pairs": [
+      {
+       "left": "Smart door lock",
+       "right": "Great fit: short commands, years on batteries"
+      },
+      {
+       "left": "Continuous glucose monitor",
+       "right": "Great fit: small readings every few minutes"
+      },
+      {
+       "left": "4K security camera stream",
+       "right": "Poor fit: use Wi-Fi, BLE only for setup"
+      },
+      {
+       "left": "Firmware update of 500 KB",
+       "right": "Works, but takes tens of seconds; tune it"
+      },
+      {
+       "left": "Wireless earbuds (LE Audio)",
+       "right": "Fits since LE Audio added isochronous channels"
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Does this Android device even have BLE?",
+     "code": "// Declared in the manifest (or required=\"false\" if BLE is optional):\n// <uses-feature android:name=\"android.hardware.bluetooth_le\" android:required=\"true\"/>\n\nval hasBle = context.packageManager\n    .hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)",
+     "caption": "Virtually every phone since 2014 has BLE, but tablets, TVs and emulators may not. Module 6 covers feature detection and permissions properly."
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your company wants to build a bike-computer that shows speed and heart rate from sensors, and syncs ride history to a phone after the ride. Which parts are a natural fit for BLE, and where might you hit limits?",
+     "answer": "Speed, cadence and heart-rate sensors are textbook BLE: tiny periodic readings, coin cells, and standard profiles already exist for them. Phone sync works well too, as long as the ride history is modest (a few hundred KB takes seconds to tens of seconds). Limits to watch: if you add GPS tracks with high-resolution data or photos, throughput becomes the bottleneck and you'll care about MTU, PHY and connection intervals (Module 3). If the head unit must stream maps from the phone continuously, consider Wi-Fi for that part."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "People say '**BLE**', '**Bluetooth LE**' or just '**LE**'; old docs say '**Bluetooth Smart**'. '**Classic**' or '**BR/EDR**' means the old radio. '**Dual-mode chip**' means both, '**LE-only**' means single-mode. A hardware PM asking 'what's the **current budget**?' or 'what's the **average current**?' wants battery life math. When a firmware engineer says 'it's **sleeping 99.9% of the time**', that's the whole BLE design philosophy in one sentence."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "BLE (Bluetooth 4.0, 2010) is a separate radio protocol from Classic BR/EDR, not a newer version of it.",
+      "Phones are dual-mode; most BLE accessories are single-mode (LE only).",
+      "BLE saves power by keeping the radio off almost all the time, so average current is what matters.",
+      "BLE shines for small, bursty data and battery devices; it struggles with bulk data and long indoor range.",
+      "Android has had a public BLE API since 4.3 (API 18); the rest of this course builds on it."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Bluetooth Low Energy (BLE)",
+     "definition": "The low-power branch of Bluetooth, introduced in Core 4.0 (2010), designed for small, bursty data and long battery life."
+    },
+    {
+     "term": "Bluetooth Classic (BR/EDR)",
+     "definition": "The original Bluetooth radio (Basic Rate / Enhanced Data Rate), optimised for continuous streams like audio and calls."
+    },
+    {
+     "term": "Dual-mode",
+     "definition": "A device that supports both Classic and LE, such as every modern phone and laptop."
+    },
+    {
+     "term": "Single-mode",
+     "definition": "A device that supports only LE, typical for sensors, tags and wearables."
+    },
+    {
+     "term": "Bluetooth SIG",
+     "definition": "The Special Interest Group, the industry body that owns the Bluetooth specifications and trademark."
+    },
+    {
+     "term": "Average current",
+     "definition": "The current a device draws averaged over time; with BLE it is dominated by how often the radio wakes up."
+    },
+    {
+     "term": "Duty cycle",
+     "definition": "The fraction of time the radio (or device) is active. BLE devices run at tiny duty cycles."
+    },
+    {
+     "term": "Bluetooth Smart",
+     "definition": "Retired marketing name (roughly 2011–2016) for Bluetooth LE devices."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth technology overview",
+     "url": "https://www.bluetooth.com/learn-about-bluetooth/tech-overview/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "The SIG's own short explanation of LE vs BR/EDR and the main use cases."
+    },
+    {
+     "title": "Bluetooth Low Energy overview",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/ble/ble-overview",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "The official starting page for BLE on Android, with key terms and the API entry points."
+    },
+    {
+     "title": "Bluetooth Low Energy: A Primer",
+     "url": "https://interrupt.memfault.com/blog/bluetooth-low-energy-a-primer",
+     "kind": "article",
+     "source": "Memfault Interrupt",
+     "minutes": 25,
+     "note": "A firmware engineer's tour of BLE; great for learning how your hardware colleagues think."
+    },
+    {
+     "title": "Origin of the name",
+     "url": "https://www.bluetooth.com/about-us/bluetooth-origin/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 5,
+     "note": "The Harald Bluetooth story and the rune logo, straight from the SIG."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b01-l1-q1",
+     "type": "single",
+     "question": "Your colleague says: 'BLE is just Bluetooth 4.0, the newer version of Bluetooth.' What's the most accurate correction?",
+     "options": [
+      "BLE is the Classic protocol running at a lower transmit power",
+      "BLE was introduced in 4.0, but it's a separate radio protocol that lives alongside Classic, which still exists",
+      "BLE was introduced in Bluetooth 5.0, not 4.0",
+      "Correct. Bluetooth 4.0 replaced Classic with BLE"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Core 4.0 *added* Low Energy as a new protocol; Classic BR/EDR kept evolving next to it. They use different channels and packet formats. BLE arrived in 4.0 (2010), not 5.0, and it's not merely Classic at lower power: the protocol itself is different."
+    },
+    {
+     "id": "b01-l1-q2",
+     "type": "single",
+     "question": "Which statement best explains why a BLE sensor can run for a year on a coin cell?",
+     "options": [
+      "Its radio transmits at a much lower current than Wi-Fi",
+      "BLE packets are compressed so they need less energy",
+      "Coin cells used for BLE have much higher capacity than other coin cells",
+      "It keeps the radio off almost all the time and wakes only for short bursts"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "The peak current while transmitting is a few mA, similar to other small radios. What makes BLE efficient is the tiny duty cycle: milliseconds of activity, then deep sleep at microamps. Packet compression and special batteries are not the reason."
+    },
+    {
+     "id": "b01-l1-q3",
+     "type": "single",
+     "question": "A sensor averages 50 µA on a 225 mAh CR2032. Roughly how long will it last?",
+     "options": [
+      "About 5 years",
+      "About 6 months",
+      "About 3 weeks",
+      "About 4.5 days"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "225 mAh ÷ 0.05 mA = 4,500 hours ≈ 187 days ≈ 6 months. 4.5 days would be 2 mA average, 3 weeks about 450 µA, and 5 years would need around 5 µA."
+    },
+    {
+     "id": "b01-l1-q4",
+     "type": "single",
+     "question": "Which of these product ideas is the *weakest* fit for BLE as the main data link?",
+     "options": [
+      "A plant sensor that reports soil moisture every 10 minutes",
+      "A smart lock that receives an unlock command",
+      "A heart-rate strap paired with a gym app",
+      "A baby monitor streaming live HD video to a phone"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Live HD video needs megabits per second continuously, far beyond realistic BLE throughput. That's Wi-Fi territory (BLE can still handle setup and provisioning). The lock, plant sensor and heart-rate strap are all small, periodic data, which is classic BLE."
+    },
+    {
+     "id": "b01-l1-q5",
+     "type": "single",
+     "question": "Your Android phone talks to Classic car kits and to BLE watches. What kind of device is it?",
+     "options": [
+      "Single-mode LE",
+      "Single-mode Classic",
+      "Broadcaster-only",
+      "Dual-mode"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Phones are dual-mode: they implement both BR/EDR and LE. Single-mode devices only speak one of the two. 'Broadcaster' is a role (Lesson 4), not a mode."
+    }
+   ]
+  },
+  {
+   "id": "b01-l2",
+   "title": "The radio: channels, hopping, PHYs and RSSI",
+   "subtitle": "40 channels, three of them special, a crowded 2.4 GHz band and a number called RSSI you'll stare at every day.",
+   "minutes": 30,
+   "objectives": [
+    "Describe the 2.4 GHz ISM band and BLE's 40-channel layout (3 primary advertising + 37 data)",
+    "Explain frequency hopping and adaptive channel maps, and why BLE coexists with Wi-Fi",
+    "Compare the LE PHYs (1M, 2M, Coded S=2/S=8) in data rate and range",
+    "Read RSSI values in dBm sensibly and explain why they jump around"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Open nRF Connect for Mobile next to a coffee shop's Wi-Fi router and you'll see dozens of BLE devices, all shouting into the same slice of spectrum as the Wi-Fi, the microwave oven in the back, and every phone in the room. And yet most of it works.\n\nThis lesson is about the physical layer: where BLE transmits, how it dodges interference, which 'gears' (PHYs) it can shift into, and how to read the signal-strength number you'll see in every scan result."
+    },
+    {
+     "type": "heading",
+     "text": "The 2.4 GHz ISM band"
+    },
+    {
+     "type": "text",
+     "text": "BLE lives in the **2.4 GHz ISM band** (Industrial, Scientific and Medical), from 2400 to 2483.5 MHz. It's license-free worldwide, which is why it's crowded: Wi-Fi (802.11b/g/n/ax at 2.4 GHz), Zigbee, Thread, Classic Bluetooth, cordless phones, baby monitors and microwave ovens all share it.\n\nBLE divides the band into **40 channels, each 2 MHz wide**, centred from 2402 MHz to 2480 MHz. Three of them (**37, 38 and 39**) are the **primary advertising channels**, where devices announce themselves. The other **37 (numbered 0–36)** are **data channels**, used once two devices are connected (and, since Bluetooth 5, for extended advertising)."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Three lobby doors and 37 meeting rooms",
+     "text": "Think of a hotel. Everyone who wants to be found stands at one of **three lobby doors** (the advertising channels) and shouts their name. Once two people agree to talk, they go to the **meeting rooms** (data channels), and they switch room every few milliseconds in an agreed pattern, so a noisy neighbour in one room only bothers them briefly."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Where the advertising channels sit (simplified)",
+     "code": "MHz     2402        2412        2426      2437          2462       2480\nBLE     [37]                    [38]                                 [39]\nWi-Fi        |----ch 1----|          |----ch 6----|  |---ch 11---|\n\nch 37 = 2402 MHz  (lowest edge of the band)\nch 38 = 2426 MHz  (gap between Wi-Fi 1 and 6)\nch 39 = 2480 MHz  (above Wi-Fi 11)\nData channels 0-36 fill everything in between, 2 MHz apart.",
+     "caption": "The three advertising channels were placed to avoid the centres of the most common Wi-Fi channels (1, 6, 11), so discovery still works next to a busy router."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Channel index",
+      "Centre frequency",
+      "Role"
+     ],
+     "rows": [
+      [
+       "37",
+       "2402 MHz",
+       "Primary advertising"
+      ],
+      [
+       "0 – 10",
+       "2404 – 2424 MHz",
+       "Data (and secondary advertising)"
+      ],
+      [
+       "38",
+       "2426 MHz",
+       "Primary advertising"
+      ],
+      [
+       "11 – 36",
+       "2428 – 2478 MHz",
+       "Data (and secondary advertising)"
+      ],
+      [
+       "39",
+       "2480 MHz",
+       "Primary advertising"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Frequency hopping"
+    },
+    {
+     "type": "text",
+     "text": "Once connected, two BLE devices meet at regular moments called **connection events** (Module 3). Each event uses a **different data channel**, chosen by a **channel selection algorithm** both sides compute independently. Bluetooth 4.x uses a simple 'hop increment' algorithm (CSA #1); Bluetooth 5.0 added a pseudo-random one (**CSA #2**) that spreads traffic better.\n\nOn top of that, BLE uses **adaptive frequency hopping (AFH)**: the central keeps a **channel map** of which data channels are 'good' and can exclude noisy ones (for example the ones under your Wi-Fi router's channel). It can update the map during the connection."
+    },
+    {
+     "type": "steps",
+     "title": "How hopping saves a packet",
+     "steps": [
+      {
+       "title": "1. Event on channel 9",
+       "text": "The central and peripheral meet on data channel 9. A Wi-Fi burst on channel 1 overlaps it; the packet is corrupted and the CRC check fails."
+      },
+      {
+       "title": "2. No acknowledgement",
+       "text": "The link layer notices the missing acknowledgement and keeps the packet for a retry."
+      },
+      {
+       "title": "3. Next event, new channel",
+       "text": "At the next connection event both sides hop to, say, channel 23, well away from the Wi-Fi channel. The retry succeeds."
+      },
+      {
+       "title": "4. Learn from it",
+       "text": "If channel 9 keeps failing, the central can mark it 'bad' in the channel map, and the hop sequence skips it from then on."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Coexistence inside your phone",
+     "text": "In most phones, Wi-Fi and Bluetooth share **one combo chip and often one antenna**. The chip time-slices between them. Heavy 2.4 GHz Wi-Fi traffic (a video call, a big download) can steal airtime from BLE and cause missed packets or slower throughput. Module 3 Lesson 6 comes back to this; for now, remember 'it got flaky when I started the download' may be a real effect, not a bug in your app."
+    },
+    {
+     "type": "heading",
+     "text": "PHYs: the gearbox"
+    },
+    {
+     "type": "text",
+     "text": "The **PHY** is the modulation scheme: how bits are turned into radio waves. Bluetooth 4.x had exactly one: **LE 1M** (1 megasymbol per second, 1 Mbit/s). Bluetooth 5.0 added two more options.\n\n**LE 2M** doubles the symbol rate to 2 Mbit/s: faster transfers and shorter airtime (which saves power), at the cost of slightly less range. **LE Coded** keeps 1 Msym/s but adds forward error correction and repeats each bit: with **S=2** coding you get 500 kbit/s, with **S=8** you get 125 kbit/s. In exchange, the receiver can decode much weaker signals. The SIG's marketing line is 'up to 4× the range' of 1M at the same transmit power."
+    },
+    {
+     "type": "barchart",
+     "title": "LE PHYs: raw on-air data rate",
+     "caption": "Raw bit rates on air. Application throughput is lower (headers, acknowledgements, gaps), as you'll calculate in Module 3.",
+     "bars": [
+      {
+       "label": "LE 1M",
+       "value": 1000
+      },
+      {
+       "label": "LE 2M",
+       "value": 2000
+      },
+      {
+       "label": "LE Coded S=2",
+       "value": 500
+      },
+      {
+       "label": "LE Coded S=8",
+       "value": 125
+      }
+     ],
+     "unit": "kbit/s"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "PHY",
+      "Since",
+      "Good for",
+      "Trade-off"
+     ],
+     "rows": [
+      [
+       "LE 1M",
+       "4.0",
+       "Default; universally supported",
+       "Baseline speed and range"
+      ],
+      [
+       "LE 2M",
+       "5.0",
+       "Throughput, firmware updates, less airtime",
+       "Slightly shorter range"
+      ],
+      [
+       "LE Coded (S=2 / S=8)",
+       "5.0",
+       "Long range: farm sensors, outdoor trackers",
+       "Much slower; packets take longer, so more energy per byte"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Not every phone supports every PHY",
+     "text": "Support for 2M and Coded is **optional**, even on a phone with a 'Bluetooth 5.x' sticker. On Android you check at runtime with `BluetoothAdapter.isLe2MPhySupported()` and `isLeCodedPhySupported()` (API 26+). Most phones from the last several years support 2M; Coded support is less universal. Module 6 covers feature detection."
+    },
+    {
+     "type": "heading",
+     "text": "Range and RSSI"
+    },
+    {
+     "type": "text",
+     "text": "How far does BLE reach? It depends on **transmit power**, **receiver sensitivity**, **antennas**, the **PHY** and, above all, the **environment**. The SIG's own range estimator shows anything from a few metres to over a kilometre. In practice, phone-to-wearable indoors is usually **10 to 30 metres**, less through walls and bodies.\n\nThe number you'll see constantly is **RSSI** (Received Signal Strength Indicator), reported in **dBm**. It's negative and logarithmic: −40 dBm is strong, −70 dBm is fine, −90 dBm is near the edge where packets start getting lost. Every **6 dB** drop means the received power has fallen by a factor of four; in free space that corresponds to roughly **doubling the distance**."
+    },
+    {
+     "type": "linechart",
+     "title": "RSSI vs. distance (illustrative)",
+     "caption": "Free space follows a clean logarithmic curve. Indoors, walls, people and reflections make the signal weaker and much noisier. Schematic values for a 0 dBm transmitter.",
+     "xLabel": "Distance (m)",
+     "yLabel": "RSSI (dBm)",
+     "series": [
+      {
+       "name": "Free space model",
+       "points": [
+        [
+         1,
+         -41
+        ],
+        [
+         2,
+         -47
+        ],
+        [
+         4,
+         -53
+        ],
+        [
+         8,
+         -59
+        ],
+        [
+         16,
+         -65
+        ],
+        [
+         32,
+         -71
+        ]
+       ]
+      },
+      {
+       "name": "Typical indoor (median)",
+       "points": [
+        [
+         1,
+         -45
+        ],
+        [
+         2,
+         -54
+        ],
+        [
+         4,
+         -63
+        ],
+        [
+         8,
+         -72
+        ],
+        [
+         16,
+         -81
+        ],
+        [
+         32,
+         -90
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Your body is a water bag",
+     "text": "2.4 GHz is absorbed well by water, and you are mostly water. A phone in a back pocket with a sensor on the opposite wrist can lose 10–20 dB just from the body in between. 'It works on my desk but not on the treadmill' is often physics, not code."
+    },
+    {
+     "type": "order",
+     "title": "Strongest to weakest",
+     "prompt": "Put these RSSI readings in order from strongest to weakest signal.",
+     "items": [
+      "−38 dBm",
+      "−55 dBm",
+      "−67 dBm",
+      "−79 dBm",
+      "−94 dBm"
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b01-l2-c1",
+      "type": "single",
+      "question": "A tester reports: 'RSSI went from −60 to −66 dBm when I stepped back.' In free-space terms, what happened to the received power?",
+      "options": [
+       "It dropped by 6%",
+       "It dropped to a tenth",
+       "It roughly halved",
+       "It dropped to about a quarter"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "dB is logarithmic: −3 dB halves the power, −6 dB quarters it, −10 dB is a tenth. In free space a 6 dB drop corresponds to roughly doubling the distance. 'Dropped by 6%' is the classic mistake of reading dBm as a linear scale."
+     }
+    },
+    {
+     "type": "flashcards",
+     "title": "Radio vocabulary",
+     "cards": [
+      {
+       "front": "ISM band",
+       "back": "The licence-free 2400–2483.5 MHz band that BLE shares with Wi-Fi, Zigbee and microwaves."
+      },
+      {
+       "front": "Advertising channels",
+       "back": "37, 38 and 39 (2402, 2426, 2480 MHz). Where devices announce themselves."
+      },
+      {
+       "front": "Data channels",
+       "back": "0–36. Used by connections (and extended advertising), hopping every event."
+      },
+      {
+       "front": "Adaptive frequency hopping",
+       "back": "Skipping channels marked bad in the channel map."
+      },
+      {
+       "front": "LE Coded PHY",
+       "back": "Long-range PHY with error correction: 500 kbit/s (S=2) or 125 kbit/s (S=8)."
+      },
+      {
+       "front": "RSSI",
+       "back": "Received signal strength in dBm. Negative, logarithmic, noisy."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**We're only seeing it on 37**' means a sniffer caught the advertising packet on one channel only. '**Switch to 2M**' or '**are we on Coded?**' is about the PHY. '**What's the TX power?**' means transmit power in dBm (phones often around 0 to +10 dBm; BLE allows up to +20 dBm since 5.0). '**Link budget**' is TX power minus receiver sensitivity, in dB: the bigger, the more range. '**It's a coexistence issue**' means Wi-Fi and Bluetooth are fighting for the same radio time."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "BLE uses 40 × 2 MHz channels in the 2.4 GHz ISM band: 37, 38, 39 for primary advertising, 0–36 for data.",
+      "Connections hop channels every event; adaptive frequency hopping avoids channels marked bad.",
+      "PHYs: 1M (default), 2M (faster, 5.0+), Coded S=2/S=8 (slower, longer range, 5.0+). Support is optional.",
+      "RSSI is negative dBm, logarithmic and noisy; −6 dB ≈ a quarter of the power.",
+      "Indoors, bodies, walls and Wi-Fi traffic matter more than spec-sheet range."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "ISM band",
+     "definition": "Licence-free radio band (2400–2483.5 MHz for 2.4 GHz) shared by Bluetooth, Wi-Fi, Zigbee and more."
+    },
+    {
+     "term": "Primary advertising channels",
+     "definition": "BLE channels 37, 38 and 39 (2402, 2426, 2480 MHz), used for discovery."
+    },
+    {
+     "term": "Data channels",
+     "definition": "BLE channels 0–36, used for connections and secondary (extended) advertising."
+    },
+    {
+     "term": "Adaptive frequency hopping (AFH)",
+     "definition": "Hopping across channels while skipping ones the channel map marks as bad."
+    },
+    {
+     "term": "Channel map",
+     "definition": "The list of data channels a connection is allowed to use; maintained by the central."
+    },
+    {
+     "term": "PHY",
+     "definition": "The physical-layer modulation scheme: LE 1M, LE 2M or LE Coded."
+    },
+    {
+     "term": "LE Coded PHY",
+     "definition": "Long-range PHY with forward error correction; S=2 gives 500 kbit/s, S=8 gives 125 kbit/s."
+    },
+    {
+     "term": "RSSI",
+     "definition": "Received Signal Strength Indicator, measured in dBm; closer to zero means stronger."
+    },
+    {
+     "term": "dBm",
+     "definition": "Decibels relative to one milliwatt; a logarithmic power unit. +3 dB doubles, −3 dB halves."
+    },
+    {
+     "term": "Link budget",
+     "definition": "Transmit power minus receiver sensitivity; a rough measure of how much path loss a link can tolerate."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Understanding Bluetooth range",
+     "url": "https://www.bluetooth.com/learn-about-bluetooth/key-attributes/range/",
+     "kind": "interactive",
+     "source": "Bluetooth SIG",
+     "minutes": 15,
+     "note": "Explains the factors behind range and includes the SIG's range estimator to play with."
+    },
+    {
+     "title": "Exploring Bluetooth 5: Going the distance",
+     "url": "https://www.bluetooth.com/blog/exploring-bluetooth-5-going-the-distance/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "How the Coded PHY achieves its range gain, explained by the SIG."
+    },
+    {
+     "title": "Bluetooth Core 5.0 feature overview",
+     "url": "https://www.bluetooth.com/bluetooth-resources/bluetooth-core-5-0-go-faster-go-further/",
+     "kind": "paper",
+     "source": "Bluetooth SIG",
+     "minutes": 25,
+     "note": "The original explanation of 2M PHY, Coded PHY and CSA #2."
+    },
+    {
+     "title": "Bluetooth Low Energy: A Primer",
+     "url": "https://interrupt.memfault.com/blog/bluetooth-low-energy-a-primer",
+     "kind": "article",
+     "source": "Memfault Interrupt",
+     "minutes": 25,
+     "note": "Read the physical layer section for a firmware view of channels and modulation."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b01-l2-q1",
+     "type": "single",
+     "question": "Your BLE device is never discovered when a particular Wi-Fi access point is busy, but connections that are already up keep working. Which explanation fits best?",
+     "options": [
+      "Advertising always uses the Coded PHY, which Wi-Fi jams",
+      "Discovery happens only on three fixed advertising channels, while connections hop across many data channels and can avoid bad ones",
+      "Connections use Classic Bluetooth, discovery uses LE",
+      "Wi-Fi blocks all 40 BLE channels equally"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Advertising (legacy) uses only channels 37, 38 and 39, so if interference hits them discovery suffers. A connection hops over the data channels and adaptive frequency hopping can drop the noisy ones. Wi-Fi occupies about 20 MHz, not the whole band, and advertising isn't on Coded by default."
+    },
+    {
+     "id": "b01-l2-q2",
+     "type": "single",
+     "question": "Which PHY would you pick for a farm soil sensor 400 m from a gateway, sending 20 bytes every 15 minutes?",
+     "options": [
+      "BR/EDR 3 Mbit/s",
+      "LE 2M",
+      "LE 1M",
+      "LE Coded (S=8)"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "Coded S=8 trades data rate (125 kbit/s) for sensitivity and range, and 20 bytes every 15 minutes needs almost no throughput. 2M is for speed and has slightly *less* range. BR/EDR is Classic, not an LE PHY."
+    },
+    {
+     "id": "b01-l2-q3",
+     "type": "single",
+     "question": "A phone's spec sheet says 'Bluetooth 5.3'. Which conclusion is safe?",
+     "options": [
+      "Optional features like 2M and Coded must still be checked at runtime",
+      "It cannot talk to Bluetooth 4.2 peripherals",
+      "It definitely supports the 2M PHY",
+      "It definitely supports the Coded PHY"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Most Core features, including 2M and Coded PHY, are optional. A version number says which spec the device was qualified against, not which optional features it implements. On Android, check `isLe2MPhySupported()` / `isLeCodedPhySupported()`. Newer versions remain interoperable with 4.x devices."
+    },
+    {
+     "id": "b01-l2-q4",
+     "type": "single",
+     "question": "Which RSSI reading indicates the strongest received signal?",
+     "options": [
+      "−82 dBm",
+      "−100 dBm",
+      "−60 dBm",
+      "−45 dBm"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "RSSI is negative, and closer to zero is stronger, so −45 dBm is the strongest. A common mistake is picking the 'biggest number' (−100) because 100 > 45."
+    },
+    {
+     "id": "b01-l2-q5",
+     "type": "truefalse",
+     "question": "True or false: BLE devices that are connected stay on one data channel unless interference forces them to move.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. Connected devices hop to a new data channel at every connection event, following the channel selection algorithm. Interference only affects *which* channels are in the map, not whether hopping happens."
+    }
+   ]
+  },
+  {
+   "id": "b01-l3",
+   "title": "The protocol stack tour",
+   "subtitle": "From radio waves to your Kotlin callback: the layers every BLE byte travels through, and who owns each one.",
+   "minutes": 30,
+   "objectives": [
+    "Name the BLE stack layers (PHY, Link Layer, HCI, L2CAP, ATT, GATT, GAP, SMP) and what each does",
+    "Explain the split between Controller and Host and where HCI sits",
+    "Map Android API calls and common log lines to the layer they belong to",
+    "Sketch how an ATT write is wrapped inside a Link Layer packet"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "When `onCharacteristicChanged` fires in your Android app, a few bytes have just travelled up through **seven or eight protocol layers**, across two chips and at least one process boundary. When something goes wrong, the error message usually tells you *which layer* complained, but only if you know the map.\n\nThis lesson is that map. You'll come back to it every time you read a log, a sniffer trace or a firmware engineer's message."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A postal system",
+     "text": "**PHY** is the roads and trucks: physically moving signals. The **Link Layer** is the local post office: it decides when trucks leave, checks that parcels arrived and resends lost ones. **L2CAP** sorts envelopes into departments. **ATT** is the standard form everyone fills in: 'read item #42', 'write item #17'. **GATT** is how the filing cabinet is organised: folders (services) with labelled drawers (characteristics). **GAP** is the reception desk: who's here, who may come in. **SMP** is the locksmith who hands out keys."
+    },
+    {
+     "type": "heading",
+     "text": "Controller and Host"
+    },
+    {
+     "type": "text",
+     "text": "The stack is split into two halves. The **Controller** is the low, time-critical part: the **PHY** and the **Link Layer**. It runs on the Bluetooth radio chip and has microsecond deadlines. The **Host** is everything above: **L2CAP, ATT, GATT, SMP, GAP**. It runs on a general-purpose processor.\n\nBetween them sits **HCI** (Host Controller Interface), a standard command/event protocol. The host sends commands like 'LE Set Scan Enable'; the controller sends events like 'LE Advertising Report'. On a phone, HCI runs over a UART, USB, SDIO or shared-memory link to the Bluetooth chip. On a single-chip device like an nRF52, host and controller may live on the same chip, sometimes without an exposed HCI at all."
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "The BLE protocol stack",
+     "caption": "Top: what you code against. Bottom: what touches the antenna. The dashed line in real life is HCI.",
+     "items": [
+      {
+       "label": "Your app",
+       "sub": "Kotlin / Swift / firmware application"
+      },
+      {
+       "label": "GAP  ·  GATT",
+       "sub": "discovery, roles · data model"
+      },
+      {
+       "label": "ATT  ·  SMP",
+       "sub": "attribute protocol · pairing and keys"
+      },
+      {
+       "label": "L2CAP",
+       "sub": "multiplexing: ATT, SMP, signalling, CoC"
+      },
+      {
+       "label": "HCI",
+       "sub": "Host ↔ Controller commands and events"
+      },
+      {
+       "label": "Link Layer",
+       "sub": "advertising, connections, ACKs, timing"
+      },
+      {
+       "label": "PHY",
+       "sub": "1M / 2M / Coded radio modulation"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Layer by layer"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Layer",
+      "Job in one line",
+      "You'll hear…"
+     ],
+     "rows": [
+      [
+       "PHY",
+       "Turn bits into 2.4 GHz radio waves",
+       "'Are we on 2M?'"
+      ],
+      [
+       "Link Layer (LL)",
+       "Advertising, scanning, connection timing, ACKs, encryption",
+       "'connection interval', 'supervision timeout'"
+      ],
+      [
+       "HCI",
+       "Standard interface between host and controller",
+       "'HCI snoop log', 'HCI error 0x08'"
+      ],
+      [
+       "L2CAP",
+       "Multiplex logical channels, fragment and reassemble",
+       "'L2CAP CoC', 'LE signalling channel'"
+      ],
+      [
+       "ATT",
+       "Client/server protocol for reading/writing attributes by handle",
+       "'ATT MTU', 'ATT error 0x05'"
+      ],
+      [
+       "GATT",
+       "Organises attributes into services and characteristics",
+       "'GATT table', 'service discovery'"
+      ],
+      [
+       "SMP",
+       "Pairing and key distribution",
+       "'pairing failed', 'LTK', 'IRK'"
+      ],
+      [
+       "GAP",
+       "Roles, advertising data, discovery and connection modes",
+       "'GAP name', 'advertising flags'"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Two layers deserve a closer look now. **L2CAP** in LE uses a few **fixed channels**, identified by a Channel ID (CID): **0x0004 for ATT**, **0x0005 for LE signalling** (for example connection parameter update requests) and **0x0006 for SMP**. It can also open dynamic **connection-oriented channels (CoC)** for streaming data, which you'll meet in Module 11.\n\n**ATT** is tiny and strict: the client sends a request, the server answers, one request at a time. Every piece of data on the server is an **attribute** with a 16-bit **handle**, a UUID type, a value and permissions. **GATT** adds structure on top so that 'handle 0x0012' becomes 'the Heart Rate Measurement characteristic of the Heart Rate service'. Module 4 is all about this."
+    },
+    {
+     "type": "diagram",
+     "kind": "nested",
+     "title": "How an ATT write is wrapped",
+     "caption": "Each layer adds its own header around the layer above. Outermost first.",
+     "items": [
+      {
+       "label": "LL packet",
+       "sub": "preamble · access address · CRC"
+      },
+      {
+       "label": "LL data PDU",
+       "sub": "LL header: LLID, SN/NESN, length"
+      },
+      {
+       "label": "L2CAP PDU",
+       "sub": "length + CID 0x0004 (ATT)"
+      },
+      {
+       "label": "ATT PDU",
+       "sub": "opcode 0x12 Write Request + handle"
+      },
+      {
+       "label": "Your value",
+       "sub": "e.g. 01 00 = 'start'"
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "One ATT Write Request, byte by byte (simplified)",
+     "code": "Preamble      AA\nAccess addr   8E 3A 12 C5            (random per connection)\nLL header     0A 09                  (LLID=data start, length 9)\nL2CAP header  05 00 04 00            (length 5, CID 0x0004 = ATT)\nATT opcode    12                     (Write Request)\nATT handle    2A 00                  (handle 0x002A, little-endian)\nATT value     01 00                  (your 2 bytes)\nCRC           xx xx xx\n\nHeaders: 4 bytes L2CAP + 3 bytes ATT = 7 bytes of overhead\nper packet. Remember this when you meet 'MTU - 3' in Module 3.",
+     "caption": "BLE is little-endian almost everywhere: the handle 0x002A is sent as 2A 00. Values shown are illustrative."
+    },
+    {
+     "type": "heading",
+     "text": "Where the stack lives on a phone"
+    },
+    {
+     "type": "text",
+     "text": "On Android, the **controller** is firmware inside the Bluetooth chip (often a Wi-Fi/Bluetooth combo from Qualcomm, Broadcom, MediaTek or Samsung). The **host** is Android's Bluetooth stack, running in the Bluetooth system process, not in your app. Your app talks to it via Binder through the `android.bluetooth` APIs. Module 6 tours this architecture (Fluoride, Gabeldorsche, the Bluetooth mainline module).\n\nThat split explains a lot of pain: your app can't see the controller, the host is shared by every app on the phone, and if the host gets into a bad state, all apps suffer."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "From scan to callback on Android",
+     "caption": "Where a single advertising packet travels before your ScanCallback fires.",
+     "items": [
+      {
+       "label": "Radio",
+       "sub": "packet received on channel 38"
+      },
+      {
+       "label": "Controller",
+       "sub": "Link Layer checks CRC, filters"
+      },
+      {
+       "label": "HCI event",
+       "sub": "LE Advertising Report, RSSI"
+      },
+      {
+       "label": "Bluetooth stack",
+       "sub": "host in the system process"
+      },
+      {
+       "label": "Your app",
+       "sub": "ScanCallback.onScanResult()"
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "What HCI traffic looks like (simplified btsnoop summary)",
+     "code": "HCI_CMD  LE Set Extended Scan Enable  enable=1\nHCI_EVT  LE Extended Advertising Report  addr=D4:..:9C rssi=-61\nHCI_CMD  LE Extended Create Connection  peer=D4:..:9C\nHCI_EVT  LE Enhanced Connection Complete  status=0x00 handle=0x0040\nACL      ATT Exchange MTU Request   client_rx_mtu=517\nACL      ATT Exchange MTU Response  server_rx_mtu=247\nACL      ATT Read By Group Type Request  (primary services)\nHCI_EVT  Disconnection Complete  reason=0x13 (remote user terminated)",
+     "caption": "You'll capture and read real traces like this with the Android HCI snoop log and Wireshark in Module 12."
+    },
+    {
+     "type": "match",
+     "title": "Which layer complained?",
+     "pairs": [
+      {
+       "left": "'GATT status 5: insufficient authentication'",
+       "right": "ATT error, triggered by SMP security level"
+      },
+      {
+       "left": "'Disconnected, reason 0x08'",
+       "right": "Link Layer supervision timeout, reported via HCI"
+      },
+      {
+       "left": "'MTU changed to 247'",
+       "right": "ATT MTU exchange"
+      },
+      {
+       "left": "'Pairing failed: confirm value failed'",
+       "right": "SMP"
+      },
+      {
+       "left": "'Device name in advertising data'",
+       "right": "GAP"
+      }
+     ]
+    },
+    {
+     "type": "order",
+     "title": "Bottom to top",
+     "prompt": "Order these layers from the antenna up to your app.",
+     "items": [
+      "PHY",
+      "Link Layer",
+      "HCI",
+      "L2CAP",
+      "ATT",
+      "GATT"
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b01-l3-c1",
+      "type": "single",
+      "question": "A firmware engineer says: 'The controller is fine, the problem is in the host.' On an Android phone talking to a sensor, where would a 'host' problem on the *phone* side live?",
+      "options": [
+       "Inside your app's Activity",
+       "In the Bluetooth radio chip firmware",
+       "In the antenna and RF front end",
+       "In Android's Bluetooth stack running in the system Bluetooth process"
+      ],
+      "answer": [
+       3
+      ],
+      "explanation": "On a phone, the host (L2CAP, ATT, GATT, SMP, GAP) is Android's Bluetooth stack in the system Bluetooth process. The radio chip firmware is the controller (PHY + Link Layer). The antenna is below even the PHY. Your app sits above the host and talks to it through APIs."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your app shows 'connected' but writes never reach the device. Using the stack map, list three different layers where the problem could be, and what each would look like.",
+     "answer": "Link Layer: the connection is up but packets are not acknowledged (bad RF, interference) and it will eventually drop with a supervision timeout (0x08). ATT/GATT: you're writing to the wrong handle, a stale cached handle, or a characteristic that doesn't permit writes, so the server returns an ATT error, or you're sending a second operation before the first completed and Android silently drops it (Module 7). SMP/security: the characteristic requires encryption, the link isn't encrypted, and the write fails with insufficient authentication/encryption until pairing completes. Thinking in layers turns 'it doesn't work' into specific hypotheses."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**Is it a host or controller issue?**' means 'is the bug in the software stack or the radio chip?'. '**Grab an HCI log**' or '**snoop log**' means capture the HCI traffic (Module 12). '**SoftDevice**' is Nordic's older pre-built BLE stack for nRF5 chips; '**NimBLE**' is Apache's open-source host (used in ESP-IDF); '**BlueZ**' is the Linux stack. '**Controller-only mode**' or '**HCI mode**' means a chip running just the controller with an external host. '**ATT bearer**' is the L2CAP channel carrying ATT; EATT (Lesson 5) allows several."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Controller = PHY + Link Layer (time-critical, on the radio chip). Host = L2CAP, ATT, GATT, SMP, GAP.",
+      "HCI is the standard command/event interface between host and controller, and what the Android snoop log captures.",
+      "L2CAP fixed channels: 0x0004 ATT, 0x0005 LE signalling, 0x0006 SMP.",
+      "ATT moves attributes by handle; GATT organises them into services and characteristics.",
+      "On Android the host is the shared system Bluetooth stack, not your app, which explains many cross-app problems."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Controller",
+     "definition": "The lower half of the stack (PHY and Link Layer), usually firmware on the Bluetooth chip."
+    },
+    {
+     "term": "Host",
+     "definition": "The upper half of the stack (L2CAP, ATT, GATT, SMP, GAP), running on the main processor."
+    },
+    {
+     "term": "HCI",
+     "definition": "Host Controller Interface: standard commands and events exchanged between host and controller."
+    },
+    {
+     "term": "Link Layer (LL)",
+     "definition": "Controls advertising, scanning, connections, timing, acknowledgements and link encryption."
+    },
+    {
+     "term": "L2CAP",
+     "definition": "Logical Link Control and Adaptation Protocol: multiplexes logical channels such as ATT and SMP over a connection."
+    },
+    {
+     "term": "ATT",
+     "definition": "Attribute Protocol: simple client/server protocol to read and write attributes identified by handles."
+    },
+    {
+     "term": "GATT",
+     "definition": "Generic Attribute Profile: organises attributes into services, characteristics and descriptors."
+    },
+    {
+     "term": "GAP",
+     "definition": "Generic Access Profile: defines roles, discovery, advertising data and connection modes."
+    },
+    {
+     "term": "SMP",
+     "definition": "Security Manager Protocol: pairing and key distribution between devices."
+    },
+    {
+     "term": "Handle",
+     "definition": "A 16-bit number that identifies one attribute in a GATT server."
+    }
+   ],
+   "resources": [
+    {
+     "title": "How GAP and GATT work",
+     "url": "https://punchthrough.com/how-gap-and-gatt-work/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "Clear, practical intro to the two layers app developers touch most."
+    },
+    {
+     "title": "The Bluetooth Low Energy primer",
+     "url": "https://www.bluetooth.com/bluetooth-resources/the-bluetooth-low-energy-primer/",
+     "kind": "paper",
+     "source": "Bluetooth SIG",
+     "minutes": 45,
+     "note": "The SIG's own layer-by-layer walkthrough of the LE stack; deep but authoritative."
+    },
+    {
+     "title": "Bluetooth Low Energy: A Primer",
+     "url": "https://interrupt.memfault.com/blog/bluetooth-low-energy-a-primer",
+     "kind": "article",
+     "source": "Memfault Interrupt",
+     "minutes": 25,
+     "note": "Covers the same stack from a firmware engineer's point of view."
+    },
+    {
+     "title": "Bluetooth Low Energy (Android OS core topics)",
+     "url": "https://source.android.com/docs/core/connect/bluetooth/ble",
+     "kind": "docs",
+     "source": "Android Open Source Project",
+     "minutes": 10,
+     "note": "How Android's platform implements BLE features; useful context for Module 6."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b01-l3-q1",
+     "type": "single",
+     "question": "Which layers make up the Controller?",
+     "options": [
+      "PHY and Link Layer",
+      "GAP and SMP",
+      "GATT and ATT",
+      "L2CAP and HCI"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "The controller is the time-critical bottom: PHY and Link Layer. HCI is the interface *between* controller and host. GATT, ATT, L2CAP, GAP and SMP are all host layers."
+    },
+    {
+     "id": "b01-l3-q2",
+     "type": "single",
+     "question": "You see 'Exchange MTU Request' in a trace. Which layer's protocol is that?",
+     "options": [
+      "SMP",
+      "Link Layer",
+      "ATT",
+      "GAP"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "MTU exchange is an ATT operation (the ATT MTU). Don't confuse it with the Link Layer's data length (DLE), which is a separate negotiation, as Module 3 explains."
+    },
+    {
+     "id": "b01-l3-q3",
+     "type": "single",
+     "question": "Why is the Android HCI snoop log so useful for debugging?",
+     "options": [
+      "It logs your app's Kotlin exceptions",
+      "It records the raw radio waveforms",
+      "It captures every command and event between Android's host stack and the Bluetooth controller",
+      "It shows traffic of all nearby devices like a sniffer"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "The snoop log captures HCI traffic: everything the host and controller say to each other, including ATT payloads. It doesn't capture raw RF, other devices' private connections (that needs an over-the-air sniffer) or your app's exceptions."
+    },
+    {
+     "id": "b01-l3-q4",
+     "type": "single",
+     "question": "On which L2CAP fixed channel (CID) does ATT traffic travel in LE?",
+     "options": [
+      "0x0004",
+      "0x0006",
+      "0x0001",
+      "0x0040"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "ATT uses CID 0x0004. 0x0006 is SMP and 0x0005 is LE signalling. 0x0001 is the Classic (BR/EDR) signalling channel; 0x0040 and up are dynamic channels."
+    },
+    {
+     "id": "b01-l3-q5",
+     "type": "single",
+     "question": "Which statement about GATT and ATT is correct?",
+     "options": [
+      "GATT replaces ATT in Bluetooth 5",
+      "ATT transports attributes by handle; GATT defines how they're organised into services and characteristics",
+      "GATT handles pairing and ATT handles advertising",
+      "ATT is only used by Classic Bluetooth"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "ATT is the wire protocol (requests, responses, handles). GATT is the structure on top (services, characteristics, descriptors). Pairing is SMP, advertising is Link Layer/GAP, and ATT is used by LE (and also by Classic in some cases)."
+    }
+   ]
+  },
+  {
+   "id": "b01-l4",
+   "title": "Roles: who talks, who listens, who holds the data",
+   "subtitle": "Central, peripheral, broadcaster, observer, client, server: two independent sets of roles that confuse everyone once.",
+   "minutes": 30,
+   "objectives": [
+    "Define the four GAP roles: broadcaster, observer, peripheral and central",
+    "Define the GATT client and server roles",
+    "Explain why GAP and GATT roles are independent, with a real example where the phone is the GATT server",
+    "Map each role to the Android and iOS APIs that implement it"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Your iPhone shows WhatsApp notifications on a third-party smartwatch. Which device is 'the server'? Most people guess the watch, because it's the small gadget. In fact, for that feature the **phone is the GATT server** and the watch is the client, while at the same time the phone is the **central** and the watch the **peripheral**.\n\nIf that sentence made your head spin, good. By the end of this lesson it will feel obvious, and you'll avoid one of the most common design mix-ups in BLE projects."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Who calls vs. who keeps the files",
+     "text": "GAP roles answer: **who calls whom?** The peripheral puts up a sign saying 'I'm here', the central sees it and phones in.\n\nGATT roles answer: **who keeps the filing cabinet?** The server owns the data; the client asks for it. The person who *made the call* can perfectly well be the one who keeps the files. These are two independent questions."
+    },
+    {
+     "type": "heading",
+     "text": "GAP roles: how devices find and connect"
+    },
+    {
+     "type": "text",
+     "text": "The Generic Access Profile (GAP) defines four roles. Two are **connectionless**: a **broadcaster** only sends advertising packets (a beacon), and an **observer** only listens to them (a scanner that never connects).\n\nTwo are **connection-oriented**: a **peripheral** advertises that it's connectable and accepts a connection, and a **central** scans, picks a device and **initiates** the connection. Once connected, the central is the one in charge of timing: it chooses the connection parameters and channel map (Module 3)."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "GAP role",
+      "Sends advertising?",
+      "Scans?",
+      "Connects?",
+      "Typical device"
+     ],
+     "rows": [
+      [
+       "Broadcaster",
+       "Yes",
+       "No",
+       "Never",
+       "iBeacon, Eddystone beacon"
+      ],
+      [
+       "Observer",
+       "No",
+       "Yes",
+       "Never",
+       "Beacon-reading gateway, tracker-finding phone"
+      ],
+      [
+       "Peripheral",
+       "Yes (connectable)",
+       "Usually not",
+       "Accepts connections",
+       "Heart-rate strap, lock, watch"
+      ],
+      [
+       "Central",
+       "Usually not",
+       "Yes",
+       "Initiates connections",
+       "Phone, tablet, gateway"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "history",
+     "title": "Master/slave became central/peripheral",
+     "text": "Older specs and forum posts say **master** and **slave** for the Link Layer roles. The SIG replaced these with **central** and **peripheral** (Core 5.3 updated the terminology across the specification). You'll still see the old words in older stack code and HCI event names, for example 'slave latency' is now **peripheral latency**."
+    },
+    {
+     "type": "heading",
+     "text": "GATT roles: who holds the data"
+    },
+    {
+     "type": "text",
+     "text": "Once connected, the **Generic Attribute Profile (GATT)** defines two roles. The **GATT server** holds an attribute table: services, characteristics and values. The **GATT client** discovers that table and reads, writes and subscribes to notifications.\n\nIn the most common setup, the phone is **central + GATT client** and the gadget is **peripheral + GATT server**. A heart-rate strap is peripheral and server; your fitness app is central and client. That's why people mix the two up: 90% of the time they line up."
+    },
+    {
+     "type": "heading",
+     "text": "Why they are independent"
+    },
+    {
+     "type": "text",
+     "text": "Nothing in the spec ties a GAP role to a GATT role. Each side of a connection can run a GATT server, a client, or both at once.\n\nApple's **ANCS** (Apple Notification Center Service) is the classic example. A smartwatch (peripheral) connects to the iPhone (central). The **iPhone hosts the ANCS GATT server**, and the watch acts as **GATT client**, subscribing to notification events. Phones also commonly expose the **Current Time Service** this way. And since Bluetooth 4.1, a device may also be **central and peripheral at the same time**: a phone can be connected to a watch as central while advertising as a peripheral to something else."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Phone and smartwatch: two relationships at once",
+     "caption": "Solid arrows: GAP (who connected). Dashed: GATT (who reads whose data). Both directions can exist on one link.",
+     "nodes": [
+      {
+       "id": "phone",
+       "label": "Phone",
+       "x": 15,
+       "y": 30,
+       "sub": "central"
+      },
+      {
+       "id": "watch",
+       "label": "Smartwatch",
+       "x": 85,
+       "y": 30,
+       "sub": "peripheral"
+      },
+      {
+       "id": "hr",
+       "label": "Heart Rate service",
+       "x": 85,
+       "y": 75,
+       "sub": "GATT server on the watch"
+      },
+      {
+       "id": "ancs",
+       "label": "ANCS service",
+       "x": 15,
+       "y": 75,
+       "sub": "GATT server on the phone"
+      }
+     ],
+     "edges": [
+      {
+       "from": "phone",
+       "to": "watch",
+       "label": "connects to"
+      },
+      {
+       "from": "phone",
+       "to": "hr",
+       "label": "client reads HR",
+       "dashed": true
+      },
+      {
+       "from": "watch",
+       "to": "ancs",
+       "label": "client subscribes",
+       "dashed": true
+      }
+     ],
+     "height": 70
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b01-l4-c1",
+      "type": "single",
+      "question": "A smart lock firmware engineer says: 'The lock will be the GATT client and read the user's key from the phone.' Is that possible if the phone connects to the lock?",
+      "options": [
+       "Only on Bluetooth 6.0 devices",
+       "Yes. GAP and GATT roles are independent; the phone can be central and also host a GATT server the lock reads from",
+       "Only if the lock switches to the central role first",
+       "No. The device that initiates the connection must be the GATT client"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Who connects (GAP: central/peripheral) and who holds data (GATT: server/client) are independent. The phone can connect as central and still run a GATT server. On Android that's `BluetoothGattServer`; on iOS `CBPeripheralManager`. Note that it's still usually simpler to keep the phone as client, because hosting a server on a phone has its own quirks (Module 6)."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "The roles in your APIs"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Role",
+      "Android",
+      "iOS (Core Bluetooth)"
+     ],
+     "rows": [
+      [
+       "Observer",
+       "BluetoothLeScanner",
+       "CBCentralManager.scanForPeripherals"
+      ],
+      [
+       "Central + GATT client",
+       "BluetoothDevice.connectGatt → BluetoothGatt",
+       "CBCentralManager.connect → CBPeripheral"
+      ],
+      [
+       "Broadcaster / Peripheral",
+       "BluetoothLeAdvertiser (API 21+)",
+       "CBPeripheralManager.startAdvertising"
+      ],
+      [
+       "GATT server",
+       "BluetoothManager.openGattServer → BluetoothGattServer",
+       "CBPeripheralManager + CBMutableService"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "The naming trap on iOS",
+     "text": "In Core Bluetooth, a remote device you connect to is a `CBPeripheral`, and its data model is accessed as a client. When the *iPhone itself* acts as GATT server, you use `CBPeripheralManager`, even though the iPhone may be the GAP central of that link. Apple bundled 'peripheral' with 'server' in its naming. Android's naming (`BluetoothGatt` vs `BluetoothGattServer`) is closer to the GATT roles."
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "One phone, many roles",
+     "caption": "A modern phone often plays several roles at the same time.",
+     "center": "Your phone",
+     "items": [
+      {
+       "label": "Observer",
+       "sub": "scanning for tags and beacons"
+      },
+      {
+       "label": "Central",
+       "sub": "connected to watch and earbuds"
+      },
+      {
+       "label": "GATT client",
+       "sub": "reading a glucose sensor"
+      },
+      {
+       "label": "GATT server",
+       "sub": "ANCS / Current Time for a watch"
+      },
+      {
+       "label": "Broadcaster",
+       "sub": "Find My / exposure-style beacons"
+      }
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Name that role",
+     "pairs": [
+      {
+       "left": "A beacon that never accepts connections",
+       "right": "Broadcaster"
+      },
+      {
+       "left": "A gateway that only collects advertising packets",
+       "right": "Observer"
+      },
+      {
+       "left": "A thermometer that advertises and accepts a connection",
+       "right": "Peripheral"
+      },
+      {
+       "left": "The device that sends the connection request",
+       "right": "Central"
+      },
+      {
+       "left": "The side that holds the attribute table",
+       "right": "GATT server"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "You're designing a BLE kitchen scale. The phone app should show live weight and also push a recipe step-by-step to the scale's tiny display. Which device should be central/peripheral, and which should host which GATT data?",
+     "answer": "The scale is the natural peripheral (it advertises, runs on batteries) and the phone the central. The simplest design keeps the phone as the only GATT client: the scale's GATT server exposes a 'weight' characteristic the phone subscribes to, and a 'display text' characteristic the phone writes recipe steps into. You *could* put a GATT server on the phone and have the scale read recipes from it, but that doubles the code paths and runs into phone-side GATT server quirks. Use independent roles when you need them, not by default."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**The device is the peripheral**' is usually shorthand for 'peripheral + GATT server'. '**We're running a GATT server on the phone**' means the reverse data direction, a red flag that deserves a design discussion. '**Dual-role**' means a device acting as central and peripheral at once. Firmware people say '**the central decides**' about connection parameters. And yes, you'll still hear '**master/slave**' from veterans and in old code."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "GAP roles: broadcaster and observer (connectionless), peripheral and central (connections).",
+      "GATT roles: server holds the attribute table, client reads, writes and subscribes.",
+      "GAP and GATT roles are independent; ANCS is the textbook case of phone as GATT server.",
+      "Android: BluetoothLeScanner, BluetoothGatt, BluetoothLeAdvertiser, BluetoothGattServer. iOS: CBCentralManager, CBPeripheral, CBPeripheralManager.",
+      "Default design: phone = central + client, gadget = peripheral + server. Deviate only with good reason."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Broadcaster",
+     "definition": "GAP role that only sends advertising packets and never accepts connections."
+    },
+    {
+     "term": "Observer",
+     "definition": "GAP role that only scans for advertising packets and never connects."
+    },
+    {
+     "term": "Peripheral",
+     "definition": "GAP role that advertises as connectable and accepts connections; formerly called 'slave' at the Link Layer."
+    },
+    {
+     "term": "Central",
+     "definition": "GAP role that scans and initiates connections, and controls connection timing; formerly 'master'."
+    },
+    {
+     "term": "GATT server",
+     "definition": "The device that holds the attribute table (services, characteristics) and responds to requests."
+    },
+    {
+     "term": "GATT client",
+     "definition": "The device that discovers the server's attributes and reads, writes or subscribes to them."
+    },
+    {
+     "term": "ANCS",
+     "definition": "Apple Notification Center Service: a GATT service hosted by the iPhone so accessories can receive notifications."
+    },
+    {
+     "term": "Dual-role",
+     "definition": "A device acting as central and peripheral at the same time, allowed since Bluetooth 4.1."
+    }
+   ],
+   "resources": [
+    {
+     "title": "How GAP and GATT work",
+     "url": "https://punchthrough.com/how-gap-and-gatt-work/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "Explains GAP and GATT roles with clear diagrams."
+    },
+    {
+     "title": "Connect to a GATT server",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/ble/connect-gatt-server",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "Shows the central/client side on Android; read it to see the roles mapped to APIs."
+    },
+    {
+     "title": "Apple Notification Center Service (ANCS) Specification",
+     "url": "https://developer.apple.com/library/archive/documentation/CoreBluetooth/Reference/AppleNotificationCenterServiceSpecification/Introduction/Introduction.html",
+     "kind": "docs",
+     "source": "Apple",
+     "minutes": 15,
+     "note": "The real-world example of a phone acting as GATT server for a peripheral."
+    },
+    {
+     "title": "Core Bluetooth overview (archived programming guide)",
+     "url": "https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/AboutCoreBluetooth/Introduction.html",
+     "kind": "docs",
+     "source": "Apple",
+     "minutes": 20,
+     "note": "Apple's explanation of central and peripheral roles in Core Bluetooth."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b01-l4-q1",
+     "type": "single",
+     "question": "Which pair of roles does a typical fitness app on Android play towards a heart-rate strap?",
+     "options": [
+      "Broadcaster and GATT client",
+      "Peripheral and GATT server",
+      "Central and GATT client",
+      "Observer and GATT server"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "The phone scans and connects (central) and reads/subscribes to heart-rate data (GATT client). The strap is peripheral + GATT server. Broadcasters and observers never connect, so they can't be GATT roles on a connection."
+    },
+    {
+     "id": "b01-l4-q2",
+     "type": "truefalse",
+     "question": "True or false: the device that initiates a connection must always be the GATT client.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. GAP and GATT roles are independent. With ANCS, the iPhone is central *and* GATT server, while the watch is peripheral *and* GATT client."
+    },
+    {
+     "id": "b01-l4-q3",
+     "type": "single",
+     "question": "A shopping-mall gateway listens for beacon advertisements and uploads them to the cloud, never connecting to anything. Which GAP role is it?",
+     "options": [
+      "Peripheral",
+      "Observer",
+      "Central",
+      "Broadcaster"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Listening to advertising without connecting is the observer role. A central also scans, but its purpose is to initiate connections. The beacons themselves are broadcasters."
+    },
+    {
+     "id": "b01-l4-q4",
+     "type": "single",
+     "question": "On Android, which class lets your app host its own services so a connected device can read them?",
+     "options": [
+      "BluetoothGatt",
+      "ScanCallback",
+      "BluetoothLeScanner",
+      "BluetoothGattServer"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "`BluetoothGattServer` (from `BluetoothManager.openGattServer`) is the GATT server. `BluetoothGatt` is the client side of a connection, `BluetoothLeScanner` is for observing, and `ScanCallback` receives scan results."
+    },
+    {
+     "id": "b01-l4-q5",
+     "type": "multi",
+     "question": "Which statements about roles are correct? (Select all that apply.)",
+     "options": [
+      "A broadcaster can be a GATT server",
+      "'Peripheral latency' is the newer name for 'slave latency'",
+      "Since Bluetooth 4.1 a device may be central and peripheral simultaneously",
+      "The central chooses the connection parameters and channel map"
+     ],
+     "answer": [
+      1,
+      2,
+      3
+     ],
+     "explanation": "4.1 allowed dual-role operation; the central is in charge of the connection timing; and the SIG renamed slave latency to peripheral latency. A broadcaster never accepts connections, and GATT needs a connection, so a pure broadcaster can't serve GATT."
+    }
+   ]
+  },
+  {
+   "id": "b01-l5",
+   "title": "Bluetooth versions 4.0 → 6.x",
+   "subtitle": "What each Core version actually added, why the version number on a spec sheet tells you less than you think, and which features matter to app developers.",
+   "minutes": 30,
+   "objectives": [
+    "Name the headline LE features of Core 4.0, 4.1, 4.2, 5.0, 5.1, 5.2, 5.3, 5.4, 6.0, 6.1, 6.2 and 6.3",
+    "Explain why a version number doesn't guarantee feature support, and how to check features instead",
+    "Identify which version features matter most for a phone app (DLE, LE Secure Connections, 2M PHY, extended advertising)",
+    "Recognise newer features (LE Audio, Channel Sounding) when firmware or product teams bring them up"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "A hardware PM asks: 'Our new chip is Bluetooth 6.0. Does that mean the app gets Channel Sounding?' A firmware engineer answers: 'Depends.' Both are right, and both are a little frustrated.\n\nThis lesson is your cheat sheet to the Core Specification versions: what each added to **LE**, in plain words. You'll see each feature again later in depth; here you just need the map and the right instincts."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A menu, not a meal",
+     "text": "Think of each Core version as a restaurant adding **new dishes to the menu**. A device qualified against Core 5.3 is a restaurant using the 5.3 menu, but it doesn't have to cook every dish. Most features are **optional**. So 'Bluetooth 5.3' tells you which menu the kitchen reads from, not what will arrive on your plate."
+    },
+    {
+     "type": "heading",
+     "text": "The timeline"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Version",
+      "Year",
+      "Headline LE additions"
+     ],
+     "rows": [
+      [
+       "4.0",
+       "2010",
+       "Bluetooth Low Energy itself: advertising, GATT, 1M PHY, 27-byte LL payloads"
+      ],
+      [
+       "4.1",
+       "2013",
+       "Dual-role (central + peripheral at once), L2CAP connection-oriented channels"
+      ],
+      [
+       "4.2",
+       "2014",
+       "Data Length Extension (up to 251 bytes), LE Secure Connections (ECDH), Link Layer privacy"
+      ],
+      [
+       "5.0",
+       "2016",
+       "2M PHY, Coded PHY (long range), extended & periodic advertising, CSA #2, up to +20 dBm"
+      ],
+      [
+       "5.1",
+       "2019",
+       "Direction finding (AoA/AoD), GATT caching, periodic advertising sync transfer (PAST)"
+      ],
+      [
+       "5.2",
+       "2019/20",
+       "Isochronous channels (base of LE Audio), Enhanced ATT (EATT), LE Power Control"
+      ],
+      [
+       "5.3",
+       "2021",
+       "Connection subrating, periodic advertising enhancement, channel classification, terminology update"
+      ],
+      [
+       "5.4",
+       "2023",
+       "Periodic Advertising with Responses (PAwR), Encrypted Advertising Data"
+      ],
+      [
+       "6.0",
+       "2024",
+       "Channel Sounding (secure distance measurement), decision-based advertising filtering"
+      ],
+      [
+       "6.1",
+       "2025",
+       "Randomized RPA update timing (better privacy, controller-driven)"
+      ],
+      [
+       "6.2",
+       "2025",
+       "Much shorter connection intervals (down to 375 µs), Channel Sounding attack detection"
+      ],
+      [
+       "6.3",
+       "2026",
+       "Channel Sounding refinements and interface/efficiency improvements"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Twice a year now",
+     "text": "From 2025 the SIG moved to roughly **two Core releases per year** (6.1 in May 2025, 6.2 in November 2025, 6.3 in May 2026). Releases are smaller and more frequent, which makes 'version number = capability' even less meaningful. The SIG itself asks companies to describe **features** ('supports LE Audio') rather than Core versions."
+    },
+    {
+     "type": "heading",
+     "text": "The four features app developers feel most"
+    },
+    {
+     "type": "text",
+     "text": "**Data Length Extension (DLE, 4.2)** raised the Link Layer payload from 27 to up to 251 bytes, which is a big throughput win. **LE Secure Connections (4.2)** replaced the weak legacy pairing key exchange with elliptic-curve Diffie–Hellman (Module 5).\n\n**2M PHY (5.0)** doubles raw speed. **Extended advertising (5.0)** allows payloads far beyond 31 bytes and multiple advertising sets, but legacy scanners can't see it, which bites Android apps that don't opt in (Module 2 Lesson 6). Module 3 does the throughput math with DLE and 2M together."
+    },
+    {
+     "type": "barchart",
+     "title": "Maximum Link Layer data payload per packet",
+     "caption": "What Data Length Extension changed. Bigger packets mean fewer headers and gaps per byte moved.",
+     "bars": [
+      {
+       "label": "Core 4.0/4.1",
+       "value": 27
+      },
+      {
+       "label": "Core 4.2+ with DLE",
+       "value": 251
+      }
+     ],
+     "unit": "bytes"
+    },
+    {
+     "type": "barchart",
+     "title": "Maximum advertising data",
+     "caption": "Legacy advertising vs extended advertising chains (Bluetooth 5.0).",
+     "bars": [
+      {
+       "label": "Legacy adv packet",
+       "value": 31
+      },
+      {
+       "label": "Legacy + scan response",
+       "value": 62
+      },
+      {
+       "label": "Extended adv (chained)",
+       "value": 1650
+      }
+     ],
+     "unit": "bytes"
+    },
+    {
+     "type": "heading",
+     "text": "The newer headline features"
+    },
+    {
+     "type": "text",
+     "text": "**LE Audio** is built on **isochronous channels** (5.2): time-synchronised streams for audio. It brings the **LC3** codec, multi-stream earbuds, hearing-aid support and **Auracast** broadcast audio. It's spread across many profile specs, not just Core.\n\n**Channel Sounding** (6.0) measures distance between two devices using phase-based ranging and round-trip timing, aiming at roughly **centimetre-to-decimetre accuracy** with security against relay attacks. Think 'digital car key that knows you're really at the door'. 6.2 and 6.3 refine it. Phone support is still arriving (Module 12 Lesson 4).\n\n**PAwR** (5.4) lets one device run thousands of low-power nodes via periodic advertising with response slots. Its poster child is **electronic shelf labels** in supermarkets."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "The big arcs of LE evolution",
+     "caption": "Each arc took several releases to land.",
+     "items": [
+      {
+       "label": "4.x: foundations",
+       "sub": "LE, DLE, Secure Connections"
+      },
+      {
+       "label": "5.0: speed & range",
+       "sub": "2M, Coded, extended adv"
+      },
+      {
+       "label": "5.1–5.4: new uses",
+       "sub": "direction, LE Audio, PAwR"
+      },
+      {
+       "label": "6.x: precision",
+       "sub": "Channel Sounding, privacy, latency"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b01-l5-c1",
+      "type": "single",
+      "question": "Your firmware team upgraded to a 'Bluetooth 5.4' SoC. The app team assumes extended advertising will now be visible on every user's phone. What's the risk?",
+      "options": [
+       "Extended advertising requires Bluetooth 6.0 on the phone",
+       "None. All phones support all 5.x features",
+       "Phones with older controllers, and Android apps scanning with default legacy settings, won't see extended-only advertising",
+       "Extended advertising only works on iOS"
+      ],
+      "answer": [
+       2
+      ],
+      "explanation": "Extended advertising is optional and requires support on both ends. Older phones (Bluetooth 4.x controllers) can't receive it, and on Android you must scan with `setLegacy(false)` (API 26+) to get extended results. Safe firmware often keeps a legacy advertisement alongside. It doesn't need 6.0 and it isn't iOS-only."
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Check features, not version numbers"
+    },
+    {
+     "type": "text",
+     "text": "Because nearly everything is optional, robust apps **detect features at runtime**. Android added a family of checks on `BluetoothAdapter` in **API 26 (Android 8.0)**. On the device side, firmware usually exposes its capabilities through the **LL feature exchange** that happens automatically after connecting, and you'll see it in HCI logs."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Feature checks on Android (API 26+)",
+     "code": "val adapter = context.getSystemService(BluetoothManager::class.java).adapter\n\nval caps = mapOf(\n    \"2M PHY\" to adapter.isLe2MPhySupported,\n    \"Coded PHY\" to adapter.isLeCodedPhySupported,\n    \"Extended advertising\" to adapter.isLeExtendedAdvertisingSupported,\n    \"Periodic advertising\" to adapter.isLePeriodicAdvertisingSupported,\n    \"Max adv data bytes\" to adapter.leMaximumAdvertisingDataLength,\n)\nLog.i(\"BLE\", \"Phone capabilities: $caps\")",
+     "caption": "Log this at app start in your debug builds and in bug reports. It instantly explains many 'works on my phone' issues."
+    },
+    {
+     "type": "order",
+     "title": "Put the features in release order",
+     "prompt": "Oldest first.",
+     "items": [
+      "LE itself (1M PHY, GATT)",
+      "Data Length Extension & LE Secure Connections",
+      "2M PHY & extended advertising",
+      "Isochronous channels (LE Audio foundation)",
+      "Periodic Advertising with Responses",
+      "Channel Sounding"
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Version ↔ headline feature",
+     "pairs": [
+      {
+       "left": "4.2",
+       "right": "Data Length Extension, LE Secure Connections"
+      },
+      {
+       "left": "5.0",
+       "right": "2M and Coded PHY, extended advertising"
+      },
+      {
+       "left": "5.2",
+       "right": "Isochronous channels, EATT"
+      },
+      {
+       "left": "5.4",
+       "right": "PAwR, Encrypted Advertising Data"
+      },
+      {
+       "left": "6.0",
+       "right": "Channel Sounding"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "A customer support ticket says: 'Your app is broken on my phone, it says Bluetooth 5.0 on the box but the long-range mode doesn't work.' How do you reply, and what would you change in the app?",
+     "answer": "Explain that the Coded PHY (long range) is an optional Bluetooth 5 feature, and not every Bluetooth 5 phone implements it. In the app, check `isLeCodedPhySupported()` at runtime, explain the limitation in the UI ('Long range isn't available on this phone'), fall back to 1M, and log the capabilities in diagnostics so support can see them immediately. Don't promise features based on the version number on the box."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**Is DLE on?**' means 'did both sides negotiate long Link Layer packets?'. '**LESC**' or '**SC pairing**' means LE Secure Connections; '**legacy pairing**' is the older 4.0/4.1 method. '**Ext adv**', '**AE**' (advertising extensions) and '**BT5 advertising**' all mean extended advertising. '**CS**' in 2025+ conversations is Channel Sounding. '**ISO**', '**CIS**' and '**BIS**' are LE Audio isochronous streams. And '**it's a 5.3 chip**' is a sentence that should always prompt 'which features?'"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "4.0 introduced LE; 4.2 added DLE and LE Secure Connections; 5.0 added 2M, Coded and extended advertising.",
+      "5.1–5.4 added direction finding, GATT caching, isochronous channels (LE Audio), EATT, PAwR and encrypted advertising data.",
+      "6.0 brought Channel Sounding; 6.1 randomized RPA timing; 6.2 shorter connection intervals; 6.3 more Channel Sounding work.",
+      "Most features are optional: check them at runtime (Android API 26+ adapter methods) instead of trusting the version number.",
+      "Since 2025 the SIG ships Core updates roughly twice a year."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Core Specification",
+     "definition": "The main Bluetooth standard document from the SIG, versioned 4.0, 4.1 … 6.x; defines everything from radio to GAP."
+    },
+    {
+     "term": "Data Length Extension (DLE)",
+     "definition": "Core 4.2 feature allowing Link Layer payloads up to 251 bytes instead of 27."
+    },
+    {
+     "term": "LE Secure Connections",
+     "definition": "Core 4.2 pairing method using elliptic-curve Diffie–Hellman, much stronger than legacy pairing."
+    },
+    {
+     "term": "Extended advertising",
+     "definition": "Core 5.0 advertising scheme using secondary channels for larger payloads and multiple advertising sets."
+    },
+    {
+     "term": "Isochronous channels",
+     "definition": "Core 5.2 time-synchronised data streams (CIS/BIS) that LE Audio is built on."
+    },
+    {
+     "term": "LE Audio",
+     "definition": "The new Bluetooth audio architecture on LE, with the LC3 codec, multi-stream audio and Auracast broadcast."
+    },
+    {
+     "term": "PAwR",
+     "definition": "Periodic Advertising with Responses (5.4): bidirectional, connectionless communication with many low-power nodes."
+    },
+    {
+     "term": "Channel Sounding",
+     "definition": "Core 6.0 feature for secure, precise distance measurement between two Bluetooth LE devices."
+    },
+    {
+     "term": "EATT",
+     "definition": "Enhanced ATT (5.2): multiple parallel ATT bearers over L2CAP channels, instead of one sequential ATT channel."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth Core 5.0 feature overview",
+     "url": "https://www.bluetooth.com/bluetooth-resources/bluetooth-core-5-0-go-faster-go-further/",
+     "kind": "paper",
+     "source": "Bluetooth SIG",
+     "minutes": 25,
+     "note": "The SIG's explainer for 2M, Coded PHY and advertising extensions."
+    },
+    {
+     "title": "Bluetooth Core 5.4 feature overview",
+     "url": "https://www.bluetooth.com/bluetooth-resources/bluetooth-core-specification-version-5-4-technical-overview/",
+     "kind": "paper",
+     "source": "Bluetooth SIG",
+     "minutes": 20,
+     "note": "PAwR and Encrypted Advertising Data explained by the SIG."
+    },
+    {
+     "title": "Bluetooth Core 6.0 feature overview",
+     "url": "https://www.bluetooth.com/core-specification-6-feature-overview/",
+     "kind": "paper",
+     "source": "Bluetooth SIG",
+     "minutes": 25,
+     "note": "Channel Sounding and the other 6.0 features."
+    },
+    {
+     "title": "Bluetooth Core 6.2 feature overview",
+     "url": "https://www.bluetooth.com/bluetooth-resources/bluetooth-core-6-2-feature-overview/",
+     "kind": "paper",
+     "source": "Bluetooth SIG",
+     "minutes": 15,
+     "note": "Shorter connection intervals and Channel Sounding security improvements."
+    },
+    {
+     "title": "Communicating supported Bluetooth functionality",
+     "url": "https://www.bluetooth.com/communicating-supported-bluetooth-functionality/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 5,
+     "note": "Why the SIG asks companies to name features rather than Core versions."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b01-l5-q1",
+     "type": "single",
+     "question": "Which Core version introduced Data Length Extension and LE Secure Connections?",
+     "options": [
+      "4.1",
+      "5.2",
+      "4.2",
+      "5.0"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Both arrived in 4.2 (2014). 4.1 added dual-role and L2CAP CoC; 5.0 added the new PHYs and extended advertising; 5.2 added isochronous channels and EATT."
+    },
+    {
+     "id": "b01-l5-q2",
+     "type": "single",
+     "question": "A colleague says: 'We need LE Audio, so any Bluetooth 5.2 phone will do.' What's the best response?",
+     "options": [
+      "5.2 introduced the isochronous channels LE Audio needs, but LE Audio is optional and also needs OS and profile support, so check actual device support",
+      "Correct, LE Audio is mandatory from 5.2",
+      "LE Audio requires Bluetooth 6.0",
+      "LE Audio runs over Classic BR/EDR, so the LE version doesn't matter"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Isochronous channels (5.2) are the foundation, but LE Audio support is optional and depends on the controller, the OS stack and profile support. It doesn't need 6.0, and it runs on LE, not Classic."
+    },
+    {
+     "id": "b01-l5-q3",
+     "type": "single",
+     "question": "Your app wants to use the 2M PHY for faster firmware updates. What's the right approach on Android?",
+     "options": [
+      "Check the Bluetooth version printed in Settings › About phone",
+      "Check BluetoothAdapter.isLe2MPhySupported() and fall back to 1M if false",
+      "Read Build.VERSION and assume support on Android 8+",
+      "Always request 2M; the stack fails safely if unsupported"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "2M is optional, so use the runtime feature check (API 26+) and fall back. The OS version or the 'Bluetooth 5.x' label doesn't guarantee support. Requesting a PHY the stack can't do may simply be ignored, but your app logic should know what it's actually getting (Module 7 covers `onPhyUpdate`)."
+    },
+    {
+     "id": "b01-l5-q4",
+     "type": "single",
+     "question": "What does Channel Sounding (Core 6.0) primarily add?",
+     "options": [
+      "Longer battery life through shorter advertising",
+      "Audio broadcast to unlimited listeners",
+      "Secure, precise distance measurement between two devices",
+      "Higher data throughput for file transfer"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Channel Sounding is about ranging: measuring distance accurately and securely (relay-attack resistant). Throughput comes from DLE/2M, broadcast audio is Auracast (LE Audio), and battery improvements come from other features."
+    },
+    {
+     "id": "b01-l5-q5",
+     "type": "truefalse",
+     "question": "True or false: a device qualified against Core 6.0 must support Channel Sounding.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. Most Core features, including Channel Sounding, are optional. The version only says which specification the design was qualified against. That's why the SIG asks companies to advertise features, not version numbers."
+    }
+   ]
+  },
+  {
+   "id": "b01-l6",
+   "title": "The BLE ecosystem and jargon map",
+   "subtitle": "The SIG, specs, profiles, qualification, chip vendors, SoCs and modules: who's who and what they mean when they talk.",
+   "minutes": 30,
+   "objectives": [
+    "Explain what the Bluetooth SIG does and how specs, profiles and assigned numbers relate",
+    "Describe qualification and why it matters before a product ships",
+    "Name the main BLE chip vendors and their stacks, and tell an SoC from a module",
+    "Decode common ecosystem jargon in a hardware kickoff meeting"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Your first meeting on a hardware project. Someone says: 'We're going with an nRF54L15 module from a third party so we can reuse their RF certification, we'll pull the services from the GATT Specification Supplement, the company ID is in Assigned Numbers, and qualification goes through Launch Studio before EVT.' Everyone nods.\n\nThis lesson makes sure you nod *and* understand. It's the map of the organisations, documents and parts that surround every BLE product."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "BLE as a city",
+     "text": "The **Bluetooth SIG** is city hall: it writes the building code (specifications) and runs the registry (assigned numbers). **Chip vendors** sell the bricks (SoCs) and pre-built rooms (modules). **Stacks** are the plumbing and wiring. **Qualification** is the building inspection, and **regulatory certification** (FCC, CE) is a separate inspection by the national authorities. Your app is the tenant who just wants the lights to work."
+    },
+    {
+     "type": "heading",
+     "text": "The Bluetooth SIG"
+    },
+    {
+     "type": "text",
+     "text": "The **Bluetooth Special Interest Group** was founded in 1998 by Ericsson, IBM, Intel, Nokia and Toshiba. It's a not-for-profit industry association that **owns the Bluetooth trademark**, **develops the specifications** and runs **qualification**. It has tens of thousands of member companies; basic **Adopter** membership is free, and higher tiers (Associate, Promoter) pay to take part more deeply in specification work.\n\nThe SIG's market reports estimate **over 5 billion Bluetooth devices ship every year**. You don't need to be a member to write a phone app, but your hardware company must be one to ship a Bluetooth product."
+    },
+    {
+     "type": "heading",
+     "text": "Specs, profiles and assigned numbers"
+    },
+    {
+     "type": "text",
+     "text": "The **Core Specification** defines the radio, Link Layer, HCI, L2CAP, ATT, GATT, SMP and GAP: thousands of pages, freely downloadable. On top of it sit **profile and service specifications** that standardise particular use cases: **Heart Rate Profile/Service**, **Battery Service**, **Device Information Service**, **HID over GATT**, **Glucose**, and the LE Audio family.\n\n**Assigned Numbers** is the SIG's registry: 16-bit UUIDs for standard services and characteristics, **company identifiers** (Apple is 0x004C, Nordic 0x0059, Google 0x00E0), advertising data types, appearance values. The **GATT Specification Supplement** defines how standard characteristic values are formatted. Module 4 Lesson 5 shows you how to read them."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "The SIG's document family",
+     "caption": "What people mean when they say 'it's in the spec'.",
+     "root": {
+      "label": "Bluetooth SIG specs",
+      "sub": "free to download",
+      "children": [
+       {
+        "label": "Core Specification",
+        "sub": "PHY up to GAP; versions 4.0 → 6.x",
+        "children": [
+         {
+          "label": "Core Spec Supplement",
+          "sub": "advertising data formats"
+         }
+        ]
+       },
+       {
+        "label": "Profiles & services",
+        "sub": "standard use cases",
+        "children": [
+         {
+          "label": "Heart Rate, Battery",
+          "sub": "classic GATT services"
+         },
+         {
+          "label": "LE Audio specs",
+          "sub": "BAP, CAP, PBP, LC3 …"
+         }
+        ]
+       },
+       {
+        "label": "Assigned Numbers",
+        "sub": "the registry",
+        "children": [
+         {
+          "label": "UUIDs, company IDs",
+          "sub": "AD types, appearance values"
+         },
+         {
+          "label": "GATT Spec Supplement",
+          "sub": "value formats for characteristics"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Qualification vs. certification"
+    },
+    {
+     "type": "text",
+     "text": "**Qualification** is the SIG's process confirming a product conforms to the Bluetooth specifications. It's required to use the Bluetooth name and logo and to ship a Bluetooth product legally under the SIG's license. Members submit the product's design and test evidence (through the SIG's online qualification tools), pay a **declaration fee**, and get a listing. If you build on an already-qualified **stack and controller** (for example a vendor's qualified design), you mostly reference existing qualifications instead of retesting everything.\n\n**Regulatory certification** is different: national radio rules such as **FCC** (USA), **CE/RED** (EU), **ISED** (Canada), **MIC/TELEC** (Japan). These test emissions, not protocol conformance. Module 11 covers both properly."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "SIG qualification",
+      "points": [
+       "Run by the Bluetooth SIG",
+       "Checks conformance to Bluetooth specs",
+       "Required to use the Bluetooth name/logo",
+       "Can reuse qualified stacks/designs",
+       "Costs a declaration fee per product design"
+      ]
+     },
+     "right": {
+      "title": "Regulatory certification",
+      "points": [
+       "Run by national regulators (FCC, CE/RED…)",
+       "Checks radio emissions and safety",
+       "Required to sell any radio product in that market",
+       "Pre-certified modules can simplify it",
+       "Costs lab testing per market"
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Chip vendors, stacks and modules"
+    },
+    {
+     "type": "text",
+     "text": "A **SoC** (system-on-chip) is the silicon: a microcontroller plus a 2.4 GHz radio on one die. A **module** is a small PCB with the SoC, crystal, antenna (or antenna connector), passives and often an RF shield, frequently **pre-certified** for FCC/CE. Startups and low-volume products often choose modules to save RF design and certification effort; high-volume products often design the SoC directly onto their own board to cut cost and size."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Vendor",
+      "Popular BLE silicon",
+      "Typical stack / SDK"
+     ],
+     "rows": [
+      [
+       "Nordic Semiconductor",
+       "nRF52832, nRF52840, nRF5340, nRF54L15",
+       "nRF Connect SDK (Zephyr); older nRF5 SDK with SoftDevice"
+      ],
+      [
+       "Espressif",
+       "ESP32, ESP32-C3, ESP32-C6, ESP32-S3, ESP32-H2",
+       "ESP-IDF with NimBLE or Bluedroid"
+      ],
+      [
+       "Texas Instruments",
+       "CC2340, CC26xx family",
+       "TI SimpleLink SDK"
+      ],
+      [
+       "Silicon Labs",
+       "EFR32BG / xG2x series",
+       "Simplicity SDK (Bluetooth stack)"
+      ],
+      [
+       "Infineon (ex-Cypress)",
+       "AIROC CYW20xxx",
+       "ModusToolbox"
+      ],
+      [
+       "STMicroelectronics",
+       "STM32WB, STM32WBA",
+       "STM32Cube"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Phones are different",
+     "text": "Inside phones, Bluetooth usually lives in a **Wi-Fi/Bluetooth combo chip** or the SoC's connectivity block (Qualcomm FastConnect, Broadcom, MediaTek, Samsung LSI). You don't choose it, you can't update it, and it varies by phone model. That's one root of the 'works on Pixel, fails on brand X' stories in Module 8."
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "The BLE product jargon map",
+     "caption": "Every BLE product touches all of these.",
+     "center": "Your BLE product",
+     "items": [
+      {
+       "label": "Bluetooth SIG",
+       "sub": "specs, trademark, qualification"
+      },
+      {
+       "label": "Chip vendor",
+       "sub": "SoC + SDK + qualified stack"
+      },
+      {
+       "label": "Module maker",
+       "sub": "SoC + antenna, pre-certified"
+      },
+      {
+       "label": "Regulators",
+       "sub": "FCC, CE/RED, ISED, TELEC"
+      },
+      {
+       "label": "Phone platforms",
+       "sub": "Android, iOS stacks and rules"
+      },
+      {
+       "label": "Tools",
+       "sub": "nRF Connect, LightBlue, sniffers"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Tools you'll use from day one",
+     "text": "Install **nRF Connect for Mobile** (Nordic) and **LightBlue** (Punch Through) on your phone today. Both let you scan, inspect advertising data, connect, browse GATT tables and even act as a peripheral. Firmware engineers use them constantly, so they're your shared language. Module 12 covers deeper tools like Wireshark and sniffers."
+    },
+    {
+     "type": "flashcards",
+     "title": "Ecosystem vocabulary",
+     "cards": [
+      {
+       "front": "SIG",
+       "back": "Bluetooth Special Interest Group: owns the specs, trademark and qualification."
+      },
+      {
+       "front": "Assigned Numbers",
+       "back": "SIG registry of UUIDs, company IDs, AD types and more."
+      },
+      {
+       "front": "Qualification",
+       "back": "SIG process proving a product conforms to Bluetooth specs."
+      },
+      {
+       "front": "SoC",
+       "back": "System-on-chip: MCU + radio on one die, e.g. nRF52840."
+      },
+      {
+       "front": "Module",
+       "back": "Ready-made board with SoC + antenna, often pre-certified."
+      },
+      {
+       "front": "Company identifier",
+       "back": "16-bit ID from the SIG used in manufacturer data, e.g. 0x0059 = Nordic."
+      }
+     ]
+    },
+    {
+     "type": "match",
+     "title": "Who do you ask?",
+     "pairs": [
+      {
+       "left": "'Which 16-bit UUID is the Battery Service?'",
+       "right": "Assigned Numbers (SIG)"
+      },
+      {
+       "left": "'Can we legally sell this radio in the EU?'",
+       "right": "Regulatory certification (CE/RED)"
+      },
+      {
+       "left": "'May we put the Bluetooth logo on the box?'",
+       "right": "SIG qualification"
+      },
+      {
+       "left": "'Does this SoC support Coded PHY?'",
+       "right": "Chip vendor datasheet"
+      },
+      {
+       "left": "'Why does scanning stop when the screen is off?'",
+       "right": "Phone platform (Android) rules"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b01-l6-c1",
+      "type": "single",
+      "question": "Your startup plans to use a pre-certified BLE module. A colleague concludes: 'Great, so we don't need to do anything for Bluetooth qualification or FCC.' What's the most accurate reply?",
+      "options": [
+       "A module can simplify both (reusing its qualified design and modular radio approval), but the end product still needs its own qualification listing and must meet regulatory rules",
+       "Correct, modules remove all paperwork",
+       "Qualification is only needed for Classic Bluetooth products",
+       "Modules only help with qualification, never with FCC"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Modules help a lot: their qualified designs and modular radio approvals can be referenced. But your end product still needs a SIG qualification listing (with a declaration fee), and you must follow the module's regulatory conditions (labelling, antenna rules, sometimes extra testing). Qualification applies to LE products too."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "Write the one-paragraph 'jargon decoder' you'd send to a new Android teammate after the kickoff sentence at the start of this lesson.",
+     "answer": "'We'll use a ready-made board (module) based on Nordic's nRF54L15 chip; because that module already passed radio certification (FCC/CE), we save lab time and cost. For our data we'll reuse standard characteristic formats defined by the Bluetooth SIG (GATT Specification Supplement). Our manufacturer data in advertising starts with our 16-bit company ID, which the SIG assigns (Assigned Numbers). Before the first engineering validation build (EVT) we'll register the product with the SIG's qualification process so we can legally call it Bluetooth.' If you can write that, you've got the map."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**Is it pre-cert?**' asks whether a module already has FCC/CE modular approval. '**What's our QDID / Declaration ID?**' refers to the SIG qualification listing. '**NCS**' is the nRF Connect SDK; '**SoftDevice**' is Nordic's legacy stack; '**NimBLE**' is the lightweight host used on ESP32 and others. '**EVT / DVT / PVT**' are hardware build phases (engineering, design, production validation). '**DK**' means development kit, as in 'flash it onto the DK'."
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "The Bluetooth SIG writes the specs, owns the trademark, maintains Assigned Numbers and runs qualification.",
+      "Core spec = the stack; profile/service specs = standard use cases; Assigned Numbers = the registry of UUIDs and IDs.",
+      "SIG qualification (protocol conformance) is separate from regulatory certification (FCC, CE/RED…).",
+      "SoC = radio + MCU silicon; module = SoC + antenna on a small pre-certified board.",
+      "Main BLE vendors: Nordic, Espressif, TI, Silicon Labs, Infineon, ST. Phones use combo chips you don't control."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Bluetooth SIG",
+     "definition": "Not-for-profit industry body (founded 1998) that owns the Bluetooth trademark and specifications."
+    },
+    {
+     "term": "Profile",
+     "definition": "A specification describing how to use Bluetooth for a specific use case, e.g. Heart Rate Profile."
+    },
+    {
+     "term": "Assigned Numbers",
+     "definition": "The SIG's registry of identifiers: UUIDs, company IDs, AD types, appearance values."
+    },
+    {
+     "term": "Company identifier",
+     "definition": "16-bit ID assigned by the SIG to a company, used at the start of manufacturer-specific data."
+    },
+    {
+     "term": "Qualification",
+     "definition": "The SIG process that confirms a product conforms to Bluetooth specs; required to use the trademark."
+    },
+    {
+     "term": "Regulatory certification",
+     "definition": "National approval of a radio product's emissions (e.g. FCC, CE/RED)."
+    },
+    {
+     "term": "SoC",
+     "definition": "System-on-chip combining a microcontroller and radio, e.g. nRF52840 or ESP32-C3."
+    },
+    {
+     "term": "Module",
+     "definition": "A small pre-built board containing an SoC, antenna and support parts, often pre-certified."
+    },
+    {
+     "term": "nRF Connect SDK",
+     "definition": "Nordic's Zephyr-based software development kit for its Bluetooth chips."
+    },
+    {
+     "term": "NimBLE",
+     "definition": "Open-source lightweight Bluetooth LE host stack (Apache Mynewt), used in ESP-IDF and elsewhere."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Origin of the name and SIG history",
+     "url": "https://www.bluetooth.com/about-us/bluetooth-origin/",
+     "kind": "article",
+     "source": "Bluetooth SIG",
+     "minutes": 5,
+     "note": "Who founded the SIG and why it's called Bluetooth."
+    },
+    {
+     "title": "Assigned Numbers",
+     "url": "https://www.bluetooth.com/specifications/assigned-numbers/",
+     "kind": "docs",
+     "source": "Bluetooth SIG",
+     "minutes": 15,
+     "note": "Bookmark this: UUIDs, company identifiers and AD types live here."
+    },
+    {
+     "title": "Qualify your product",
+     "url": "https://www.bluetooth.com/develop-with-bluetooth/qualify/",
+     "kind": "docs",
+     "source": "Bluetooth SIG",
+     "minutes": 15,
+     "note": "The SIG's overview of the qualification process."
+    },
+    {
+     "title": "Specifications and documents",
+     "url": "https://www.bluetooth.com/specifications/specs/",
+     "kind": "docs",
+     "source": "Bluetooth SIG",
+     "minutes": 10,
+     "note": "Browse the Core Specification and every profile/service spec."
+    },
+    {
+     "title": "Bluetooth Low Energy (BLE): A Complete Guide",
+     "url": "https://novelbits.io/bluetooth-low-energy-ble-complete-guide/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 30,
+     "note": "A broad tour of the BLE world from a well-known BLE educator."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b01-l6-q1",
+     "type": "single",
+     "question": "Where do you look up which company owns manufacturer ID 0x004C in advertising data?",
+     "options": [
+      "The SIG's Assigned Numbers (company identifiers)",
+      "The Core Specification, Vol 6",
+      "The FCC database",
+      "The chip vendor's datasheet"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Company identifiers are registered in the SIG's Assigned Numbers. (0x004C is Apple.) The Core Spec defines the manufacturer data format but not the list; the FCC database is about radio approvals."
+    },
+    {
+     "id": "b01-l6-q2",
+     "type": "single",
+     "question": "What's the main difference between an SoC and a module?",
+     "options": [
+      "A module has no radio",
+      "A module is always more power efficient",
+      "An SoC can only run Classic Bluetooth",
+      "An SoC is just the chip; a module is a small board with the SoC, antenna and support parts, often pre-certified"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "The SoC is the silicon. A module packages it with antenna, crystal and passives, often with modular regulatory approval. Power efficiency comes from the SoC, and modern SoCs absolutely do LE."
+    },
+    {
+     "id": "b01-l6-q3",
+     "type": "single",
+     "question": "Which statement about qualification is correct?",
+     "options": [
+      "It's the same thing as FCC certification",
+      "It's only required for Classic Bluetooth products",
+      "Only chip vendors need it, never end products",
+      "It's the SIG process confirming spec conformance, required to use the Bluetooth trademark"
+     ],
+     "answer": [
+      3
+     ],
+     "explanation": "SIG qualification applies to LE and Classic, is separate from regulatory approval like FCC, and end products need their own listing (often referencing qualified components)."
+    },
+    {
+     "id": "b01-l6-q4",
+     "type": "single",
+     "question": "A firmware engineer says: 'We're on NCS with Zephyr.' What are they using?",
+     "options": [
+      "Apple's Core Bluetooth",
+      "The Linux BlueZ stack",
+      "Nordic's nRF Connect SDK, built on the Zephyr RTOS",
+      "Espressif's ESP-IDF"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "NCS is the nRF Connect SDK from Nordic, based on Zephyr. ESP-IDF is Espressif's framework (often with NimBLE), Core Bluetooth is Apple's app framework, BlueZ is Linux."
+    },
+    {
+     "id": "b01-l6-q5",
+     "type": "single",
+     "question": "Why might the same app behave differently on two Android phones running the same Android version?",
+     "options": [
+      "Android apps can't use Bluetooth consistently",
+      "The SIG certifies each phone with different rules",
+      "Phones use different Bluetooth controllers (combo chips) and firmware, plus OEM stack changes",
+      "Bluetooth behaviour depends only on the app's targetSdk"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Phones ship different Bluetooth chips (Qualcomm, Broadcom, MediaTek, Samsung LSI), different controller firmware, and OEM modifications. That variability is the root of much of Module 8. targetSdk matters for permissions, but not for radio behaviour."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Bluetooth Low Energy: The Big Picture",
+  "description": "15 questions across all six lessons: Classic vs LE, the radio, the stack, roles, versions and the ecosystem.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "b01-cp-q1",
+    "type": "single",
+    "question": "Which statement about Bluetooth Classic and Bluetooth Low Energy is correct?",
+    "options": [
+     "Classic is only used by Android, LE only by iOS",
+     "They share the 2.4 GHz band but use different channels, packets and protocols, so a Classic-only device can't talk to an LE-only device",
+     "BLE is a newer version of Classic and fully compatible with it",
+     "LE uses 79 channels, Classic uses 40"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Classic (BR/EDR) and LE are siblings in one spec, not versions of each other. They're incompatible over the air. Classic uses 79 × 1 MHz channels; LE uses 40 × 2 MHz. Both platforms support both."
+   },
+   {
+    "id": "b01-cp-q2",
+    "type": "single",
+    "question": "A wearable averages 100 µA on a 225 mAh battery. After a firmware fix it averages 25 µA. Roughly how does battery life change?",
+    "options": [
+     "From about 3 months to about 1 year",
+     "From about 1 year to about 4 years",
+     "It doesn't change; peak current is what matters",
+     "From about 3 days to about 12 days"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "225 mAh / 0.1 mA = 2,250 h ≈ 94 days; 225 / 0.025 = 9,000 h ≈ 375 days. Average current, not peak current, determines battery life for duty-cycled BLE devices."
+   },
+   {
+    "id": "b01-cp-q3",
+    "type": "single",
+    "question": "Which are the three primary advertising channels and why were they placed where they are?",
+    "options": [
+     "37, 38, 39 (2402, 2426, 2480 MHz), placed to avoid the centres of the common Wi-Fi channels 1, 6 and 11",
+     "Any three channels chosen randomly per device",
+     "0, 1, 2, because they are the lowest frequencies",
+     "37, 38, 39, chosen because they carry the most data"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Channels 37, 38 and 39 sit at 2402, 2426 and 2480 MHz, away from the centres of Wi-Fi channels 1, 6 and 11. They're for discovery, not bulk data, and they're fixed by the spec."
+   },
+   {
+    "id": "b01-cp-q4",
+    "type": "single",
+    "question": "Which PHY gives the longest range, and at what cost?",
+    "options": [
+     "LE Coded S=8; costs data rate (125 kbit/s) and longer airtime per packet",
+     "BR/EDR; costs pairing time",
+     "LE 1M; costs compatibility",
+     "LE 2M; costs more power"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Coded S=8 adds error correction and bit repetition, improving sensitivity at the cost of an 8× lower data rate than 1M and longer packets on air. 2M has slightly *less* range than 1M."
+   },
+   {
+    "id": "b01-cp-q5",
+    "type": "single",
+    "question": "During a test the RSSI changes from −52 dBm to −72 dBm. What does that mean?",
+    "options": [
+     "The signal got 100× weaker in power terms",
+     "The signal got stronger",
+     "The signal got 20% weaker",
+     "The device moved exactly 20 metres away"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "20 dB is a factor of 100 in power (10 dB = 10×). RSSI is logarithmic, so you can't read it as a percentage, and it doesn't map to an exact distance, especially indoors."
+   },
+   {
+    "id": "b01-cp-q6",
+    "type": "multi",
+    "question": "Which layers form the Host part of the BLE stack? (Select all that apply.)",
+    "options": [
+     "SMP",
+     "L2CAP",
+     "PHY",
+     "Link Layer",
+     "ATT/GATT"
+    ],
+    "answer": [
+     0,
+     1,
+     4
+    ],
+    "explanation": "The host includes L2CAP, ATT, GATT, SMP and GAP. The Link Layer and PHY form the controller, with HCI between the two halves."
+   },
+   {
+    "id": "b01-cp-q7",
+    "type": "single",
+    "question": "A trace shows 'L2CAP CID 0x0006'. What kind of traffic is that?",
+    "options": [
+     "Security Manager (pairing) traffic",
+     "LE signalling such as connection parameter updates",
+     "Advertising data",
+     "ATT reads and writes"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "CID 0x0006 is SMP. 0x0004 is ATT and 0x0005 is LE signalling. Advertising isn't carried over L2CAP at all; it's a Link Layer function."
+   },
+   {
+    "id": "b01-cp-q8",
+    "type": "single",
+    "question": "Why does a problem in Android's Bluetooth host stack often affect all apps at once?",
+    "options": [
+     "Because each app has its own controller",
+     "Because the host stack runs in a shared system process, not inside your app",
+     "Because Android has no host stack",
+     "Because HCI is implemented in each app"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "On Android the host runs in the Bluetooth system process and is shared by every app; apps reach it via Binder APIs. If it gets into a bad state, everyone suffers, and toggling Bluetooth sometimes 'fixes' it for all apps."
+   },
+   {
+    "id": "b01-cp-q9",
+    "type": "single",
+    "question": "An iPhone shows notifications on a third-party watch via ANCS. Which description is right?",
+    "options": [
+     "Both are broadcasters",
+     "The watch is an observer and never connects",
+     "iPhone: central + GATT server; watch: peripheral + GATT client",
+     "Watch: central + GATT server; iPhone: peripheral + client"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "With ANCS, the watch advertises and the iPhone connects (iPhone = central). The iPhone hosts the ANCS GATT server, and the watch is the client subscribing to it. This is the classic proof that GAP and GATT roles are independent."
+   },
+   {
+    "id": "b01-cp-q10",
+    "type": "single",
+    "question": "Which GAP role fits a retail beacon that only broadcasts an ID and never accepts connections?",
+    "options": [
+     "Broadcaster",
+     "Observer",
+     "Central",
+     "Peripheral"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "A device that only sends advertising without accepting connections is a broadcaster. Phones reading those beacons act as observers."
+   },
+   {
+    "id": "b01-cp-q11",
+    "type": "single",
+    "question": "Which pair of features arrived together in Bluetooth 5.0?",
+    "options": [
+     "Channel Sounding and randomized RPA",
+     "Data Length Extension and LE Secure Connections",
+     "2M PHY and extended advertising",
+     "Isochronous channels and EATT"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "5.0 brought 2M and Coded PHYs, extended and periodic advertising, and CSA #2. DLE/LESC were 4.2, isochronous channels/EATT 5.2, Channel Sounding 6.0, randomized RPA timing 6.1."
+   },
+   {
+    "id": "b01-cp-q12",
+    "type": "single",
+    "question": "Your product manager wants to print 'Bluetooth 6.0 – precise distance finding' on the box because the chip is 6.0-qualified. What should you check first?",
+    "options": [
+     "Nothing; 6.0 guarantees Channel Sounding",
+     "Whether the chip and the target phones actually implement the optional Channel Sounding feature",
+     "Whether the product uses the Coded PHY",
+     "Whether the phone runs Android 6.0"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Channel Sounding is optional, and both ends must support it. A 6.0 qualification only means the design was qualified against that spec version. The SIG also recommends describing features, not version numbers. Android 6.0 is an OS version, unrelated."
+   },
+   {
+    "id": "b01-cp-q13",
+    "type": "multi",
+    "question": "Which statements about the Bluetooth ecosystem are correct? (Select all that apply.)",
+    "options": [
+     "A pre-certified module can simplify regulatory approval",
+     "SIG qualification and FCC/CE certification are the same process",
+     "Every Bluetooth end product needs a SIG qualification listing",
+     "The SIG maintains Assigned Numbers, including company identifiers"
+    ],
+    "answer": [
+     0,
+     2,
+     3
+    ],
+    "explanation": "Assigned Numbers is the SIG's registry; modules with modular approval simplify regulatory work; and end products need their own SIG listing (often referencing qualified components). Qualification (spec conformance) and regulatory certification (radio emissions) are different processes run by different bodies."
+   },
+   {
+    "id": "b01-cp-q14",
+    "type": "single",
+    "question": "On Android, which call tells you at runtime whether the phone can receive extended advertising?",
+    "options": [
+     "BluetoothGatt.requestMtu()",
+     "PackageManager.FEATURE_BLUETOOTH",
+     "Build.VERSION.SDK_INT >= 26",
+     "BluetoothAdapter.isLeExtendedAdvertisingSupported()"
+    ],
+    "answer": [
+     3
+    ],
+    "explanation": "`isLeExtendedAdvertisingSupported()` (API 26+) reports controller support. The SDK level alone doesn't guarantee hardware support; FEATURE_BLUETOOTH is about Classic Bluetooth presence; requestMtu is a GATT operation."
+   },
+   {
+    "id": "b01-cp-q15",
+    "type": "single",
+    "question": "A teammate hears 'we're using an ESP32-C3 with NimBLE' and asks what that means. Best answer?",
+    "options": [
+     "An Espressif SoC running the lightweight open-source NimBLE host stack",
+     "A Bluetooth Classic-only module",
+     "A Nordic chip with the SoftDevice stack",
+     "An Android phone's combo chip"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "The ESP32-C3 is an Espressif SoC with BLE; NimBLE is the Apache open-source LE host stack that ESP-IDF offers (alongside Bluedroid). SoftDevice is Nordic's legacy stack."
+   }
+  ]
+ }
+}

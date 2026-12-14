@@ -1,0 +1,3108 @@
+{
+ "id": "b08",
+ "number": 8,
+ "title": "Android Known Errors & Fragmentation",
+ "subtitle": "133, status codes, OEM quirks, version changes and the defensive habits that tame them",
+ "description": "You'll diagnose GATT 133 and every common status code from logcat, separate real manufacturer quirks from folklore, know which Android versions changed BLE behaviour, keep long-lived connections alive despite battery optimisation, and ship with a defensive checklist.",
+ "icon": "🐞",
+ "color": "#F43F5E",
+ "lessons": [
+  {
+   "id": "b08-l1",
+   "title": "GATT Status 133 Demystified",
+   "subtitle": "The most famous number in Android BLE is a shrug, not a diagnosis. Here's how to make it talk.",
+   "minutes": 30,
+   "objectives": [
+    "Explain what status 133 (`GATT_ERROR`, 0x85) is and why it says so little",
+    "Use timing and context to tell the common causes of 133 apart",
+    "Apply the battle-tested fixes, and know which ones are folklore",
+    "Write a retry policy that helps instead of making things worse"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Every Android BLE team has had this stand-up: 'Connections are failing in the field. **We got a 133 again.**' Somebody pastes a Stack Overflow link from 2014. Somebody else suggests 'just add a delay'. A week later nobody knows whether it's fixed.\n\nStatus 133 is real, it's common, and it's frustrating because it **isn't a cause**. It's Android's generic 'something went wrong'. This lesson turns it from a mystery into a short checklist."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The check-engine light",
+     "text": "133 is your car's check-engine light. It tells you *something* failed, not whether it's the oil, a sensor or a loose petrol cap. A good mechanic doesn't stare at the light. They ask **when** it came on, **what you were doing**, and **what changed recently**. That's exactly how you debug 133."
+    },
+    {
+     "type": "heading",
+     "text": "What 133 actually is"
+    },
+    {
+     "type": "text",
+     "text": "In the AOSP stack's `gatt_api.h`, `GATT_ERROR = 0x85`, which is 133 in decimal. It sits among the stack's internal status codes (0x80-0x93), next to siblings such as `GATT_NO_RESOURCES` (0x80), `GATT_INTERNAL_ERROR` (0x81), `GATT_BUSY` (0x84) and `GATT_CONNECTION_TIMEOUT` (0x93). It's not exposed as a public constant in `BluetoothGatt`, which is part of why it feels mysterious.\n\nYou'll see it mostly in `onConnectionStateChange(status = 133, newState = STATE_DISCONNECTED)`, a failed connection attempt. Less often it shows up in an operation callback."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "What 133 looks like in logcat",
+     "code": "D BluetoothGatt: connect() - device: XX:XX:XX:XX:3F:A1, auto: false\nD BluetoothGatt: registerApp()\nD BluetoothGatt: onClientRegistered() - status=0 clientIf=7\n   ... ~30 seconds later ...\nD BluetoothGatt: onClientConnectionState() - status=133 clientIf=7\n                 connected=false device=XX:XX:XX:XX:3F:A1",
+     "caption": "Format simplified; it varies by Android version, and recent versions anonymise most of the address. The gap between the connect and the status line is your best clue."
+    },
+    {
+     "type": "heading",
+     "text": "The usual suspects"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Cause",
+      "How it looks",
+      "Typical fix"
+     ],
+     "rows": [
+      [
+       "Direct-connect timeout: device gone, asleep, not connectable, or already connected to another central",
+       "133 arrives about 30 s after `connectGatt`; Android 15+ may report 147 instead",
+       "Scan first to confirm it's advertising connectably, then retry; check whether another phone holds the link"
+      ],
+      [
+       "Leaked or too many GATT clients",
+       "133 (or registration failure) arrives almost immediately; gets worse over app lifetime",
+       "`close()` every failed or finished BluetoothGatt; one object per device"
+      ],
+      [
+       "Reconnecting too fast after a disconnect or close",
+       "Immediate 133 right after a previous session ended",
+       "Wait for the disconnect callback, close, then a short pause before reconnecting"
+      ],
+      [
+       "Wrong transport for a dual-mode device",
+       "Fails on some phones, works on others",
+       "Always pass `TRANSPORT_LE`"
+      ],
+      [
+       "Link couldn't be established (radio, interference, firmware)",
+       "Fails within a second or two; older stacks map HCI 0x3E to 133",
+       "Retry with backoff; check firmware connection handling and antenna"
+      ],
+      [
+       "Bond or key mismatch (device was reset)",
+       "Connects, then drops with an error around encryption",
+       "Detect bond loss; ask the user to re-pair (Module 5)"
+      ]
+     ]
+    },
+    {
+     "type": "barchart",
+     "title": "When does the 133 arrive? (typical)",
+     "caption": "Illustrative timings, not measurements. Timing is the fastest way to tell causes apart: about 30 s means a timeout, near-instant means the phone's own state.",
+     "bars": [
+      {
+       "label": "Leaked clients / stack busy",
+       "value": 0.1
+      },
+      {
+       "label": "Too-fast reconnect",
+       "value": 0.3
+      },
+      {
+       "label": "Failed to establish",
+       "value": 1.5
+      },
+      {
+       "label": "Direct-connect timeout",
+       "value": 30
+      }
+     ],
+     "unit": "s"
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "133 triage by timing",
+     "caption": "Start with the clock, then look at context.",
+     "root": {
+      "label": "Status 133",
+      "sub": "onConnectionStateChange",
+      "children": [
+       {
+        "label": "Immediate (< 1 s)",
+        "sub": "the phone refused",
+        "children": [
+         {
+          "label": "Leaked clients?",
+          "sub": "count open BluetoothGatt objects"
+         },
+         {
+          "label": "Just disconnected?",
+          "sub": "wait + close before retry"
+         }
+        ]
+       },
+       {
+        "label": "A few seconds",
+        "sub": "link attempt failed",
+        "children": [
+         {
+          "label": "Radio or firmware",
+          "sub": "retry with backoff, sniff"
+         },
+         {
+          "label": "Bond mismatch?",
+          "sub": "check bond state, re-pair"
+         }
+        ]
+       },
+       {
+        "label": "About 30 s",
+        "sub": "direct-connect timeout",
+        "children": [
+         {
+          "label": "Not advertising?",
+          "sub": "scan to confirm"
+         },
+         {
+          "label": "Held by another central?",
+          "sub": "check the other phone"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "Battle-tested fixes, ranked"
+    },
+    {
+     "type": "steps",
+     "title": "What actually helps",
+     "steps": [
+      {
+       "title": "1. Close what you open",
+       "text": "On any non-zero status with `STATE_DISCONNECTED`, call `close()`. Never call `connectGatt` again without closing the old object. This alone fixes a large share of field 133s."
+      },
+      {
+       "title": "2. One BluetoothGatt per device",
+       "text": "Keep a map from device address to connection. Retries reuse or replace the entry, never add to it."
+      },
+      {
+       "title": "3. Always use TRANSPORT_LE",
+       "text": "It removes a whole class of dual-mode failures."
+      },
+      {
+       "title": "4. Retry with backoff, but only a few times",
+       "text": "Two or three direct attempts with growing delays, then fall back to a scan or a background connect. Endless tight loops make it worse."
+      },
+      {
+       "title": "5. Confirm the device is there",
+       "text": "A short filtered scan before connecting tells you whether it's advertising connectably right now."
+      },
+      {
+       "title": "6. Stop scanning before connecting",
+       "text": "Widely recommended (Punch Through and others), because some controllers handle scanning and initiating together poorly. Cheap insurance, even if not every phone needs it."
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Folklore check",
+     "text": "Some 133 'fixes' are folklore: plausible, sometimes helpful, never proven in general.\n\n**'Connect from the main thread.'** Reported for some older Samsung models (Martijn van Welie mentions it). Harmless to try; not a universal rule.\n\n**'Add a 600 ms delay.'** Delays between close and reconnect do help with races, but the magic number is device-specific. Make it configurable.\n\n**'Toggle Bluetooth programmatically.'** Since Android 13, `BluetoothAdapter.enable()`/`disable()` are deprecated and don't work for apps targeting API 33+. At most you can ask the user.\n\n**'Call refresh() on every 133.'** Only helps if the cache is involved, which is rare for connection failures."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Bounded retry with backoff",
+     "code": "suspend fun connectWithRetry(device: BluetoothDevice, attempts: Int = 3): BluetoothGatt? {\n    repeat(attempts) { i ->\n        val result = connectOnce(device) // suspends; closes the gatt itself on failure\n        if (result is ConnectResult.Connected) return result.gatt\n        log.w(\"connect attempt ${i + 1} failed: status=${result.status}\")\n        if (result.status == 133 && result.elapsedMs > 25_000) {\n            // timed out: probably not advertising; scanning beats blind retries\n            if (!quickScanFinds(device)) return null\n        }\n        delay(1_000L shl i) // 1 s, 2 s, 4 s\n    }\n    return null\n}",
+     "caption": "Sketch: connectOnce wraps connectGatt + onConnectionStateChange and always closes on failure."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b08-l1-c1",
+      "type": "single",
+      "question": "Field logs show 133 arriving about 30 seconds after `connectGatt(…, autoConnect = false, …)`, mostly at night. What's the best first hypothesis?",
+      "options": [
+       "The device isn't advertising connectably then (asleep, out of range or connected to another phone), so the direct connect timed out",
+       "The app leaks GATT clients",
+       "The MTU request failed",
+       "The app is using TRANSPORT_LE"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "About 30 s matches AOSP's direct-connect timer. That points to the device not being reachable or connectable. Leaked clients cause near-immediate failures, MTU happens after connecting, and TRANSPORT_LE is the right choice."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Triage a 133 report",
+     "prompt": "Put the investigation steps in a sensible order.",
+     "items": [
+      "Note how long after connectGatt the 133 arrived",
+      "Check whether the app closed earlier BluetoothGatt objects",
+      "Confirm with a scan that the device was advertising connectably",
+      "Check bond state and whether the device was reset",
+      "Capture a btsnoop HCI log for the failing case (Module 12)"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "A teammate proposes: 'On 133, retry immediately, forever, until it connects.' What could go wrong, and what would you do instead?",
+     "answer": "Tight infinite retries create new clients if anyone forgets `close()`, keep the radio busy, drain the battery, and fight the stack while it's cleaning up the previous attempt. If the device simply isn't there, they can never succeed. Instead: close on every failure, retry a few times with growing delays, use the elapsed time to classify the failure, scan to confirm presence after a timeout-like failure, and fall back to a background connection or a user-visible 'device not found' state."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**We got a 133**' = a connection failed for an unknown reason. '**Classic 133**' usually means the 30-second timeout variant. '**Did you close the gatt?**' is the reflex answer. '**133 hell**' is what people call a week of chasing it. '**It's a 0x85**' is the same thing said by someone who reads hex. On DevZone and Stack Overflow, '**it's a phone issue, not your firmware**' is said far too often and should be checked with a sniffer before anyone believes it."
+    },
+    {
+     "type": "flashcards",
+     "title": "133 flashcards",
+     "cards": [
+      {
+       "front": "133 in hex and name",
+       "back": "0x85, `GATT_ERROR`: a generic failure in AOSP's `gatt_api.h`."
+      },
+      {
+       "front": "133 after about 30 s",
+       "back": "Most likely the direct-connect timeout. Device absent, asleep or not connectable."
+      },
+      {
+       "front": "133 immediately",
+       "back": "Most likely phone-side state: leaked clients, too-fast reconnect, busy stack."
+      },
+      {
+       "front": "Single most effective habit",
+       "back": "Call `close()` on every failed or finished BluetoothGatt."
+      },
+      {
+       "front": "Can apps toggle Bluetooth to recover (target 33+)?",
+       "back": "No. `enable()`/`disable()` are deprecated and don't work; ask the user instead."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "133 = 0x85 = `GATT_ERROR`, a generic code, not a cause.",
+      "Timing is the best first clue: about 30 s means timeout, near-instant means phone-side state.",
+      "Close on every failure, keep one BluetoothGatt per device, use TRANSPORT_LE.",
+      "Retry a few times with backoff; scan to confirm presence; don't loop forever.",
+      "Label folklore as folklore: main-thread connects, magic delays and programmatic BT toggles."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "GATT_ERROR (133)",
+     "definition": "AOSP stack status 0x85: a generic GATT failure, most often seen when a connection attempt fails."
+    },
+    {
+     "term": "gatt_api.h",
+     "definition": "AOSP header that defines the Bluetooth stack's GATT status codes and disconnect reasons."
+    },
+    {
+     "term": "Direct-connect timeout",
+     "definition": "AOSP's 30-second limit on an `autoConnect = false` connection attempt."
+    },
+    {
+     "term": "GATT_CONNECTION_TIMEOUT (147)",
+     "definition": "Public status 0x93 added in Android 15 for a connection attempt that timed out."
+    },
+    {
+     "term": "Backoff",
+     "definition": "Waiting progressively longer between retries to avoid hammering the stack and the radio."
+    },
+    {
+     "term": "Folklore fix",
+     "definition": "A widely shared workaround that sometimes helps but has no general proof or documented basis."
+    },
+    {
+     "term": "btsnoop HCI log",
+     "definition": "A capture of all HCI traffic between Android's host stack and the controller; the ground truth for debugging (Module 12)."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Making Android BLE work — part 2",
+     "url": "https://medium.com/@martijn.van.welie/making-android-ble-work-part-2-47a3cdaade07",
+     "kind": "article",
+     "source": "Martijn van Welie",
+     "minutes": 20,
+     "note": "The best-known explanation of 133, timeouts and connection handling."
+    },
+    {
+     "title": "AOSP gatt_api.h",
+     "url": "https://android.googlesource.com/platform/packages/modules/Bluetooth/+/refs/heads/main/system/stack/include/gatt_api.h",
+     "kind": "docs",
+     "source": "Android Open Source Project",
+     "minutes": 10,
+     "note": "See GATT_ERROR = 0x85 and its siblings in the source."
+    },
+    {
+     "title": "4 Tips to Make Android BLE Actually Work",
+     "url": "https://punchthrough.com/android-ble-development-tips/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 12,
+     "note": "Practical connection-reliability tips from a BLE consultancy."
+    },
+    {
+     "title": "Verify and debug Bluetooth",
+     "url": "https://source.android.com/docs/core/connect/bluetooth/verifying_debugging",
+     "kind": "docs",
+     "source": "Android Open Source Project",
+     "minutes": 10,
+     "note": "How to capture HCI logs and bug reports when a 133 needs real evidence."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b08-l1-q1",
+     "type": "single",
+     "question": "What does status 133 tell you, strictly speaking?",
+     "options": [
+      "That a GATT operation or connection failed with the stack's generic GATT_ERROR (0x85)",
+      "That the peripheral's battery is low",
+      "That the user denied the BLUETOOTH_CONNECT permission",
+      "That the MTU exchange failed"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "133 is the stack's generic error. Its causes vary, which is why it needs context. Permissions produce SecurityExceptions or specific status codes, and MTU failures are reported in onMtuChanged."
+    },
+    {
+     "id": "b08-l1-q2",
+     "type": "single",
+     "question": "A connect attempt fails with 133 within 100 ms, and the app has been running for hours with many reconnects. What do you check first?",
+     "options": [
+      "Whether old BluetoothGatt objects were closed, since leaked clients make new attempts fail immediately",
+      "The peripheral's advertising interval",
+      "Whether the device supports 2M PHY",
+      "The CCCD value"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Instant failures point to phone-side state, and leaked clients are the classic one in long-running apps. Advertising interval affects timeouts, not instant failures, and PHY and CCCD come into play after connecting."
+    },
+    {
+     "id": "b08-l1-q3",
+     "type": "multi",
+     "question": "Which are genuinely recommended practices against 133? (Choose all that apply.)",
+     "options": [
+      "Close every failed BluetoothGatt",
+      "Use TRANSPORT_LE",
+      "Retry a few times with growing delays",
+      "Toggle Bluetooth programmatically with `BluetoothAdapter.disable()` on API 33+ targets"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Closing, forcing LE and bounded backoff are standard advice. `enable()`/`disable()` are deprecated since Android 13 and don't work for apps targeting API 33+."
+    },
+    {
+     "id": "b08-l1-q4",
+     "type": "truefalse",
+     "question": "'Always connect from the main thread' is a documented Android requirement that fixes 133 on all devices.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "It's folklore that originated from reports on some older Samsung models. Android doesn't document such a requirement. Trying it is harmless, but it's not a universal fix."
+    },
+    {
+     "id": "b08-l1-q5",
+     "type": "single",
+     "question": "Your app targets an Android 15 device. A direct connection to an absent device fails after about 30 s. Which statuses might you see, depending on the stack build?",
+     "options": [
+      "133 on older behaviour, or 147 (GATT_CONNECTION_TIMEOUT) where the new code is used",
+      "Only 0, because timeouts aren't errors",
+      "Only 8, the supervision timeout",
+      "201, because the stack was busy"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Historically the direct-connect timeout surfaced as 133. Android 15 added the public constant 147 for this case. Status 8 is a supervision timeout on an *established* link, and 201 is an API 33 write return code."
+    }
+   ]
+  },
+  {
+   "id": "b08-l2",
+   "title": "The Status-Code Field Guide",
+   "subtitle": "Same integer, different meaning: decode Android's status codes and scan errors like a pro.",
+   "minutes": 30,
+   "objectives": [
+    "Tell apart the three families of status codes Android hands you",
+    "Explain the common connection codes (8, 19, 22, 34, 62) and what to do about each",
+    "Explain operation codes (5, 15, 13, 3, 133, 257…) and the API 33 return codes",
+    "Diagnose ScanCallback errors and silent scan throttling from logcat"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "A bug report: 'Disconnects with status 8.' Another: 'Read fails with status 8.' Same number, so same bug?\n\nNo. In `onConnectionStateChange`, 8 means the **link timed out**. In `onCharacteristicRead`, 8 means **insufficient authorization**. Android hands you a bare `int` from three different code families, and the callback it arrives in tells you which family you're looking at. This lesson is the field guide you'll keep open next to logcat."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Area codes",
+     "text": "A phone number like '22' means nothing until you know the area code. In Android BLE the 'area code' is **which callback** delivered the number. `onConnectionStateChange` speaks the HCI disconnect-reason dialect. The read and write callbacks speak ATT error codes plus Android's own extensions."
+    },
+    {
+     "type": "heading",
+     "text": "Three families in one int"
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "Where a status int comes from",
+     "caption": "The callback tells you the family. Ranges overlap, which is why context matters.",
+     "center": "status: Int",
+     "items": [
+      {
+       "label": "HCI reasons",
+       "sub": "connection callback: 8, 19, 22, 62"
+      },
+      {
+       "label": "ATT error codes",
+       "sub": "read/write callbacks: 1-19, 0x80+"
+      },
+      {
+       "label": "Android stack codes",
+       "sub": "0x80-0x93, e.g. 133, 147"
+      },
+      {
+       "label": "Framework codes",
+       "sub": "257 GATT_FAILURE; API 33: 200, 201…"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "**HCI disconnect reasons** come from the controller (Module 3). In `onConnectionStateChange` they explain *why* a link ended.\n\n**ATT error codes** come from the peripheral's GATT server, for example 'read not permitted' (2) or 'insufficient encryption' (15).\n\n**Android stack codes** (0x80 and up in `gatt_api.h`) are the stack's own: 133 `GATT_ERROR`, 132 `GATT_BUSY`, 128 `GATT_NO_RESOURCES`.\n\nOne trap: the ATT spec reserves **0x80-0x9F for application errors** that firmware may return. A device that returns application error 0x85 is indistinguishable from Android's own 133. Tell your firmware team to avoid that range, or at least document what they use."
+    },
+    {
+     "type": "heading",
+     "text": "Connection codes (onConnectionStateChange)"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Status",
+      "Hex / name",
+      "What it means",
+      "What to do"
+     ],
+     "rows": [
+      [
+       "0",
+       "0x00 success",
+       "Normal, including a disconnect you requested",
+       "Nothing, close if you're done"
+      ],
+      [
+       "8",
+       "0x08 connection timeout",
+       "Supervision timeout: link lost, out of range, device reset or crashed",
+       "Expected in real life. Reconnect strategy (b07-l6)"
+      ],
+      [
+       "19",
+       "0x13 remote user terminated",
+       "The peripheral ended the link on purpose",
+       "Ask firmware why: idle timeout, auth failure, reboot for DFU"
+      ],
+      [
+       "22",
+       "0x16 local host terminated",
+       "Android's stack ended the link: no clients left, pairing or security failure, stack decision",
+       "Check if you closed too early or if bonding failed"
+      ],
+      [
+       "34",
+       "0x22 LMP/LL response timeout",
+       "A link-layer procedure (e.g. parameter or PHY update) got no answer",
+       "Firmware or controller bug; capture a sniffer trace"
+      ],
+      [
+       "62",
+       "0x3E failed to establish",
+       "Connection request sent but the link never got going",
+       "Interference, range or firmware; retry with backoff"
+      ],
+      [
+       "133",
+       "0x85 GATT_ERROR",
+       "Generic failure, often a failed connect attempt",
+       "Lesson 1 triage"
+      ],
+      [
+       "147",
+       "0x93 GATT_CONNECTION_TIMEOUT",
+       "Direct connect timed out (public since Android 15)",
+       "Confirm advertising; retry or background connect"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "Operation codes (read, write, descriptor callbacks)"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Status",
+      "Name",
+      "Typical cause",
+      "What to do"
+     ],
+     "rows": [
+      [
+       "1",
+       "GATT_INVALID_HANDLE",
+       "Stale cache or wrong handle",
+       "Refresh and rediscover (b07-l2)"
+      ],
+      [
+       "2 / 3",
+       "READ / WRITE_NOT_PERMITTED",
+       "Characteristic doesn't allow it",
+       "Check properties and permissions"
+      ],
+      [
+       "5",
+       "INSUFFICIENT_AUTHENTICATION",
+       "Needs an authenticated (MITM-protected) bond",
+       "Bond with an appropriate association model"
+      ],
+      [
+       "8",
+       "INSUFFICIENT_AUTHORIZATION",
+       "Server-side app-level authorization refused",
+       "Firmware rule; check your app-level login"
+      ],
+      [
+       "13",
+       "INVALID_ATTRIBUTE_LENGTH",
+       "Value too long for the attribute",
+       "Respect max length and MTU − 3"
+      ],
+      [
+       "15",
+       "INSUFFICIENT_ENCRYPTION",
+       "Link not encrypted, or key too weak",
+       "Bond or re-encrypt; check bond loss"
+      ],
+      [
+       "143",
+       "GATT_CONNECTION_CONGESTED",
+       "Too much queued data",
+       "Slow down; wait for callbacks"
+      ],
+      [
+       "257",
+       "GATT_FAILURE (0x101)",
+       "Framework-level generic failure",
+       "Treat like 133: log context, recover"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Status 5 and 15 are often good news",
+     "text": "Insufficient authentication (5) or encryption (15) usually means the firmware is doing security right and your app simply isn't bonded, or the bond is broken. On many phones the stack reacts by starting pairing itself. Your queue should pause, watch the bond state, and retry the operation once the bond exists (b07-l6)."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "A tiny decoder for logs",
+     "code": "fun describeConnStatus(status: Int): String = when (status) {\n    0 -> \"SUCCESS\"\n    8 -> \"CONN_TIMEOUT (link lost / supervision timeout)\"\n    19 -> \"REMOTE_USER_TERMINATED (peripheral disconnected)\"\n    22 -> \"LOCAL_HOST_TERMINATED (Android ended the link)\"\n    34 -> \"LL_RESPONSE_TIMEOUT\"\n    62 -> \"FAILED_TO_ESTABLISH\"\n    133 -> \"GATT_ERROR (generic)\"\n    147 -> \"GATT_CONNECTION_TIMEOUT\"\n    else -> \"UNKNOWN($status / 0x${status.toString(16)})\"\n}",
+     "caption": "Log the raw int and the hex next to your interpretation. The raw value is what you search for later."
+    },
+    {
+     "type": "heading",
+     "text": "Return codes from the API 33 methods"
+    },
+    {
+     "type": "text",
+     "text": "The API 33 `writeCharacteristic` and `writeDescriptor` return an `Int` from `BluetoothStatusCodes` **before** anything goes over the air. The ones you'll meet: `SUCCESS` (0), `ERROR_MISSING_BLUETOOTH_CONNECT_PERMISSION` (6), `ERROR_PROFILE_SERVICE_NOT_BOUND` (9, the Bluetooth service isn't reachable, often while the adapter is turning off), `ERROR_GATT_WRITE_NOT_ALLOWED` (200) and `ERROR_GATT_WRITE_REQUEST_BUSY` (201). Don't confuse these with the `status` in callbacks: same type, different namespace again."
+    },
+    {
+     "type": "heading",
+     "text": "Scan errors and silent throttling"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "ScanCallback error",
+      "Value",
+      "Typical cause and fix"
+     ],
+     "rows": [
+      [
+       "`SCAN_FAILED_ALREADY_STARTED`",
+       "1",
+       "Same callback already scanning. Stop it first, or reuse it"
+      ],
+      [
+       "`SCAN_FAILED_APPLICATION_REGISTRATION_FAILED`",
+       "2",
+       "The stack couldn't register your scanner: too many scanners or a stuck stack. Stop all scans, back off; a Bluetooth restart by the user sometimes needed"
+      ],
+      [
+       "`SCAN_FAILED_INTERNAL_ERROR`",
+       "3",
+       "Stack error. Back off and retry"
+      ],
+      [
+       "`SCAN_FAILED_FEATURE_UNSUPPORTED`",
+       "4",
+       "Requested feature (e.g. a setting or PHY) not supported on this phone"
+      ],
+      [
+       "`SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES`",
+       "5",
+       "Controller ran out of filter or scan slots. Use fewer filters, fewer parallel scans"
+      ],
+      [
+       "`SCAN_FAILED_SCANNING_TOO_FREQUENTLY`",
+       "6",
+       "More than 5 scan starts within 30 s"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "The throttle used to be silent",
+     "text": "Since Android 7, an app that starts scans more than **5 times in 30 seconds** is throttled (Module 6). For years the throttled scan simply delivered **no results and no error**. The only hint was a logcat line like `App 'com.example' is scanning too frequently`. Current AOSP code reports `SCAN_FAILED_SCANNING_TOO_FREQUENTLY` (6) instead, but you'll meet both behaviours in the field. Design so you never hit the limit: debounce start/stop, and keep one long scan rather than many short ones."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Logcat filters worth knowing",
+     "code": "adb logcat -s BluetoothGatt         # framework GATT client: connect, status lines\nadb logcat | grep -i \"scanning too frequently\"\nadb logcat | grep -iE \"bt_stack|bluetooth\" # stack-level lines (tags vary by version)\n\n# ground truth: enable \"Bluetooth HCI snoop log\" in Developer options,\n# reproduce, then: adb bugreport bugreport.zip   (Module 12)",
+     "caption": "Tag names in the native stack change between releases. Grep broadly, then narrow down."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b08-l2-c1",
+      "type": "single",
+      "question": "A smart watch app logs `onConnectionStateChange(status=19, newState=DISCONNECTED)` exactly 5 minutes after every connection. What's the best first step?",
+      "options": [
+       "Ask the firmware team: 19 means the peripheral terminated the link, maybe an idle timeout",
+       "Assume a radio problem and lower the connection interval",
+       "Call refresh() on every connection",
+       "Switch from TRANSPORT_LE to TRANSPORT_AUTO"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "19 (0x13) is 'remote user terminated': the device chose to disconnect. A regular 5-minute pattern smells like a firmware idle timer. Radio problems show up as 8 (supervision timeout) at irregular times. Cache refresh and transport changes don't address an intentional disconnect."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Decode the status",
+     "pairs": [
+      {
+       "left": "8 in onConnectionStateChange",
+       "right": "Supervision timeout: link lost"
+      },
+      {
+       "left": "8 in onCharacteristicRead",
+       "right": "Insufficient authorization"
+      },
+      {
+       "left": "22 in onConnectionStateChange",
+       "right": "Android's own stack ended the link"
+      },
+      {
+       "left": "15 in onCharacteristicWrite",
+       "right": "Link needs encryption: bond first"
+      },
+      {
+       "left": "62 in onConnectionStateChange",
+       "right": "Connection failed to be established"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your support team wants a single 'error code' to show users when BLE fails. How would you turn Android's mix of statuses into something useful for users and for engineers?",
+     "answer": "Keep two layers. For engineers, log everything raw: the callback name, the status int and its hex, the operation, timestamps, Android version, manufacturer and model. For users and support, map statuses into a few product-level categories with clear actions: 'Device out of range' (8, 147, timeout-like 133), 'Device ended the connection' (19), 'Pairing needed or lost' (5, 15, bond-loss signals), 'Phone Bluetooth problem, try toggling Bluetooth' (registration failures, repeated instant 133), 'Unexpected error' (everything else, with a support ID). Module 10 covers error modelling in more depth."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**It's a 0x13, the device kicked us**' = status 19. '**Supervision timeout**' or '**we got an 8**' = link loss. '**Insufficient encryption, you're not bonded**' = 15. '**We're being throttled**' = the 5-in-30-s scan limit. '**Registration failed**' = scan error 2 or a GATT client registration failure, usually followed by 'have you tried turning Bluetooth off and on'. Firmware people quote HCI reasons in hex; Android people quote statuses in decimal. Translate before arguing."
+    },
+    {
+     "type": "flashcards",
+     "title": "Field guide flashcards",
+     "cards": [
+      {
+       "front": "19 / 0x13",
+       "back": "Remote user terminated: the peripheral ended the connection."
+      },
+      {
+       "front": "22 / 0x16",
+       "back": "Local host terminated: Android's stack ended the connection."
+      },
+      {
+       "front": "5 vs 15",
+       "back": "Insufficient authentication vs insufficient encryption. Both usually mean: bond (properly)."
+      },
+      {
+       "front": "257",
+       "back": "`GATT_FAILURE` (0x101): a generic framework-level failure."
+      },
+      {
+       "front": "Scan error 6",
+       "back": "`SCAN_FAILED_SCANNING_TOO_FREQUENTLY`: more than 5 starts in 30 s. Older versions failed silently."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "The callback tells you the family: HCI reasons, ATT errors, Android stack codes or framework codes.",
+      "Connection codes: 8 link lost, 19 peripheral hung up, 22 Android hung up, 34 LL timeout, 62 failed to establish.",
+      "Operation codes: 1 stale handle, 5/15 bond needed, 13 too long, 133/257 generic.",
+      "API 33 write methods return `BluetoothStatusCodes` (0, 6, 9, 200, 201) before anything is sent.",
+      "Scan throttle: 5 starts per 30 s; older versions fail silently, so watch logcat."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "HCI disconnect reason",
+     "definition": "Controller-level code explaining why a link ended, delivered as `status` in `onConnectionStateChange`."
+    },
+    {
+     "term": "Supervision timeout (8)",
+     "definition": "The link was declared lost because no packets were received within the supervision timeout."
+    },
+    {
+     "term": "Remote user terminated (19)",
+     "definition": "HCI reason 0x13: the peer device chose to end the connection."
+    },
+    {
+     "term": "Local host terminated (22)",
+     "definition": "HCI reason 0x16: the phone's own host stack ended the connection."
+    },
+    {
+     "term": "ATT application error",
+     "definition": "ATT error codes 0x80-0x9F reserved for the server application; they can collide with Android's stack codes."
+    },
+    {
+     "term": "GATT_FAILURE (257)",
+     "definition": "Android framework status 0x101 for a generic failure not covered by other codes."
+    },
+    {
+     "term": "Scan throttling",
+     "definition": "Android 7+ protection that blocks scans from apps that start more than 5 scans within 30 seconds."
+    },
+    {
+     "term": "SCAN_FAILED_APPLICATION_REGISTRATION_FAILED",
+     "definition": "ScanCallback error 2: the stack couldn't register the app's scanner."
+    }
+   ],
+   "resources": [
+    {
+     "title": "BluetoothGatt reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothGatt",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "The public status constants with values, including 147 and 257."
+    },
+    {
+     "title": "ScanCallback reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/le/ScanCallback",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 5,
+     "note": "All SCAN_FAILED_* constants and their values."
+    },
+    {
+     "title": "AOSP hci_error_code.h",
+     "url": "https://android.googlesource.com/platform/packages/modules/Bluetooth/+/refs/heads/main/system/stack/include/hci_error_code.h",
+     "kind": "docs",
+     "source": "Android Open Source Project",
+     "minutes": 10,
+     "note": "The HCI error codes behind statuses 8, 19, 22, 34 and 62."
+    },
+    {
+     "title": "BluetoothStatusCodes reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothStatusCodes",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 5,
+     "note": "Return codes of the API 33 write methods."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b08-l2-q1",
+     "type": "single",
+     "question": "Status 8 arrives in `onCharacteristicRead`. What does it mean there?",
+     "options": [
+      "Insufficient authorization reported by the GATT server",
+      "The link timed out",
+      "The MTU is too small",
+      "The device isn't bonded"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "In operation callbacks the number is an ATT error: 0x08 is insufficient authorization. The 'connection timeout' meaning of 8 applies to `onConnectionStateChange`. MTU and bonding problems have other codes (13, 5, 15)."
+    },
+    {
+     "id": "b08-l2-q2",
+     "type": "single",
+     "question": "Which status in `onConnectionStateChange` tells you that Android's own stack ended the link?",
+     "options": [
+      "22 (0x16)",
+      "19 (0x13)",
+      "8 (0x08)",
+      "62 (0x3E)"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "22 is 'connection terminated by local host'. 19 means the peer ended it, 8 is a supervision timeout, and 62 means the connection never got established."
+    },
+    {
+     "id": "b08-l2-q3",
+     "type": "single",
+     "question": "Firmware returns ATT application error 0x85 when a command is invalid. Why is that a poor choice for Android clients?",
+     "options": [
+      "Android's stack uses 0x85 (133) for its own generic GATT_ERROR, so the app can't tell them apart",
+      "0x85 is reserved for encryption failures",
+      "Android crashes on unknown ATT errors",
+      "ATT errors above 0x7F are never delivered to apps"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "The ATT application range 0x80-0x9F overlaps Android's internal codes, so an app error 0x85 looks exactly like a generic 133. Better: return a clear status inside your own protocol (Module 11) or use a value Android doesn't use."
+    },
+    {
+     "id": "b08-l2-q4",
+     "type": "multi",
+     "question": "An app starts and stops scans every few seconds to 'refresh' results. Which outcomes are possible? (Choose all that apply.)",
+     "options": [
+      "On older Android versions, scans silently return nothing after the 5th start in 30 s",
+      "On current AOSP, `onScanFailed(SCAN_FAILED_SCANNING_TOO_FREQUENTLY)` (6)",
+      "A logcat line saying the app is scanning too frequently",
+      "The phone automatically raises the scan quota for foreground apps"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "The throttle has existed since Android 7; older versions fail silently, newer AOSP reports error 6, and logcat shows a warning. There's no automatic quota increase for foreground apps."
+    },
+    {
+     "id": "b08-l2-q5",
+     "type": "truefalse",
+     "question": "A `writeCharacteristic` call on API 33+ that returns `ERROR_GATT_WRITE_NOT_ALLOWED` (200) means the device rejected the write over the air.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "200 is returned locally before anything is sent: the characteristic has neither the write nor the write-without-response property. Over-the-air rejections arrive later as ATT errors in `onCharacteristicWrite`."
+    }
+   ]
+  },
+  {
+   "id": "b08-l3",
+   "title": "Manufacturer Quirks: Known vs Folklore",
+   "subtitle": "Same Android API, different chips, stacks and power managers. How to separate evidence from rumour and build a test matrix.",
+   "minutes": 30,
+   "objectives": [
+    "Explain why BLE behaves differently across Android manufacturers",
+    "Summarise widely reported quirks for Samsung, Xiaomi, Huawei, OnePlus/Oppo and Pixel, with their evidence level",
+    "Label claims as known, reported or folklore",
+    "Design a device test matrix that catches fragmentation bugs early"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "'Works on my Pixel.' Two weeks later, the reviews roll in: 'Disconnects every night on my Xiaomi.' 'Never finds the device on my Galaxy A-series.' 'Fine on Huawei until I lock the screen.'\n\nAndroid's BLE API is the same everywhere. The phones running it are not. In this lesson you'll learn **where** the differences come from, what is **actually known** about the big manufacturers, and how to build a test matrix so that your users aren't your QA team."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Same driving licence, different cars",
+     "text": "Every Android phone has the same 'driving licence': the `android.bluetooth` API. But the cars differ. One has a different engine (the Bluetooth controller chip), another has an over-eager eco mode that switches the engine off at traffic lights (the OEM's power manager). The licence tells you the controls. It doesn't promise the cars behave the same."
+    },
+    {
+     "type": "heading",
+     "text": "Where differences come from"
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "Layers where phones differ",
+     "caption": "Top layers are mostly shared; lower layers vary by manufacturer and chip vendor.",
+     "items": [
+      {
+       "label": "Your app",
+       "sub": "same code everywhere"
+      },
+      {
+       "label": "android.bluetooth API",
+       "sub": "same signatures, same docs"
+      },
+      {
+       "label": "Bluetooth module",
+       "sub": "AOSP stack; Mainline-updatable since 13"
+      },
+      {
+       "label": "OEM patches + power mgmt",
+       "sub": "app killers, extra settings"
+      },
+      {
+       "label": "Vendor HAL + controller",
+       "sub": "Qualcomm, MediaTek, Broadcom…"
+      },
+      {
+       "label": "Radio and antenna",
+       "sub": "range, coexistence with Wi-Fi"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Android 13 introduced the Bluetooth stack as an optional **Mainline module**, so Google can update it via system updates on devices that adopt it. That helps consistency, but controller firmware, vendor HALs and power management stay with the manufacturer.\n\nMost painful field differences fall into three buckets: **background killing** (by far the largest), **controller and firmware behaviour** (connection limits, MTU/DLE quirks, scan filter capacity) and **OEM settings** (extra toggles users must flip)."
+    },
+    {
+     "type": "heading",
+     "text": "What's known, what's reported, what's folklore"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Manufacturer",
+      "Widely reported issue",
+      "Evidence level"
+     ],
+     "rows": [
+      [
+       "Samsung (One UI)",
+       "Aggressive background restrictions: 'Sleeping apps', 'Deep sleeping apps', adaptive battery. dontkillmyapp.com scores it 5/5",
+       "Known: documented by dontkillmyapp.com and Samsung's own settings"
+      ],
+      [
+       "Samsung (One UI 6+)",
+       "Samsung publicly committed that foreground services of apps targeting Android 14 work as intended when following the new FGS rules",
+       "Known: Samsung statement quoted on dontkillmyapp.com; field results vary"
+      ],
+      [
+       "Samsung (older models)",
+       "`connectGatt` more reliable when called from the main thread",
+       "Folklore: reported by experienced developers for some models; not documented"
+      ],
+      [
+       "Xiaomi (MIUI / HyperOS)",
+       "Autostart permission and battery saver needed for background work; aggressive killing (5/5)",
+       "Known: dontkillmyapp.com"
+      ],
+      [
+       "Xiaomi (some builds)",
+       "Scan results only with system Location toggle on, even with Android 12+ permissions",
+       "Reported: forum and issue threads; verify on your target builds"
+      ],
+      [
+       "Huawei (EMUI)",
+       "Power manager kills background apps; 'App launch' must be set to manual (5/5)",
+       "Known: dontkillmyapp.com"
+      ],
+      [
+       "OnePlus / Oppo / realme",
+       "Battery optimisation and app freezing kill background connections (OnePlus 5/5, Oppo 4/5)",
+       "Known: dontkillmyapp.com"
+      ],
+      [
+       "Google Pixel",
+       "Closest to AOSP; gets new stack versions first, so new regressions often appear on Pixels first",
+       "Reasonable expectation; check the Android issue tracker per release"
+      ]
+     ]
+    },
+    {
+     "type": "barchart",
+     "title": "dontkillmyapp.com severity score (0 = fine, 5 = worst)",
+     "caption": "Scores as listed on dontkillmyapp.com in December 2026. They measure background killing, not BLE quality, but background killing is the top cause of 'my BLE connection died' reports.",
+     "bars": [
+      {
+       "label": "Xiaomi",
+       "value": 5
+      },
+      {
+       "label": "Samsung",
+       "value": 5
+      },
+      {
+       "label": "OnePlus",
+       "value": 5
+      },
+      {
+       "label": "Huawei",
+       "value": 5
+      },
+      {
+       "label": "Oppo",
+       "value": 4
+      },
+      {
+       "label": "Asus",
+       "value": 4
+      },
+      {
+       "label": "Vivo",
+       "value": 3
+      },
+      {
+       "label": "Motorola",
+       "value": 3
+      },
+      {
+       "label": "Sony",
+       "value": 2
+      },
+      {
+       "label": "AOSP / Pixel",
+       "value": 0
+      }
+     ],
+     "unit": "/5"
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "How to treat folklore",
+     "text": "BLE forums are full of confident one-line fixes. Use three questions before you ship one: **Is there a source** (AOSP code, an official doc, a bug in the issue tracker, a reproducible report)? **Does it reproduce** on your devices with a btsnoop log? **Is it cheap and harmless**? If it's harmless, put it behind a per-manufacturer flag you can switch off remotely. If it's not, don't ship it on rumour."
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Chipset beats brand",
+     "text": "Two phones from the same brand can behave differently because one uses a Qualcomm Snapdragon and the other a MediaTek Dimensity, each with its own Bluetooth controller firmware. Two phones from different brands with the same chipset often behave alike at the radio level. When you see a pattern in crash or failure analytics, group by **SoC** as well as by manufacturer."
+    },
+    {
+     "type": "heading",
+     "text": "Building a device test matrix"
+    },
+    {
+     "type": "steps",
+     "title": "A matrix that catches real bugs",
+     "steps": [
+      {
+       "title": "1. Start from your users",
+       "text": "Pull the top manufacturers, models and Android versions from Play Console and your analytics. Cover the models that make up most of your users first."
+      },
+      {
+       "title": "2. Cover the chip vendors",
+       "text": "Include at least Qualcomm, MediaTek, Samsung Exynos and Google Tensor based phones, plus a cheap Unisoc phone if your market has them."
+      },
+      {
+       "title": "3. Cover the OS range",
+       "text": "Your `minSdk` device, the current release and the newest beta on a Pixel. API boundaries matter: 30/31 (permissions), 33 (API rewrite), 34+ (FGS types, MTU 517)."
+      },
+      {
+       "title": "4. Cover the killers",
+       "text": "At least one Samsung, Xiaomi and OnePlus/Oppo device for overnight background tests."
+      },
+      {
+       "title": "5. Automate the boring part",
+       "text": "Scripted connect/disconnect loops, notifications for an hour, reconnect after airplane mode. Log statuses (lesson 2) and compare across devices."
+      },
+      {
+       "title": "6. Add real users",
+       "text": "A beta channel with opt-in diagnostics finds the 'only on my Moto in my car' bugs that labs never do (Module 10)."
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Slot",
+      "Example device type",
+      "Why it's there"
+     ],
+     "rows": [
+      [
+       "Reference",
+       "Recent Pixel, latest Android (+ beta)",
+       "Closest to AOSP; first to show new platform behaviour"
+      ],
+      [
+       "Market leader",
+       "Samsung Galaxy S and A series",
+       "Huge share; One UI power management"
+      ],
+      [
+       "Aggressive killer",
+       "Xiaomi / Redmi on HyperOS",
+       "Autostart and battery saver behaviour"
+      ],
+      [
+       "Second killer",
+       "OnePlus or Oppo (ColorOS)",
+       "App freezing, different chipset"
+      ],
+      [
+       "Oldest supported",
+       "Phone on your minSdk (e.g. Android 8-10)",
+       "Location-era permissions, old stack bugs"
+      ],
+      [
+       "Budget",
+       "Low-cost MediaTek or Unisoc phone",
+       "Weaker controllers, fewer connection and filter slots"
+      ]
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b08-l3-c1",
+      "type": "single",
+      "question": "A forum post says: 'On Brand X, add a 2-second delay before every write or BLE breaks.' You can't reproduce it. What's the most professional response?",
+      "options": [
+       "Treat it as folklore: only add it behind a remotely switchable per-manufacturer flag if evidence (logs, reproduction) appears",
+       "Add a 2-second delay before every write on every phone, just in case",
+       "Ignore all forum posts as useless",
+       "Block Brand X phones in the Play Console"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Folklore can contain real signal, but unproven global workarounds cost performance for everyone. Keep it targeted, reversible and evidence-driven. Blanket delays slow every user down, ignoring the community loses real hints, and blocking a brand is a last resort."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the quirk to the evidence level",
+     "pairs": [
+      {
+       "left": "Samsung 'Sleeping apps' restricts background apps",
+       "right": "Known: documented in settings and on dontkillmyapp.com"
+      },
+      {
+       "left": "Connect from the main thread on older Samsungs",
+       "right": "Folklore: experience reports, not documented"
+      },
+      {
+       "left": "Xiaomi needs Autostart for background work",
+       "right": "Known: documented on dontkillmyapp.com"
+      },
+      {
+       "left": "New stack regressions appear on Pixels first",
+       "right": "Reasonable expectation from release order"
+      },
+      {
+       "left": "Location toggle needed for scan results on some Xiaomi builds",
+       "right": "Reported: verify on your target builds"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your crash-free connection rate is 97% overall but 81% on one manufacturer's mid-range phones. Outline how you'd investigate.",
+     "answer": "Segment further: by model, SoC, Android version and app version, to see whether it's really the brand or one chipset or OS build. Look at the status codes and timing in your logs (immediate vs about 30 s vs mid-session drops with 8 or 22). Check whether drops line up with the screen turning off or the app going to background, which would point to power management. Buy or borrow the top failing model, reproduce with a btsnoop HCI log, and compare with a Pixel trace. Then decide on a targeted fix (FGS, user guidance for battery settings, a specific workaround behind a flag) and measure the rate again per segment."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**It's a Samsung thing**' is said a lot; ask 'which model, which chip, which One UI version?' before agreeing. '**DKMA**' is dontkillmyapp.com. '**OEM killer**' or '**battery killer**' means manufacturer background restrictions. '**Device matrix**' or '**device farm**' is your test set. '**Snapdragon vs MediaTek**' discussions are about controller behaviour. '**Mainline Bluetooth**' means the updatable stack module from Android 13."
+    },
+    {
+     "type": "flashcards",
+     "title": "Fragmentation flashcards",
+     "cards": [
+      {
+       "front": "Biggest single cause of BLE 'disconnects' on some brands",
+       "back": "Background killing by OEM power management."
+      },
+      {
+       "front": "dontkillmyapp.com top scores (5/5)",
+       "back": "Xiaomi, Samsung, OnePlus and Huawei, as listed in December 2026."
+      },
+      {
+       "front": "Bluetooth as a Mainline module",
+       "back": "Optional updatable module introduced in Android 13."
+      },
+      {
+       "front": "Why group failures by SoC?",
+       "back": "Controller firmware comes with the chipset, so same-chip phones often share radio behaviour."
+      },
+      {
+       "front": "Three folklore questions",
+       "back": "Is there a source? Does it reproduce? Is it cheap and harmless?"
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Phones differ in controller firmware, vendor HALs, OEM patches and power management.",
+      "The largest field problem is background killing; dontkillmyapp.com documents it per vendor.",
+      "Label claims as known, reported or folklore, and ship workarounds behind switchable flags.",
+      "Build a matrix from user data covering chip vendors, OS boundaries and aggressive OEMs.",
+      "Pixels show new platform behaviour first; budget phones show controller limits first."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Fragmentation",
+     "definition": "Behaviour differences across Android devices caused by different hardware, firmware, OEM changes and OS versions."
+    },
+    {
+     "term": "OEM",
+     "definition": "Original equipment manufacturer: the phone maker (Samsung, Xiaomi, Google…) that ships its own Android build."
+    },
+    {
+     "term": "Bluetooth controller",
+     "definition": "The chip and firmware that implement the radio and link layer, typically supplied with the phone's SoC."
+    },
+    {
+     "term": "Vendor HAL",
+     "definition": "Hardware abstraction layer between Android's Bluetooth stack and a specific controller."
+    },
+    {
+     "term": "Mainline module",
+     "definition": "A system component Google can update through system updates. The Bluetooth module became optional Mainline in Android 13."
+    },
+    {
+     "term": "dontkillmyapp.com",
+     "definition": "Community site that documents and scores manufacturers' background app restrictions."
+    },
+    {
+     "term": "Device test matrix",
+     "definition": "A deliberately chosen set of phones and OS versions used to catch device-specific bugs."
+    },
+    {
+     "term": "Folklore fix",
+     "definition": "A workaround spread by word of mouth without documentation or reliable reproduction."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Don't kill my app!",
+     "url": "https://dontkillmyapp.com/",
+     "kind": "interactive",
+     "source": "dontkillmyapp.com",
+     "minutes": 15,
+     "note": "Vendor-by-vendor scores, user instructions and developer workarounds."
+    },
+    {
+     "title": "Don't kill my app: Samsung",
+     "url": "https://dontkillmyapp.com/samsung",
+     "kind": "article",
+     "source": "dontkillmyapp.com",
+     "minutes": 10,
+     "note": "The history of Samsung's restrictions and its One UI 6 statement."
+    },
+    {
+     "title": "Bluetooth Mainline module",
+     "url": "https://source.android.com/docs/core/ota/modular-system/bluetooth",
+     "kind": "docs",
+     "source": "Android Open Source Project",
+     "minutes": 8,
+     "note": "What it means that Bluetooth became an updatable module in Android 13."
+    },
+    {
+     "title": "Making Android BLE work — part 1",
+     "url": "https://medium.com/@martijn.van.welie/making-android-ble-work-part-1-a736dcd53b02",
+     "kind": "article",
+     "source": "Martijn van Welie",
+     "minutes": 15,
+     "note": "Opens the series with first-hand experience of device differences."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b08-l3-q1",
+     "type": "single",
+     "question": "Which layer is most responsible for 'my connection died when I locked the phone' reports on aggressive OEMs?",
+     "options": [
+      "OEM power management killing or freezing the app process",
+      "The android.bluetooth API signatures",
+      "The ATT protocol",
+      "The peripheral's 16-bit UUIDs"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "API signatures and ATT are the same on all phones, and UUIDs don't depend on the phone. Background killing by OEM power managers is the dominant cause of such reports."
+    },
+    {
+     "id": "b08-l3-q2",
+     "type": "single",
+     "question": "Why is grouping BLE failures by SoC (chipset) useful, in addition to grouping by manufacturer?",
+     "options": [
+      "Controller firmware comes with the chipset, so radio-level quirks often follow the chip, not the brand",
+      "Manufacturers are not reported in Play Console",
+      "SoC determines the Android API level",
+      "Only SoCs can have bugs"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "A brand can ship phones with different chipsets, and different brands can share one. Radio-level behaviour often follows the controller. The other options are false."
+    },
+    {
+     "id": "b08-l3-q3",
+     "type": "truefalse",
+     "question": "'Call connectGatt from the main thread' is documented by Google as required on Samsung phones.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "It's folklore: experience reports for some older Samsung models. Android's documentation has no such requirement. Harmless to try, but don't present it as a known fact."
+    },
+    {
+     "id": "b08-l3-q4",
+     "type": "multi",
+     "question": "Which belong in a sensible BLE device test matrix? (Choose all that apply.)",
+     "options": [
+      "The top models from your own user analytics",
+      "Phones with different chip vendors (e.g. Qualcomm and MediaTek)",
+      "A device on your minSdk and one on the newest beta",
+      "Only the newest flagship of each brand"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Real user data, chip diversity and the OS range catch most fragmentation bugs. Flagships only would miss budget controllers and old OS versions."
+    },
+    {
+     "id": "b08-l3-q5",
+     "type": "single",
+     "question": "What did Android 13 change that can reduce fragmentation of the Bluetooth stack itself?",
+     "options": [
+      "Bluetooth became an optional Mainline module that Google can update via system updates",
+      "All OEMs were required to use the same Bluetooth chip",
+      "Background killing was banned",
+      "BLE moved into Google Play services"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "The Bluetooth module became an optional updatable Mainline module in Android 13. Chips are still OEM choices, background killing wasn't banned, and BLE didn't move into Play services."
+    }
+   ]
+  },
+  {
+   "id": "b08-l4",
+   "title": "Android Versions That Changed BLE",
+   "subtitle": "From Android 6's location surprise to Android 17's re-pairing: the release notes every BLE developer should know.",
+   "minutes": 30,
+   "objectives": [
+    "Name the Android versions that changed BLE behaviour and what each changed",
+    "Distinguish changes that apply to all apps from those that depend on targetSdk",
+    "Predict which version-specific bugs a given minSdk/targetSdk combination exposes",
+    "Plan an upgrade checklist when raising targetSdk"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "You raise `targetSdk` because Google Play requires it, and suddenly the app can't scan in the background. Or a user updates to Android 14, and the device's firmware update starts failing without a single line of your code changing.\n\nAndroid BLE has a history, and that history is still running on your users' phones. This lesson is the timeline you'll check every time you bump `minSdk`, `targetSdk`, or see a bug that 'only happens on Android N'."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Building codes",
+     "text": "Android versions are like building codes. Some rules apply to **every** building as soon as the city adopts them (behaviour changes for all apps). Others apply only to **new** buildings, the ones whose permits use the new code (changes for apps targeting the new API level). Knowing which kind a rule is tells you whether you're affected *today* or only when you raise `targetSdk`."
+    },
+    {
+     "type": "heading",
+     "text": "The timeline"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Android (API)",
+      "What changed for BLE",
+      "What to do"
+     ],
+     "rows": [
+      [
+       "4.3 (18)",
+       "BLE central APIs arrive: `BluetoothGatt`, `connectGatt`",
+       "History; nobody's minSdk anymore"
+      ],
+      [
+       "5.0 (21)",
+       "`BluetoothLeScanner`, `ScanFilter`, `ScanSettings`; peripheral mode; `requestMtu`; `requestConnectionPriority`",
+       "The modern baseline"
+      ],
+      [
+       "6.0 (23)",
+       "Location permission required for scan results; Location services often needed; `connectGatt` with transport; Doze",
+       "Location-era permission flow (Module 6)"
+      ],
+      [
+       "7.0 (24)",
+       "Scan throttle: max 5 scan starts per 30 s; very long scans downgraded",
+       "Debounce scans"
+      ],
+      [
+       "8.0 (26)",
+       "`PendingIntent` scans; Bluetooth 5 APIs (PHY, extended advertising); Companion Device Manager; background execution limits",
+       "Background scanning via PendingIntent"
+      ],
+      [
+       "8.1 (27)",
+       "Unfiltered scans pause while the screen is off",
+       "Always use scan filters"
+      ],
+      [
+       "10 (29)",
+       "`ACCESS_FINE_LOCATION` required for scanning; background location separate",
+       "Update permission flow"
+      ],
+      [
+       "12 (31)",
+       "`BLUETOOTH_SCAN` / `CONNECT` / `ADVERTISE`; `neverForLocation`; `onServiceChanged`; FGS start-from-background limits",
+       "New permission model (targetSdk 31+)"
+      ],
+      [
+       "13 (33)",
+       "Value-passing GATT methods, status-code returns; Bluetooth Mainline module; `enable()`/`disable()` deprecated; notification permission",
+       "Migrate to the new API (b07-l4)"
+      ],
+      [
+       "14 (34)",
+       "FGS types required (`connectedDevice`); first `requestMtu` asks for 517; `CONNECTION_PRIORITY_DCK`",
+       "Declare FGS type and permissions; check firmware MTU handling"
+      ],
+      [
+       "15 (35)",
+       "Public `GATT_CONNECTION_TIMEOUT` (147); `dataSync` FGS limited to 6 h per day",
+       "Handle 147; don't use dataSync for long BLE sessions"
+      ],
+      [
+       "16 (36)",
+       "System bond-loss handling with re-pair dialog; `ACTION_KEY_MISSING`, `ACTION_ENCRYPTION_CHANGE`; CDM `removeBond`",
+       "Handle bond loss gracefully"
+      ],
+      [
+       "17 (37)",
+       "Autonomous re-pairing after bond loss (with user consent); `EXTRA_PAIRING_CONTEXT`",
+       "Distinguish system re-pairing from your own"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "Eras of Android BLE",
+     "caption": "A memory aid: each era added one big theme your app must handle.",
+     "items": [
+      {
+       "label": "Foundations",
+       "sub": "4.3-5.0: APIs appear"
+      },
+      {
+       "label": "Location era",
+       "sub": "6-11: scan = location"
+      },
+      {
+       "label": "Throttle era",
+       "sub": "7-8.1: scan limits"
+      },
+      {
+       "label": "Permission era",
+       "sub": "12: Nearby devices"
+      },
+      {
+       "label": "Rewrite era",
+       "sub": "13: safe GATT API"
+      },
+      {
+       "label": "FGS & bond era",
+       "sub": "14-17: services, bond loss"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "All apps vs. targeting apps"
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Applies to all apps on that Android version",
+      "points": [
+       "Android 7 scan throttle",
+       "Android 8.1 screen-off pause for unfiltered scans",
+       "Android 14: first requestMtu asks for 517",
+       "Android 16: system bond-loss dialog",
+       "Android 17: autonomous re-pairing"
+      ]
+     },
+     "right": {
+      "title": "Applies only when you target that API level",
+      "points": [
+       "Android 12: new Bluetooth runtime permissions",
+       "Android 13: `enable()`/`disable()` stop working",
+       "Android 14: FGS types required",
+       "Android 15: dataSync 6-hour limit",
+       "Android 16: new bond-loss intents delivered"
+      ]
+     }
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Your users run your old targetSdk on new Android",
+     "text": "A typical user base spans six or more Android versions. 'All apps' changes hit you the day users update their phones, even if you haven't released anything. That's why the Android 14 MTU change broke firmware updates in apps nobody had touched. Read the 'Behavior changes: all apps' page of every new Android release during its beta, not after."
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Test on the beta, not the release",
+     "text": "Google publishes Android betas months before release, and Pixels get them first. Put one Pixel in your matrix on the beta channel and run your BLE regression suite on it every month. The Android 14 MTU change, the Android 16 bond-loss dialog and the Android 17 re-pairing flow were all visible in betas long before users met them. If you find a platform bug, file it on the Android issue tracker with a btsnoop log while there's still time to fix it."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Deprecated doesn't mean gone, and new doesn't mean available",
+     "text": "The pre-33 GATT methods still work on Android 13+, and you still need them for older phones. Conversely, constants such as `GATT_CONNECTION_TIMEOUT` exist only on newer releases. Compare raw ints (147) in shared code paths, and wrap new APIs in `Build.VERSION.SDK_INT` checks. Lint's `NewApi` check is your friend."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Version-aware code in one place",
+     "code": "object BleCompat {\n    fun isConnectionTimeout(status: Int) =\n        status == 147 /* GATT_CONNECTION_TIMEOUT, API 35 */ || status == 133\n\n    val needsLocationForScan: Boolean\n        get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S // pre-API 31\n\n    val hasValueCallbacks: Boolean\n        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU // API 33\n}",
+     "caption": "Keep version branches in one compat object instead of scattering SDK checks through your BLE code. 133 here is a heuristic (it isn't always a timeout)."
+    },
+    {
+     "type": "steps",
+     "title": "Raising targetSdk: a BLE checklist",
+     "steps": [
+      {
+       "title": "1. Read both behaviour pages",
+       "text": "'All apps' and 'apps targeting X' for every version you skip."
+      },
+      {
+       "title": "2. Permissions",
+       "text": "Re-check manifest declarations (`maxSdkVersion` on old location permissions, `neverForLocation`) and runtime flows."
+      },
+      {
+       "title": "3. Foreground services",
+       "text": "Declare `connectedDevice` type, its permission and runtime prerequisites; check new timeouts."
+      },
+      {
+       "title": "4. Deprecated APIs",
+       "text": "Move to the API 33 GATT methods with fallbacks for older devices."
+      },
+      {
+       "title": "5. Background behaviour",
+       "text": "Re-run overnight connection tests on the new target with several OEMs."
+      },
+      {
+       "title": "6. Firmware compatibility",
+       "text": "Check MTU, bonding and re-pairing flows on the newest Android beta."
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b08-l4-c1",
+      "type": "single",
+      "question": "Your app targets API 33 and hasn't been updated in a year. Users on Android 14 report that firmware updates fail. Which Android 14 change most likely affects you, even without raising targetSdk?",
+      "options": [
+       "The first requestMtu on a link now asks for 517, which some firmware mishandles",
+       "Foreground service types are required",
+       "BLUETOOTH_CONNECT became a runtime permission",
+       "Scans are limited to 5 starts per 30 s"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "The MTU change applies to all apps on Android 14. FGS type requirements apply when targeting 34, BLUETOOTH_CONNECT dates from Android 12, and the scan throttle from Android 7."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Put the changes in release order",
+     "prompt": "Oldest first.",
+     "items": [
+      "Location permission required for BLE scan results",
+      "5 scan starts per 30 seconds throttle",
+      "PendingIntent-based scanning",
+      "BLUETOOTH_SCAN and BLUETOOTH_CONNECT permissions",
+      "Value-passing GATT callbacks",
+      "First requestMtu asks for 517",
+      "System bond-loss dialog"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your minSdk is 26 and your targetSdk is 35. List three version-specific code paths your BLE layer must have.",
+     "answer": "1) Permissions: location-based permission flow for API 26-30 (with ACCESS_FINE_LOCATION from API 29) and BLUETOOTH_SCAN/CONNECT for 31+, with `maxSdkVersion` on the legacy declarations. 2) GATT API: deprecated write/read methods and callbacks for API 26-32, value-passing methods for 33+, without double-handling callbacks. 3) Foreground service: a `connectedDevice` type with its permission and runtime prerequisites for 34+, plus notification permission handling for 33+. Bonus: treat 147 as a timeout on 35+, keep the 133 heuristic below, and test MTU behaviour on 34+."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "People name versions by number, API level or dessert: '**pre-S**' (before Android 12), '**T+**' (Android 13 and up), '**on U**' (14), '**V**' (15), '**Baklava**' (16). '**Target bump**' means raising targetSdk. '**Location era**' or '**the location hack**' refers to pre-12 scanning. '**The 33 migration**' is the GATT API rewrite. '**All-apps change**' means it hits you without a release."
+    },
+    {
+     "type": "flashcards",
+     "title": "Version flashcards",
+     "cards": [
+      {
+       "front": "Android 6 (API 23)",
+       "back": "Location permission needed to get BLE scan results; Doze arrives."
+      },
+      {
+       "front": "Android 7 (API 24)",
+       "back": "Scan throttle: more than 5 starts in 30 s gets blocked."
+      },
+      {
+       "front": "Android 8 (API 26)",
+       "back": "PendingIntent scans, PHY and extended advertising APIs, CDM, Handler-based callbacks."
+      },
+      {
+       "front": "Android 12 (API 31)",
+       "back": "BLUETOOTH_SCAN / CONNECT / ADVERTISE runtime permissions; `neverForLocation`."
+      },
+      {
+       "front": "Android 14 (API 34)",
+       "back": "FGS types required for targeting apps; first requestMtu asks 517 for all apps."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Know the milestones: 6 location, 7 throttle, 8 PendingIntent + BT5 APIs, 12 permissions, 13 rewrite, 14 FGS + MTU, 15 timeout code, 16-17 bond loss.",
+      "'All apps' changes hit you without a release; 'targeting' changes hit you when you bump targetSdk.",
+      "Keep version branches in one compat layer and compare raw ints for new constants.",
+      "Read both behaviour-change pages of every Android beta and test firmware flows early.",
+      "Raising targetSdk needs a BLE checklist: permissions, FGS, deprecated APIs, background tests."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "API level",
+     "definition": "The integer identifying an Android release's framework API, e.g. 31 for Android 12."
+    },
+    {
+     "term": "targetSdk",
+     "definition": "The API level your app declares it was built and tested for. Many behaviour changes depend on it."
+    },
+    {
+     "term": "minSdk",
+     "definition": "The oldest API level your app installs on, which defines which old behaviours you must support."
+    },
+    {
+     "term": "All-apps behaviour change",
+     "definition": "A change that affects every app on the new Android version, regardless of targetSdk."
+    },
+    {
+     "term": "Scan throttle",
+     "definition": "The Android 7+ limit of 5 scan starts per 30 seconds per app."
+    },
+    {
+     "term": "PendingIntent scan",
+     "definition": "API 26+ scanning that delivers results to a PendingIntent, so the app needn't be running."
+    },
+    {
+     "term": "Foreground service type",
+     "definition": "Declared purpose of a foreground service (e.g. `connectedDevice`), required for apps targeting Android 14+."
+    },
+    {
+     "term": "Bond-loss handling",
+     "definition": "Android 16+ system behaviour: keep the bond, disconnect, and ask the user to re-pair when authentication fails."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Behavior changes: all apps (Android 14)",
+     "url": "https://developer.android.com/about/versions/14/behavior-changes-all",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "The MTU 517 change, among others."
+    },
+    {
+     "title": "Foreground service types are required",
+     "url": "https://developer.android.com/about/versions/14/changes/fgs-types-required",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 8,
+     "note": "What Android 14 requires from targeting apps."
+    },
+    {
+     "title": "Behavior changes: Android 16 (apps targeting 16)",
+     "url": "https://developer.android.com/about/versions/16/behavior-changes-16",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "Bond-loss intents and CompanionDeviceManager.removeBond."
+    },
+    {
+     "title": "Bluetooth permissions",
+     "url": "https://developer.android.com/develop/connectivity/bluetooth/bt-permissions",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "The permission model across versions, with manifest examples."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b08-l4-q1",
+     "type": "single",
+     "question": "Which Android version introduced `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT`?",
+     "options": [
+      "Android 12 (API 31)",
+      "Android 10 (API 29)",
+      "Android 13 (API 33)",
+      "Android 8.0 (API 26)"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "The Nearby devices permissions came with Android 12 (API 31). Android 10 tightened location (FINE required), 13 rewrote the GATT API, and 8.0 added PendingIntent scans."
+    },
+    {
+     "id": "b08-l4-q2",
+     "type": "single",
+     "question": "Which change applies to your app even if you don't raise targetSdk?",
+     "options": [
+      "Android 16's system dialog on bond loss",
+      "Android 14's requirement to declare FGS types",
+      "Android 12's runtime Bluetooth permissions",
+      "Android 15's dataSync 6-hour limit"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Improved bond-loss handling is listed under 'all apps' for Android 16. FGS types, the Android 12 permissions and the dataSync timeout apply to apps targeting those versions."
+    },
+    {
+     "id": "b08-l4-q3",
+     "type": "single",
+     "question": "Your app scans without filters. Users say devices disappear from the list when they turn the screen off. Which version introduced this behaviour?",
+     "options": [
+      "Android 8.1 (API 27)",
+      "Android 6.0 (API 23)",
+      "Android 12 (API 31)",
+      "Android 4.3 (API 18)"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Since Android 8.1, unfiltered scans are paused while the screen is off. Use ScanFilters."
+    },
+    {
+     "id": "b08-l4-q4",
+     "type": "truefalse",
+     "question": "Since Android 13, all apps lose the ability to call the old `writeCharacteristic(characteristic)` method.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "It's deprecated, not removed. It still works and you still need it on pre-33 phones. Prefer the new method on API 33+."
+    },
+    {
+     "id": "b08-l4-q5",
+     "type": "multi",
+     "question": "Which items belong to the Android 14 (API 34) BLE-related changes? (Choose all that apply.)",
+     "options": [
+      "FGS types required for apps targeting 34",
+      "First requestMtu on a link asks for 517",
+      "`CONNECTION_PRIORITY_DCK`",
+      "Public `GATT_CONNECTION_TIMEOUT` (147)"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "FGS types, the 517 MTU behaviour and the DCK priority came with Android 14. The public 147 constant arrived with Android 15 (API 35)."
+    }
+   ]
+  },
+  {
+   "id": "b08-l5",
+   "title": "Battery Optimisation and Process Death",
+   "subtitle": "Your connection lives exactly as long as your process. Keep the process alive, honestly.",
+   "minutes": 30,
+   "objectives": [
+    "Explain why process death ends your BLE connection",
+    "Describe Doze, App Standby Buckets, the cached-app freezer and OEM killers, and how each affects BLE",
+    "Choose the right tools to keep long-lived connections alive: FGS, CDM, battery exemptions",
+    "Design a user flow that guides people through OEM battery settings"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Your fitness app keeps a BLE connection to a heart-rate strap during a 2-hour run. Halfway through, the data stops. The strap is fine. The phone is fine. Your **process** was killed, by the OS or by the manufacturer's 'smart' battery manager, and with it went every `BluetoothGatt` client you had.\n\nBLE connections don't live in the radio alone. They are owned by your app's process. This lesson is about keeping that process alive honestly, the way Android wants you to."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The lease on a flat",
+     "text": "A BLE connection is like a flat you rent. The Bluetooth process holds the keys, but the lease is in **your** name (your process). When the landlord evicts you (process death), the flat is cleared out, even if the furniture (the peripheral) is still there. A **foreground service** is a lease the landlord has to respect. OEM killers are landlords who sometimes ignore leases anyway."
+    },
+    {
+     "type": "heading",
+     "text": "Why process death ends the connection"
+    },
+    {
+     "type": "text",
+     "text": "Each `BluetoothGatt` is a client registered in the Bluetooth process on behalf of **your** process. When your process dies, Binder death notification tells the Bluetooth service, and your clients are cleaned up. If no other client uses the link, it drops. That includes pending `autoConnect = true` background connections: they don't survive your process.\n\nSo every 'keep the connection alive' strategy is really a 'keep the process alive' or 'get woken up again' strategy."
+    },
+    {
+     "type": "heading",
+     "text": "What stands between you and a living process"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Mechanism",
+      "Since",
+      "Effect on a BLE app",
+      "Mitigation"
+     ],
+     "rows": [
+      [
+       "Doze",
+       "Android 6 (light Doze in 7)",
+       "Defers jobs, alarms and network for idle devices; wakelocks ignored. Doesn't kill processes or drop BLE links by itself",
+       "FGS; avoid relying on alarms for reconnect timers"
+      ],
+      [
+       "App Standby Buckets",
+       "Android 9",
+       "Limits jobs and alarms for rarely used apps",
+       "Be useful, don't fight it; FGS for active sessions"
+      ],
+      [
+       "Cached-app freezer",
+       "Rolled out over recent releases",
+       "Cached background processes may be frozen: no CPU for callbacks",
+       "FGS keeps your process out of the cached state"
+      ],
+      [
+       "Background start limits",
+       "Android 8, 12",
+       "Can't start services or FGS freely from background",
+       "Start FGS while visible, or use allowed exemptions (e.g. CDM)"
+      ],
+      [
+       "OEM killers",
+       "Varies",
+       "Kill even foreground services on some devices",
+       "User guidance (dontkillmyapp.com), battery exemption, CDM"
+      ]
+     ]
+    },
+    {
+     "type": "diagram",
+     "kind": "nested",
+     "title": "What keeps a BLE session alive",
+     "caption": "Each outer layer must hold for the inner one to survive.",
+     "items": [
+      {
+       "label": "OEM power manager",
+       "sub": "doesn't kill you"
+      },
+      {
+       "label": "Android process state",
+       "sub": "foreground service, visible"
+      },
+      {
+       "label": "Your process",
+       "sub": "owns the GATT clients"
+      },
+      {
+       "label": "BluetoothGatt client",
+       "sub": "registered in Bluetooth process"
+      },
+      {
+       "label": "The BLE link",
+       "sub": "lives while a client needs it"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "The honest toolbox"
+    },
+    {
+     "type": "steps",
+     "title": "Keeping long-lived connections alive",
+     "steps": [
+      {
+       "title": "1. Foreground service of type connectedDevice",
+       "text": "Run active sessions in an FGS with a visible notification. Since Android 14 (targeting 34+) declare `foregroundServiceType=\"connectedDevice\"`, the `FOREGROUND_SERVICE_CONNECTED_DEVICE` permission, and meet a runtime prerequisite such as holding `BLUETOOTH_CONNECT`."
+      },
+      {
+       "title": "2. Start it while you're allowed to",
+       "text": "Start the FGS while the app is visible, when the user starts the session. Starting from the background is restricted since Android 12."
+      },
+      {
+       "title": "3. Companion Device Manager",
+       "text": "A CDM association (Module 6) brings background privileges for companion apps and presence-based wake-ups via `startObservingDevicePresence`."
+      },
+      {
+       "title": "4. Battery optimisation exemption, sparingly",
+       "text": "`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` puts you on the Doze allowlist. Google Play only accepts it for specific use cases, so justify it."
+      },
+      {
+       "title": "5. OEM settings guidance",
+       "text": "On aggressive OEMs, show a one-time, model-specific screen that deep-links to the right setting, based on dontkillmyapp.com instructions."
+      },
+      {
+       "title": "6. Recover gracefully",
+       "text": "Assume death will still happen. Persist session state, and on restart reconnect and resync (e.g. ask the device for data you missed)."
+      }
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Foreground service for a BLE session (API 34+ form)",
+     "code": "// AndroidManifest.xml (sketch)\n// <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\" />\n// <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE\" />\n// <service android:name=\".BleSessionService\"\n//     android:foregroundServiceType=\"connectedDevice\" android:exported=\"false\" />\n\nclass BleSessionService : LifecycleService() {\n    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {\n        super.onStartCommand(intent, flags, startId)\n        ServiceCompat.startForeground(\n            this, NOTIFICATION_ID, buildSessionNotification(),\n            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,\n        )\n        connectionManager.start() // owns BluetoothGatt objects and the queue\n        return START_STICKY\n    }\n}",
+     "caption": "Hold BLUETOOTH_CONNECT before starting it (Android 14 runtime prerequisite), and on Android 13+ ask for notification permission so users can see the session."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Don't use dataSync for long BLE sessions",
+     "text": "Some apps declare `dataSync` because their BLE work 'syncs data'. From Android 15 (targeting 35), dataSync services are limited to **6 hours in 24 hours** in total, after which the system calls `onTimeout` and expects you to stop. A BLE session with a device belongs in `connectedDevice`."
+    },
+    {
+     "type": "linechart",
+     "title": "Share of overnight sessions still connected (illustrative)",
+     "caption": "Schematic curves for one aggressive-OEM phone, not measurements. The shape is the lesson: each layer of protection moves the cliff later or removes it.",
+     "xLabel": "Hours since screen off",
+     "yLabel": "Sessions still connected (%)",
+     "series": [
+      {
+       "name": "Plain background app",
+       "points": [
+        [
+         0,
+         100
+        ],
+        [
+         0.5,
+         70
+        ],
+        [
+         1,
+         35
+        ],
+        [
+         2,
+         10
+        ],
+        [
+         4,
+         2
+        ],
+        [
+         8,
+         0
+        ]
+       ]
+      },
+      {
+       "name": "Foreground service",
+       "points": [
+        [
+         0,
+         100
+        ],
+        [
+         0.5,
+         98
+        ],
+        [
+         1,
+         95
+        ],
+        [
+         2,
+         85
+        ],
+        [
+         4,
+         70
+        ],
+        [
+         8,
+         55
+        ]
+       ]
+      },
+      {
+       "name": "FGS + user exempted app in OEM settings",
+       "points": [
+        [
+         0,
+         100
+        ],
+        [
+         0.5,
+         100
+        ],
+        [
+         1,
+         99
+        ],
+        [
+         2,
+         98
+        ],
+        [
+         4,
+         96
+        ],
+        [
+         8,
+         94
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Samsung's promise, and its fine print",
+     "text": "In 2024 Samsung stated that since One UI 6.0, foreground services of apps targeting Android 14 'will be guaranteed to work as intended' if they follow Android's new FGS API policy (quoted on dontkillmyapp.com). That's a strong reason to target 34+ and use proper FGS types. It doesn't cover older One UI versions, plain background work, or other OEMs."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b08-l5-c1",
+      "type": "single",
+      "question": "A user's phone kills your app overnight. Your code had a pending `connectGatt(autoConnect = true)` to their glucose monitor. What happens to that pending connection?",
+      "options": [
+       "It disappears with the process; nothing will reconnect until your app runs again",
+       "The Bluetooth process keeps it forever and connects when the device returns",
+       "Android converts it into a PendingIntent scan automatically",
+       "It's moved to another app that uses the same device"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "GATT clients, including pending background connections, belong to your process and are cleaned up when it dies. To be woken again you need something the system manages: a PendingIntent scan, CDM presence observation or a restarted service."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Mechanism ↔ effect",
+     "pairs": [
+      {
+       "left": "Doze",
+       "right": "Defers jobs, alarms and network on an idle device"
+      },
+      {
+       "left": "App Standby Buckets",
+       "right": "Rations jobs and alarms by how often the app is used"
+      },
+      {
+       "left": "OEM app killer",
+       "right": "Kills processes beyond what AOSP would"
+      },
+      {
+       "left": "connectedDevice FGS",
+       "right": "Keeps your process in a foreground state for a device session"
+      },
+      {
+       "left": "CDM association",
+       "right": "Companion privileges and device-presence wake-ups"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Design the first-run flow for a hearing-aid companion app that must stay connected all day on a Xiaomi phone.",
+     "answer": "1) Pair through Companion Device Manager so the app gets companion privileges and presence callbacks. 2) Explain why a persistent notification is shown, ask for notification permission (13+) and start a connectedDevice foreground service while the app is visible. 3) Detect the manufacturer and show a short, illustrated screen for Xiaomi: enable Autostart and set battery saver to 'No restrictions', with a deep link where possible and a 'Done' check. 4) If the use case qualifies under Play policy, ask for the battery optimisation exemption with a clear reason. 5) Detect when the app was killed (e.g. a gap on restart) and gently re-show the guidance. Measure retention of the connection per OEM."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**The OS killed us**' is often really '**the OEM killed us**'. '**FGS**' = foreground service; '**connectedDevice type**' is the FGS type for BLE. '**Whitelisted**' / '**allowlisted**' / '**battery exempt**' means ignoring battery optimisations. '**DKMA screen**' is a settings-guide screen based on dontkillmyapp.com. '**We're in the rare bucket**' refers to App Standby Buckets. '**Process death**' is the umbrella term, also the reason Compose devs test with 'Don't keep activities'."
+    },
+    {
+     "type": "flashcards",
+     "title": "Background flashcards",
+     "cards": [
+      {
+       "front": "Why does process death drop BLE?",
+       "back": "GATT clients belong to your process; when it dies, the Bluetooth process cleans them up."
+      },
+      {
+       "front": "FGS type for a BLE device session",
+       "back": "`connectedDevice`, with `FOREGROUND_SERVICE_CONNECTED_DEVICE` permission (required when targeting 34+)."
+      },
+      {
+       "front": "Doze in one line",
+       "back": "An idle device defers jobs, alarms and network, and ignores wakelocks."
+      },
+      {
+       "front": "Why not dataSync?",
+       "back": "Android 15 caps dataSync FGS at 6 hours per 24 hours for targeting apps."
+      },
+      {
+       "front": "dontkillmyapp.com",
+       "back": "Per-vendor instructions for users and developers to avoid background killing."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Your BLE connection lives as long as your process: plan for process death.",
+      "Doze, Standby Buckets, the freezer, background start limits and OEM killers each threaten long sessions differently.",
+      "Use a `connectedDevice` foreground service started while visible; add CDM for companion devices.",
+      "Ask for battery exemptions sparingly and give OEM-specific guidance.",
+      "Persist state and resync after restarts, because killing will still happen."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Process death",
+     "definition": "The OS or an OEM power manager ending your app's process, which also removes its GATT clients."
+    },
+    {
+     "term": "Doze",
+     "definition": "Android 6+ idle mode that defers background CPU and network activity, jobs and alarms."
+    },
+    {
+     "term": "App Standby Buckets",
+     "definition": "Android 9+ ranking of apps by usage that limits their jobs and alarms."
+    },
+    {
+     "term": "Cached-app freezer",
+     "definition": "Mechanism that freezes cached background processes so they get no CPU."
+    },
+    {
+     "term": "Foreground service (FGS)",
+     "definition": "A service with a visible notification that the system treats as user-visible work."
+    },
+    {
+     "term": "connectedDevice",
+     "definition": "Foreground service type for interacting with external devices over Bluetooth, NFC, USB and similar."
+    },
+    {
+     "term": "Battery optimisation exemption",
+     "definition": "Allowlisting an app from Doze and App Standby via `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`; restricted by Play policy."
+    },
+    {
+     "term": "OEM killer",
+     "definition": "Manufacturer-specific power management that kills or restricts apps beyond AOSP behaviour."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Optimize for Doze and App Standby",
+     "url": "https://developer.android.com/training/monitoring-device-state/doze-standby",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "What Doze and App Standby restrict, and the exemption rules."
+    },
+    {
+     "title": "App Standby Buckets",
+     "url": "https://developer.android.com/topic/performance/appstandby",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 8,
+     "note": "How buckets work and what each limits."
+    },
+    {
+     "title": "Foreground service types",
+     "url": "https://developer.android.com/develop/background-work/services/fgs/service-types",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "connectedDevice requirements and runtime prerequisites."
+    },
+    {
+     "title": "Don't kill my app!",
+     "url": "https://dontkillmyapp.com/",
+     "kind": "interactive",
+     "source": "dontkillmyapp.com",
+     "minutes": 15,
+     "note": "Vendor rankings and step-by-step instructions to show your users."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b08-l5-q1",
+     "type": "single",
+     "question": "Which FGS type should a BLE app use for a long session with a wearable?",
+     "options": [
+      "`connectedDevice`",
+      "`dataSync`",
+      "`location`",
+      "`shortService`"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "`connectedDevice` is meant for interactions with external devices over Bluetooth and similar. dataSync has a 6-hour daily limit from Android 15, location is for location access, and shortService is for brief work."
+    },
+    {
+     "id": "b08-l5-q2",
+     "type": "single",
+     "question": "Which statement about Doze and BLE is most accurate?",
+     "options": [
+      "Doze defers jobs, alarms and network for idle devices but doesn't by itself kill processes or drop BLE links",
+      "Doze always disconnects all BLE devices after 30 minutes",
+      "Doze only exists on Samsung phones",
+      "Doze is disabled whenever Bluetooth is on"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Doze restricts background scheduling and network. Connections die when processes die or get frozen, which is what FGS and OEM settings guard against. Doze is AOSP behaviour since Android 6."
+    },
+    {
+     "id": "b08-l5-q3",
+     "type": "truefalse",
+     "question": "A pending `autoConnect = true` connection survives the death of the app process that created it.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The client belongs to the app process. When it dies, the Bluetooth service cleans it up, pending background connections included."
+    },
+    {
+     "id": "b08-l5-q4",
+     "type": "multi",
+     "question": "Which steps make a long-lived connection more robust on aggressive OEM phones? (Choose all that apply.)",
+     "options": [
+      "A connectedDevice foreground service started while the app is visible",
+      "A one-time guide to the OEM's battery settings, based on dontkillmyapp.com",
+      "Persisting session state so you can resync after a restart",
+      "Starting scans every few seconds to keep the app 'busy'"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "FGS, user guidance and graceful recovery all help. Frequent scan restarts trigger the scan throttle and waste battery."
+    },
+    {
+     "id": "b08-l5-q5",
+     "type": "single",
+     "question": "Why should apps request `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` only with care?",
+     "options": [
+      "Google Play restricts it to specific acceptable use cases, and it trades user battery for your app's convenience",
+      "It requires root access",
+      "It disables Bluetooth on the phone",
+      "It only works on Android 4.4"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "The exemption exists, but Play policy limits who may ask for it, and users pay in battery. No root is needed, it doesn't touch Bluetooth, and it's available on modern Android."
+    }
+   ]
+  },
+  {
+   "id": "b08-l6",
+   "title": "Defensive Android BLE: The Checklist",
+   "subtitle": "Every lesson of the last two modules, turned into habits that prevent bugs before users find them.",
+   "minutes": 30,
+   "objectives": [
+    "Recognise the most common Android BLE mistakes in a code review",
+    "Apply a pattern that prevents each mistake",
+    "Design a defensive connection state machine",
+    "Use a pre-release checklist for BLE features"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Two modules ago you hadn't called `connectGatt`. Now you know why 133 happens, what 19 means, how Android 14 changed MTU and why Xiaomi phones kill your service.\n\nThis lesson packs all of it into something you can use on Monday: a list of mistakes you'll spot in code reviews, the pattern that prevents each one, and a checklist to run before every BLE release. Good BLE code isn't clever. It's **defensive**."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "A pilot's checklist",
+     "text": "Pilots don't use checklists because they're beginners. They use them because experts under pressure forget the obvious. BLE is the same: the bugs that reach users are rarely exotic. They're a missing `close()`, a missing timeout, a forgotten CCCD write. A checklist makes the obvious impossible to skip."
+    },
+    {
+     "type": "heading",
+     "text": "The top mistakes and their antidotes"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Mistake",
+      "Symptom",
+      "Defensive pattern"
+     ],
+     "rows": [
+      [
+       "No `close()` after failure",
+       "133s grow over time; works after BT toggle",
+       "Close on every non-zero status; one BluetoothGatt per device"
+      ],
+      [
+       "Several GATT calls without waiting",
+       "Calls return false; missing data",
+       "Per-connection operation queue (b07-l3)"
+      ],
+      [
+       "No operation timeouts",
+       "UI stuck 'connecting…' forever",
+       "Timeout on every operation and connection attempt"
+      ],
+      [
+       "Only `setCharacteristicNotification`",
+       "No notifications",
+       "Two-step subscribe; re-subscribe after every discovery"
+      ],
+      [
+       "Reusing characteristic objects",
+       "Wrong or failing writes after reconnect",
+       "Store UUIDs; look up after each discovery"
+      ],
+      [
+       "Hard-coded 20-byte or 512-byte chunks",
+       "Truncation or overflow",
+       "Size from negotiated MTU − 3, capped by device limit"
+      ],
+      [
+       "Ignoring `status` in callbacks",
+       "Treating failures as success",
+       "Check status first, every callback"
+      ],
+      [
+       "Scan restart loops",
+       "Silent empty scans (throttle)",
+       "Debounce; one long filtered scan"
+      ],
+      [
+       "Session in a background-only process",
+       "Disconnects when screen off",
+       "connectedDevice FGS; OEM guidance"
+      ],
+      [
+       "Version-blind code",
+       "Crashes or double callbacks",
+       "Central compat layer; lint NewApi"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "A defensive connection state machine"
+    },
+    {
+     "type": "text",
+     "text": "Most of these patterns live in one place: a **connection manager per device**, built as an explicit state machine. Each state allows a known set of events, and anything else is logged and ignored. Module 10 covers architecture in depth. Here is the shape."
+    },
+    {
+     "type": "diagram",
+     "kind": "graph",
+     "title": "Per-device connection state machine",
+     "caption": "Every failure path goes through Cleanup (close, flush queue) before a retry. Dashed edges are retries with backoff.",
+     "nodes": [
+      {
+       "id": "idle",
+       "label": "Idle",
+       "x": 8,
+       "y": 15
+      },
+      {
+       "id": "conn",
+       "label": "Connecting",
+       "x": 34,
+       "y": 15,
+       "sub": "timeout armed"
+      },
+      {
+       "id": "disc",
+       "label": "Discovering",
+       "x": 62,
+       "y": 15,
+       "sub": "queue: discover"
+      },
+      {
+       "id": "setup",
+       "label": "Setting up",
+       "x": 90,
+       "y": 15,
+       "sub": "MTU, subscribe"
+      },
+      {
+       "id": "ready",
+       "label": "Ready",
+       "x": 90,
+       "y": 80,
+       "sub": "ops flow through queue"
+      },
+      {
+       "id": "clean",
+       "label": "Cleanup",
+       "x": 48,
+       "y": 80,
+       "sub": "close(), flush, log"
+      },
+      {
+       "id": "wait",
+       "label": "Backoff",
+       "x": 12,
+       "y": 80,
+       "sub": "1 s, 2 s, 4 s…"
+      }
+     ],
+     "edges": [
+      {
+       "from": "idle",
+       "to": "conn",
+       "label": "connect"
+      },
+      {
+       "from": "conn",
+       "to": "disc",
+       "label": "connected"
+      },
+      {
+       "from": "disc",
+       "to": "setup",
+       "label": "discovered"
+      },
+      {
+       "from": "setup",
+       "to": "ready",
+       "label": "subscribed"
+      },
+      {
+       "from": "ready",
+       "to": "clean",
+       "label": "drop / error"
+      },
+      {
+       "from": "conn",
+       "to": "clean",
+       "label": "fail / timeout"
+      },
+      {
+       "from": "disc",
+       "to": "clean",
+       "label": "fail"
+      },
+      {
+       "from": "clean",
+       "to": "wait",
+       "label": "retry?"
+      },
+      {
+       "from": "wait",
+       "to": "conn",
+       "label": "retry",
+       "dashed": true
+      },
+      {
+       "from": "clean",
+       "to": "idle",
+       "label": "give up"
+      }
+     ],
+     "height": 65
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Modelling states and errors explicitly",
+     "code": "sealed interface ConnState {\n    data object Idle : ConnState\n    data class Connecting(val attempt: Int) : ConnState\n    data object Discovering : ConnState\n    data object SettingUp : ConnState\n    data class Ready(val mtu: Int) : ConnState\n    data class Failed(val error: BleError, val willRetry: Boolean) : ConnState\n}\n\nsealed interface BleError {\n    data class ConnectFailed(val status: Int, val elapsedMs: Long) : BleError\n    data class LinkLost(val status: Int) : BleError      // 8, 19, 22, 34, 62…\n    data class OperationFailed(val op: String, val status: Int) : BleError\n    data object OperationTimeout : BleError\n    data object BondLost : BleError\n    data object BluetoothOff : BleError\n    data object PermissionMissing : BleError\n}",
+     "caption": "Expose a StateFlow<ConnState> per device. Your UI, logs and support tooling all read from it."
+    },
+    {
+     "type": "heading",
+     "text": "The pre-release checklist"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Permissions: correct per API level, `neverForLocation` where honest, graceful denial paths, re-checked before every scan and connect.",
+      "Adapter: listen to `ACTION_STATE_CHANGED`; on OFF close every BluetoothGatt and stop scans; on ON restart cleanly.",
+      "Scanning: filters always; no more than 5 starts in 30 s; scan stopped before connecting; timeout on every scan.",
+      "Connecting: TRANSPORT_LE; one BluetoothGatt per device; close on failure; bounded backoff; timing logged.",
+      "GATT: one queue per connection; timeouts; flush on disconnect; pause while bonding; status checked in every callback.",
+      "Data: notifications re-enabled after every discovery; payloads sized from MTU − 3; byte arrays copied on pre-33; API 33 callbacks not double-handled.",
+      "Lifecycle: disconnect then close; Bluetooth-off handling; bond-loss handling (Android 16+ intents where targeted).",
+      "Background: connectedDevice FGS for sessions; tested overnight on Samsung, Xiaomi and one more aggressive OEM.",
+      "Observability: raw status ints, hex, timing, device model, SoC and Android version in logs; HCI snoop log instructions for testers (Module 12)."
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Or use a library that already did this",
+     "text": "Nordic's Android-BLE-Library, Nordic's Kotlin BLE Library, Kable (JUUL Labs) and RxAndroidBle implement queues, timeouts, notification setup and much of this checklist. Module 10 compares them. Even with a library, you need this checklist: libraries can't start your foreground service, guide users through OEM settings, or fix your firmware's MTU response."
+    },
+    {
+     "type": "linechart",
+     "title": "Bugs found vs. when you look for them (illustrative)",
+     "caption": "Schematic: the same set of BLE bugs found earlier when checklists and device-matrix tests run before release. Not measured data.",
+     "xLabel": "Week of the release cycle",
+     "yLabel": "Cumulative BLE bugs found",
+     "series": [
+      {
+       "name": "Checklist + matrix before release",
+       "points": [
+        [
+         1,
+         4
+        ],
+        [
+         2,
+         9
+        ],
+        [
+         3,
+         13
+        ],
+        [
+         4,
+         15
+        ],
+        [
+         5,
+         16
+        ],
+        [
+         6,
+         16
+        ]
+       ]
+      },
+      {
+       "name": "Ad hoc, wait for user reports",
+       "points": [
+        [
+         1,
+         1
+        ],
+        [
+         2,
+         2
+        ],
+        [
+         3,
+         3
+        ],
+        [
+         4,
+         6
+        ],
+        [
+         5,
+         11
+        ],
+        [
+         6,
+         16
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b08-l6-c1",
+      "type": "single",
+      "question": "In a code review you see: on `onConnectionStateChange(status = 133)`, the code logs the error and immediately calls `device.connectGatt(...)` again. What's the most important change to request?",
+      "options": [
+       "Close the failed BluetoothGatt first, then retry with a delay and a bounded number of attempts",
+       "Switch to autoConnect = true so 133 can't happen",
+       "Call requestMtu(517) before retrying",
+       "Catch the 133 and show a toast"
+      ],
+      "answer": [
+       0
+      ],
+      "explanation": "Retrying without close leaks a client per attempt, and immediate unbounded retries fight the stack. autoConnect doesn't make 133 impossible, MTU is irrelevant before connecting, and a toast fixes nothing."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Defensive teardown when Bluetooth turns off",
+     "prompt": "Put the reactions to `ACTION_STATE_CHANGED → STATE_TURNING_OFF / STATE_OFF` in order.",
+     "items": [
+      "Receive the adapter state broadcast",
+      "Stop any running scans",
+      "Fail and flush all pending GATT operations",
+      "Close every BluetoothGatt object",
+      "Move each device's state machine to Idle and tell the UI",
+      "Wait for STATE_ON before reconnecting"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Pick the three checklist items you think would have prevented the most bugs in a BLE app you know (or imagine). Why those?",
+     "answer": "A strong answer usually includes: (1) close() on every failure plus one BluetoothGatt per device, because leaked clients create the most confusing, slow-burning failures; (2) a per-connection queue with timeouts, because silent false returns and missing callbacks cause most 'random' data bugs; (3) the connectedDevice foreground service plus OEM tests, because background killing dominates field reports. Other good picks: re-subscribing after every discovery, and logging raw statuses with timing and device model, which turns '133 again' into a diagnosable report."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**Defensive BLE**' or '**paranoid BLE**' means assuming every callback can fail, arrive late or not at all. '**Happy path only**' is the review comment for code that ignores statuses. '**State machine**' is the expected answer to 'where's your connection logic?'. '**Close on fail**', '**queue everything**', '**re-sub after discovery**' and '**MTU minus three**' are the slogans. A '**BLE bug bash**' is a day with the device matrix and this checklist."
+    },
+    {
+     "type": "flashcards",
+     "title": "Checklist flashcards",
+     "cards": [
+      {
+       "front": "First reaction to a failed connect",
+       "back": "Close the BluetoothGatt, then decide on a bounded, delayed retry."
+      },
+      {
+       "front": "On Bluetooth OFF",
+       "back": "Stop scans, flush queues, close every BluetoothGatt, go Idle, wait for ON."
+      },
+      {
+       "front": "After every discovery",
+       "back": "Look up characteristics again and re-subscribe to notifications."
+      },
+      {
+       "front": "Chunk size rule",
+       "back": "Negotiated MTU − 3, capped by the device's documented limit."
+      },
+      {
+       "front": "What to log with every error",
+       "back": "Raw status, hex, operation, timing, device model, SoC and Android version."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Most BLE bugs are a missing close, queue, timeout, CCCD write or status check.",
+      "Put connection logic in a per-device state machine with explicit cleanup and bounded backoff.",
+      "Handle adapter on/off, bonding, version differences and background life explicitly.",
+      "Run a pre-release checklist and device-matrix tests; libraries help, but don't replace this.",
+      "Log raw facts so that 'it doesn't work' becomes a diagnosable report."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Defensive programming (BLE)",
+     "definition": "Writing BLE code that assumes callbacks can fail, arrive late or never arrive, and recovers cleanly."
+    },
+    {
+     "term": "Connection manager",
+     "definition": "Component that owns one device's BluetoothGatt, queue and state machine."
+    },
+    {
+     "term": "State machine",
+     "definition": "An explicit set of states and allowed transitions, used to keep connection logic predictable."
+    },
+    {
+     "term": "Cleanup state",
+     "definition": "A state where the connection manager closes the BluetoothGatt, flushes the queue and logs before deciding to retry."
+    },
+    {
+     "term": "ACTION_STATE_CHANGED",
+     "definition": "`BluetoothAdapter` broadcast reporting adapter states such as STATE_TURNING_OFF, STATE_OFF and STATE_ON."
+    },
+    {
+     "term": "Bounded retry",
+     "definition": "A retry policy with a maximum number of attempts and growing delays."
+    },
+    {
+     "term": "BLE bug bash",
+     "definition": "A focused testing session using the device matrix and checklist to find BLE bugs before release."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Android BLE: The Ultimate Guide",
+     "url": "https://punchthrough.com/android-ble-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 40,
+     "note": "A complete pass over the Android BLE client, useful as a review of the whole module."
+    },
+    {
+     "title": "BLE Connectivity Architecture: The Ultimate Guide",
+     "url": "https://punchthrough.com/ble-connectivity-architecture/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 25,
+     "note": "How to structure connection management in a real app."
+    },
+    {
+     "title": "Nordic Android-BLE-Library",
+     "url": "https://github.com/NordicSemiconductor/Android-BLE-Library",
+     "kind": "docs",
+     "source": "Nordic Semiconductor (GitHub)",
+     "minutes": 15,
+     "note": "Read how a mature library handles queues, timeouts, bonding and errors."
+    },
+    {
+     "title": "Kable",
+     "url": "https://github.com/JuulLabs/kable",
+     "kind": "docs",
+     "source": "JUUL Labs (GitHub)",
+     "minutes": 10,
+     "note": "A coroutine-first Kotlin Multiplatform BLE library with explicit connection states."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b08-l6-q1",
+     "type": "single",
+     "question": "Which pattern best prevents 'calls randomly return false and data goes missing'?",
+     "options": [
+      "A per-connection GATT operation queue with timeouts",
+      "Calling every operation twice",
+      "Using CONNECTION_PRIORITY_HIGH at all times",
+      "Running all callbacks on the main thread"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "False returns come from overlapping operations. A queue with timeouts serialises them and surfaces stuck operations. Repeating calls, high priority or the main thread don't address the cause."
+    },
+    {
+     "id": "b08-l6-q2",
+     "type": "single",
+     "question": "Bluetooth is switched off while three devices are connected. What must your app do with their BluetoothGatt objects?",
+     "options": [
+      "Close them all; they're unusable after the adapter turns off, and create new ones after STATE_ON",
+      "Keep them and call connect() when Bluetooth comes back",
+      "Nothing; Android reconnects them automatically",
+      "Call refresh() on each"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Adapter off invalidates GATT clients. Close them, reset state, and reconnect with fresh objects after STATE_ON."
+    },
+    {
+     "id": "b08-l6-q3",
+     "type": "multi",
+     "question": "Which items belong in a pre-release BLE checklist? (Choose all that apply.)",
+     "options": [
+      "Re-subscribe to notifications after every discovery",
+      "Scan with filters and no more than 5 starts in 30 s",
+      "Log raw status codes with timing and device info",
+      "Hard-code 20-byte chunks for compatibility"
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ],
+     "explanation": "Re-subscribing, throttle-safe scanning and good logs are checklist items. Hard-coded 20-byte chunks waste throughput; size from the negotiated MTU."
+    },
+    {
+     "id": "b08-l6-q4",
+     "type": "truefalse",
+     "question": "Using a mature BLE library removes the need for a foreground service and OEM battery guidance.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Libraries handle GATT mechanics such as queues and timeouts. Process lifetime, foreground services and OEM settings are your app's responsibility."
+    },
+    {
+     "id": "b08-l6-q5",
+     "type": "single",
+     "question": "Why model connection errors as a sealed hierarchy (e.g. `LinkLost(status)`, `OperationTimeout`, `BondLost`) instead of passing raw ints to the UI?",
+     "options": [
+      "It forces explicit handling per category and still keeps the raw status for logs",
+      "Sealed classes make BLE faster",
+      "Android requires sealed classes for BLE callbacks",
+      "It hides errors from logs"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "A typed model makes UI and recovery logic exhaustive and readable while keeping raw details for diagnostics. It has no effect on speed, isn't required by Android, and shouldn't hide anything."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Android Known Errors & Fragmentation",
+  "description": "15 questions on 133, status codes, OEM quirks, Android versions, background life and defensive patterns.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "b08-cp-q1",
+    "type": "single",
+    "question": "What is GATT status 133?",
+    "options": [
+     "The stack's generic GATT_ERROR (0x85), not a specific cause",
+     "A permission error",
+     "An MTU negotiation failure",
+     "A specific firmware crash code"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "133 = 0x85 = GATT_ERROR in AOSP's gatt_api.h. It needs context such as timing and app state to be diagnosed."
+   },
+   {
+    "id": "b08-cp-q2",
+    "type": "single",
+    "question": "A 133 arrives about 30 seconds after a direct connect. What's the leading hypothesis?",
+    "options": [
+     "The device wasn't advertising connectably, so the direct-connect timer fired",
+     "Leaked clients",
+     "Too many notifications",
+     "Wrong CCCD value"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "AOSP's direct-connect timeout is 30 s. Leaked clients fail fast, and notifications or CCCD only matter after connecting."
+   },
+   {
+    "id": "b08-cp-q3",
+    "type": "single",
+    "question": "Which practice fixes the largest share of field 133s according to experienced Android BLE developers?",
+    "options": [
+     "Calling close() on every failed or finished BluetoothGatt",
+     "Connecting from a background thread",
+     "Requesting MTU 517 before connecting",
+     "Disabling Wi-Fi"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Leaked clients are a classic cause. Closing them, plus one BluetoothGatt per device, removes it."
+   },
+   {
+    "id": "b08-cp-q4",
+    "type": "single",
+    "question": "`onConnectionStateChange` reports status 19. What happened?",
+    "options": [
+     "The peripheral terminated the connection (0x13)",
+     "Android's stack terminated it (0x16)",
+     "Supervision timeout (0x08)",
+     "The connection failed to establish (0x3E)"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "19 is 0x13, remote user terminated. Ask the firmware why it disconnected."
+   },
+   {
+    "id": "b08-cp-q5",
+    "type": "single",
+    "question": "A write fails with status 15 in `onCharacteristicWrite`. What's the usual fix?",
+    "options": [
+     "Bond with the device (or repair a lost bond) so the link is encrypted",
+     "Increase the MTU",
+     "Use write without response",
+     "Call refresh()"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "15 is insufficient encryption. The characteristic requires an encrypted link, which needs a bond."
+   },
+   {
+    "id": "b08-cp-q6",
+    "type": "truefalse",
+    "question": "Status 8 always means 'connection timeout', regardless of the callback it arrives in.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "In onConnectionStateChange it's the HCI connection (supervision) timeout. In read/write callbacks it's the ATT error 'insufficient authorization'."
+   },
+   {
+    "id": "b08-cp-q7",
+    "type": "single",
+    "question": "An app restarts scans every 3 seconds. On an older Android version, results silently stop. Why?",
+    "options": [
+     "The scan throttle blocks more than 5 scan starts in 30 s, silently on older versions",
+     "Doze stops all scans after 3 seconds",
+     "ScanFilters expire",
+     "The app lacks BLUETOOTH_ADVERTISE"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Since Android 7 the throttle limits scan starts. Older versions just returned nothing; current AOSP reports error 6."
+   },
+   {
+    "id": "b08-cp-q8",
+    "type": "single",
+    "question": "Which statement about manufacturer quirks is best supported by evidence?",
+    "options": [
+     "Several OEMs, e.g. Xiaomi, Samsung, OnePlus and Huawei, aggressively restrict background apps, as documented by dontkillmyapp.com",
+     "All Samsung phones require connectGatt on the main thread",
+     "Pixel phones don't support BLE notifications",
+     "MediaTek phones can't connect to Nordic chips"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Background restrictions are well documented. The main-thread claim is folklore for some older models, and the other two are false."
+   },
+   {
+    "id": "b08-cp-q9",
+    "type": "multi",
+    "question": "What belongs in a good BLE device test matrix? (Choose all that apply.)",
+    "options": [
+     "Top devices from your user analytics",
+     "Different chipset vendors",
+     "Your minSdk and newest Android versions",
+     "Only emulators, since they're consistent"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "Real devices across chip vendors and OS versions catch fragmentation. Emulators don't have real Bluetooth controllers."
+   },
+   {
+    "id": "b08-cp-q10",
+    "type": "single",
+    "question": "Which Android 14 change affects all apps, even those still targeting API 33?",
+    "options": [
+     "The first requestMtu on a link requests 517",
+     "FGS types are required",
+     "BLUETOOTH_CONNECT is required",
+     "dataSync is limited to 6 hours"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "The MTU behaviour is an all-apps change. FGS types apply to apps targeting 34, BLUETOOTH_CONNECT came in Android 12, and the dataSync limit in Android 15 for targeting apps."
+   },
+   {
+    "id": "b08-cp-q11",
+    "type": "single",
+    "question": "Which version introduced the public `GATT_CONNECTION_TIMEOUT` (147)?",
+    "options": [
+     "Android 15 (API 35)",
+     "Android 12 (API 31)",
+     "Android 8.0 (API 26)",
+     "Android 13 (API 33)"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "The constant appears in the API 35 diff for BluetoothGatt."
+   },
+   {
+    "id": "b08-cp-q12",
+    "type": "single",
+    "question": "What did Android 16 change for bond loss?",
+    "options": [
+     "The system keeps the bond, disconnects and asks the user to re-pair; targeting apps can receive ACTION_KEY_MISSING",
+     "Bonds are deleted automatically and pairing restarts silently",
+     "Bonding was removed for BLE",
+     "Apps must re-bond every 24 hours"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Android 16 moved bond-loss handling into the system with a re-pair dialog and new intents. Android 17 adds re-pairing after user consent."
+   },
+   {
+    "id": "b08-cp-q13",
+    "type": "truefalse",
+    "question": "When your app's process dies, its GATT clients, including pending autoConnect connections, are cleaned up.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Clients belong to the process. Use a foreground service, CDM presence or PendingIntent scans to survive or recover."
+   },
+   {
+    "id": "b08-cp-q14",
+    "type": "single",
+    "question": "Which foreground service type fits a multi-hour BLE session with a medical sensor on Android 15?",
+    "options": [
+     "connectedDevice",
+     "dataSync",
+     "mediaPlayback",
+     "specialUse with no justification"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "connectedDevice is for external device interactions. dataSync is capped at 6 h per 24 h for apps targeting 35."
+   },
+   {
+    "id": "b08-cp-q15",
+    "type": "multi",
+    "question": "Which are defensive Android BLE patterns? (Choose all that apply.)",
+    "options": [
+     "A per-device state machine with a cleanup state",
+     "Closing all BluetoothGatt objects when the adapter turns off",
+     "Re-subscribing after every discovery",
+     "Retrying connectGatt immediately and forever on 133"
+    ],
+    "answer": [
+     0,
+     1,
+     2
+    ],
+    "explanation": "State machines, adapter-off cleanup and re-subscribing are core patterns. Unbounded immediate retries leak clients and fight the stack."
+   }
+  ]
+ }
+}

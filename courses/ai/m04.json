@@ -1,0 +1,818 @@
+{
+  "id": "m04",
+  "number": 4,
+  "title": "Language as Numbers: Tokens, Vectors & Embeddings",
+  "subtitle": "How words become numbers, and meaning becomes geometry",
+  "description": "You will understand how text is chopped into tokens, how anything can be represented as a vector, and how embeddings turn meaning into distances you can measure. This module is the foundation for semantic search, RAG and agent memory: after it, phrases like “we embed the chunks and do cosine top-k” will sound obvious.",
+  "icon": "🔢",
+  "color": "#FFB020",
+  "lessons": [
+    {
+      "id": "m04-l1",
+      "title": "Tokens & tokenization: BPE, vocabulary, and why “strawberry” is hard",
+      "subtitle": "LLMs never see letters or words. They see tokens, and that explains a surprising number of their quirks.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain what a token is and why models use subword tokens",
+        "You can describe how Byte-Pair Encoding (BPE) builds a vocabulary",
+        "You can explain why LLMs struggle with counting letters, reversing words and some arithmetic",
+        "You can estimate token counts and explain why tokens drive cost, context limits and language fairness"
+      ],
+      "blocks": [
+        { "type": "text", "text": "Ask an older chatbot “How many r's are in *strawberry*?” and for a long time many of them confidently answered **two**. These models could write sonnets and pass bar exams, yet failed a task a six-year-old can do. The reason is not stupidity. It is that the model **never saw the letters**. It saw **tokens**." },
+        { "type": "callout", "style": "analogy", "title": "LEGO bricks of text", "text": "Imagine building every possible sentence out of a fixed box of LEGO bricks. Single letters are tiny 1×1 bricks: flexible but you need a huge number of them. Whole words are big custom pieces: efficient but you would need millions of shapes. Tokenizers choose a clever middle: a box of about 50,000-200,000 reusable chunks, common words as single bricks, rarer words assembled from smaller pieces." },
+        { "type": "heading", "text": "What is a token?" },
+        { "type": "text", "text": "A **token** is a chunk of text from a fixed list called the **vocabulary**. Each vocabulary entry has an integer **token ID**. A **tokenizer** converts your text into a sequence of IDs before the model sees anything, and converts the model's output IDs back into text.\n\nIn English, common words are usually one token (often including the leading space, like ` the`), while rarer words split into pieces: something like `tokenization` → `token` + `ization`." },
+        { "type": "diagram", "kind": "flow", "title": "From your text to the model", "caption": "The model only ever processes token IDs (and, inside, the vectors they map to). Exact splits and IDs differ between tokenizers.", "items": [
+          { "label": "Raw text", "sub": "“I love strawberries”" },
+          { "label": "Tokenizer", "sub": "splits into vocab chunks" },
+          { "label": "Tokens", "sub": "I · love · straw · berries" },
+          { "label": "Token IDs", "sub": "integers, e.g. 40, 3047, …" },
+          { "label": "Embedding lookup", "sub": "each ID → a vector (lesson 3)" },
+          { "label": "The model", "sub": "transformer layers" }
+        ] },
+        { "type": "table", "headers": ["Approach", "Example for “unbelievable”", "Pros", "Cons"], "rows": [
+          ["Character-level", "u · n · b · e · l · i · e · v · a · b · l · e", "Tiny vocabulary, never meets an unknown word", "Very long sequences, slow and costly"],
+          ["Word-level", "unbelievable", "Short sequences, intuitive", "Huge vocabulary; new words, typos and names become “unknown”"],
+          ["Subword (BPE etc.)", "un · believ · able", "Balanced length, handles any word by composing pieces", "Splits are sometimes odd; letters are hidden inside chunks"]
+        ] },
+        { "type": "heading", "text": "Byte-Pair Encoding: how the vocabulary is learned" },
+        { "type": "text", "text": "The most common recipe is **Byte-Pair Encoding (BPE)**, originally a 1994 data-compression trick by Philip Gage, adapted for neural translation by Sennrich and colleagues in 2016 and used by the GPT family, Llama and many others. The idea is beautifully simple: start from tiny pieces and keep gluing together the pair that appears most often." },
+        { "type": "steps", "title": "BPE, step by step", "steps": [
+          { "title": "Start small", "text": "Begin with a vocabulary of single characters (modern “byte-level” BPE starts from the 256 possible bytes, so *any* text, emoji or language can be represented)." },
+          { "title": "Count pairs", "text": "Scan a huge training corpus and count every pair of adjacent symbols, e.g. `t`+`h`, `h`+`e`." },
+          { "title": "Merge the winner", "text": "The most frequent pair (say `t`+`h`) becomes a new symbol `th` and is added to the vocabulary." },
+          { "title": "Repeat", "text": "Count again: now `th`+`e` might be most frequent, creating `the`. Then ` the` with a leading space, and so on." },
+          { "title": "Stop at the target size", "text": "Continue until the vocabulary reaches its chosen size, e.g. 100,000 entries. The ordered list of merges becomes the tokenizer." }
+        ] },
+        { "type": "callout", "style": "example", "title": "A toy run", "text": "Corpus: `low`, `lower`, `lowest`, `slow`. The pair `l`+`o` appears in all four words, so merge it: `lo`. Then `lo`+`w` appears four times: merge to `low`. Now `low` is a single token, and `lower` = `low` + `e` + `r` until later merges glue `er` together. Frequent words end up as one token; rare words stay in pieces." },
+        { "type": "callout", "style": "tip", "title": "Other tokenizer names you will hear", "text": "**WordPiece** (BERT) and **Unigram** (often via Google's **SentencePiece** library, used by T5 and earlier Llama versions) are alternatives with the same goal: a subword vocabulary. **tiktoken** is OpenAI's fast BPE tokenizer library. Different model families use different tokenizers, so the same sentence has different token counts in GPT, Claude, Gemini or Llama." },
+        { "type": "barchart", "title": "Vocabulary sizes of well-known tokenizers", "caption": "Vocabularies have grown over time: bigger vocabularies mean fewer tokens per sentence (especially for non-English text) at the cost of a larger embedding table.", "unit": "thousand tokens", "bars": [
+          { "label": "BERT (WordPiece)", "value": 30.5 },
+          { "label": "GPT-2", "value": 50.3 },
+          { "label": "GPT-4 (cl100k)", "value": 100 },
+          { "label": "Llama 3", "value": 128 },
+          { "label": "GPT-4o (o200k)", "value": 200 },
+          { "label": "Gemma", "value": 256 }
+        ] },
+        { "type": "heading", "text": "Why “strawberry” is hard" },
+        { "type": "text", "text": "To the model, `strawberry` arrives as perhaps two or three token IDs (exact split depends on the tokenizer), each just an opaque number. The model never sees the individual letters inside them. Counting r's means recalling the spelling of each chunk from memory, a bit like asking you how many strokes are in a Chinese character you have only ever heard spoken.\n\nThe same root cause explains other quirks: reversing words, finding rhymes, solving anagrams, and some arithmetic (numbers like `12345` may split into odd chunks such as `123` + `45`)." },
+        { "type": "callout", "style": "insight", "title": "Has it been fixed?", "text": "Modern models, especially reasoning models (Module 6), usually get “strawberry” right: they spell the word out letter by letter in their reasoning, turning each letter into its own token, then count. The underlying limitation is still there; they have learned to work around it. OpenAI's reasoning model project was even nicknamed *Strawberry* during development." },
+        { "type": "check", "question": { "id": "m04-l1-c1", "type": "single", "question": "Why do LLMs historically struggle to count letters in a word?", "options": ["They were never trained on English", "They process tokens (chunks) as opaque IDs, not individual characters", "Counting requires a GPU they don't have", "Letters are removed during training"], "answer": [1], "explanation": "The letters are hidden inside multi-character tokens. The model must recall spellings rather than look at them. It has nothing to do with GPUs or missing training data." } },
+        { "type": "heading", "text": "Tokens are the currency of LLMs" },
+        { "type": "bullets", "items": [
+          "**Rule of thumb (English)**: 1 token ≈ 4 characters ≈ ¾ of a word. 1,000 tokens ≈ 750 words.",
+          "**Pricing**: APIs charge per million input and output tokens.",
+          "**Context window**: the maximum number of tokens a model can consider at once (e.g. 200K or 1M tokens). Module 5 explains why.",
+          "**Speed**: generation is measured in tokens per second.",
+          "**Special tokens**: invisible markers like end-of-text or “start of user message” that structure chats."
+        ] },
+        { "type": "barchart", "title": "The “token tax”: same meaning, different cost", "caption": "Illustrative relative token counts for a sentence with the same meaning (English = 1.0). Research (Petrov et al., 2023) found some languages need many times more tokens, which means higher cost and less fits in the context window. Larger, more multilingual vocabularies have narrowed the gap.", "unit": "× English", "bars": [
+          { "label": "English", "value": 1.0 },
+          { "label": "Spanish", "value": 1.3 },
+          { "label": "Polish", "value": 1.8 },
+          { "label": "Hindi", "value": 2.8 },
+          { "label": "Burmese", "value": 5.0 }
+        ] },
+        { "type": "callout", "style": "warning", "title": "Glitch tokens", "text": "Because tokenizers are trained separately from the model, some odd strings became tokens but almost never appeared in the model's training data. The famous example `SolidGoldMagikarp` (a Reddit username) made early GPT-3 models behave bizarrely. It is a reminder that the tokenizer is a real, separate component with its own failure modes." },
+        { "type": "flashcards", "title": "Tokenization vocabulary", "cards": [
+          { "front": "Token", "back": "A chunk of text (word, part of word, punctuation, byte) from the model's fixed vocabulary." },
+          { "front": "Vocabulary", "back": "The fixed list of all tokens a tokenizer knows, typically 30K-256K entries." },
+          { "front": "Token ID", "back": "The integer index of a token in the vocabulary. The model only sees these numbers." },
+          { "front": "BPE", "back": "Byte-Pair Encoding: build a vocabulary by repeatedly merging the most frequent adjacent pair." },
+          { "front": "Byte-level BPE", "back": "BPE starting from raw bytes, so any text (emoji, any script) can be encoded without unknown tokens." },
+          { "front": "Special token", "back": "A reserved token with a structural role, e.g. end-of-text or chat role markers." }
+        ] },
+        { "type": "reflect", "prompt": "Your app sends user reviews to an LLM API. Reviews are in English, German and Thai. Your cost estimate assumed 1 token ≈ ¾ word for everything. What might go wrong?", "answer": "The ¾-word rule only holds for English-like text. German compounds and especially Thai (a non-Latin script with no spaces between words) typically need more tokens for the same content, so costs and latency will be higher than estimated and long reviews may hit context limits sooner. Measure real token counts per language with the provider's tokenizer before budgeting." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“That prompt is 3K tokens” = a size measure. “$3 per million input tokens” = API pricing. “Tokens per second” (tok/s) = generation speed. “It's a tokenization issue” = blaming the split for weird behaviour. “Out-of-vocabulary (OOV)” = a word the tokenizer cannot represent as a single entry (no longer a crash with byte-level BPE). “Chat template” = the special tokens wrapping system/user/assistant turns." },
+        { "type": "bullets", "items": [
+          "Models see token IDs, not letters or words; the tokenizer converts text ↔ IDs.",
+          "Subword tokenization balances vocabulary size and sequence length; BPE builds it by merging frequent pairs.",
+          "Vocabularies range from ~30K (BERT) to 200K+ (GPT-4o, Gemma); different models tokenize differently.",
+          "Hidden letters explain the “strawberry” problem, rhymes, anagrams and some arithmetic quirks.",
+          "Tokens are the unit of cost, speed and context length; ≈ 4 characters per token in English, more for many other languages."
+        ] }
+      ],
+      "terms": [
+        { "term": "Token", "definition": "The basic unit of text an LLM processes: a word, part of a word, punctuation mark or byte from a fixed vocabulary." },
+        { "term": "Tokenizer", "definition": "The component that splits text into tokens and maps them to integer IDs, and back again." },
+        { "term": "Vocabulary", "definition": "The fixed set of all tokens a tokenizer can produce, each with an integer ID." },
+        { "term": "Token ID", "definition": "The integer that identifies a token in the vocabulary; this is what the model actually receives." },
+        { "term": "BPE (Byte-Pair Encoding)", "definition": "A tokenization algorithm that builds a vocabulary by repeatedly merging the most frequent adjacent pair of symbols." },
+        { "term": "Subword tokenization", "definition": "Splitting text into pieces between characters and whole words, so common words are one token and rare words are composed." },
+        { "term": "WordPiece / SentencePiece", "definition": "Alternative subword tokenization methods and libraries, used by BERT, T5 and others." },
+        { "term": "Special token", "definition": "A reserved token with a structural meaning, such as end-of-text or a chat role marker." },
+        { "term": "Token tax", "definition": "Informal term for some languages needing many more tokens for the same content, raising cost and reducing usable context." }
+      ],
+      "resources": [
+        { "title": "OpenAI Tokenizer", "url": "https://platform.openai.com/tokenizer", "kind": "interactive", "source": "OpenAI", "minutes": 10, "note": "Paste text and see exactly how it is split. Try “strawberry”, long numbers and a sentence in your native language." },
+        { "title": "Tiktokenizer", "url": "https://tiktokenizer.vercel.app/", "kind": "interactive", "source": "Community tool", "minutes": 10, "note": "Compare tokenizers of different model families side by side, including chat special tokens." },
+        { "title": "Let's build the GPT Tokenizer", "url": "https://www.youtube.com/watch?v=zduSFxRajkE", "kind": "video", "source": "Andrej Karpathy", "minutes": 133, "note": "The definitive deep dive. Contains code, but the first 20 minutes explain why tokenization causes so many LLM weirdnesses." },
+        { "title": "Byte-Pair Encoding tokenization", "url": "https://huggingface.co/learn/llm-course/chapter6/5", "kind": "course", "source": "Hugging Face LLM Course", "minutes": 15, "note": "Clear walkthrough of BPE merges with a small example." },
+        { "title": "Language Model Tokenizers Introduce Unfairness Between Languages", "url": "https://arxiv.org/abs/2305.15425", "kind": "paper", "source": "Petrov et al. (2023)", "minutes": 15, "note": "Read the abstract and figures: the research behind the “token tax”." }
+      ],
+      "quiz": [
+        { "id": "m04-l1-q1", "type": "single", "question": "What does BPE do when building a vocabulary?", "options": ["Assigns one token to every dictionary word", "Repeatedly merges the most frequent adjacent pair of symbols into a new token", "Splits every word into individual letters", "Picks tokens at random"], "answer": [1], "explanation": "BPE grows a vocabulary bottom-up from frequent pairs. Word-level and character-level schemes are the alternatives it balances between." },
+        { "id": "m04-l1-q2", "type": "single", "question": "Roughly how many tokens is a 1,500-word English document?", "options": ["≈ 500", "≈ 1,100", "≈ 2,000", "≈ 6,000"], "answer": [2], "explanation": "1 token ≈ ¾ word, so 1,500 ÷ 0.75 ≈ 2,000 tokens. 6,000 would be counting characters ÷ 1." },
+        { "id": "m04-l1-q3", "type": "truefalse", "question": "The same sentence produces the same number of tokens in every LLM.", "options": ["True", "False"], "answer": [1], "explanation": "Each model family has its own tokenizer and vocabulary, so counts differ between GPT, Claude, Gemini, Llama and others." },
+        { "id": "m04-l1-q4", "type": "multi", "question": "Which LLM quirks are partly explained by tokenization?", "options": ["Miscounting letters in a word", "Trouble reversing a word's letters", "Higher cost for some non-English languages", "Needing GPUs for training"], "answer": [0, 1, 2], "explanation": "Hidden letters and uneven language splits come from tokenization. GPU needs come from the computational load of training, unrelated to tokenizers." },
+        { "id": "m04-l1-q5", "type": "single", "question": "Why did modern tokenizers move to byte-level BPE?", "options": ["Bytes are faster to download", "Any text, including emoji and any script, can be encoded without unknown tokens", "It removes the need for a vocabulary", "It makes every word a single token"], "answer": [1], "explanation": "Starting from the 256 bytes guarantees full coverage. There is still a vocabulary of merged tokens, and rare words are still split." }
+      ]
+    },
+    {
+      "id": "m04-l2",
+      "title": "Vectors: lists of numbers as points in space",
+      "subtitle": "The single most important data structure in AI is just an array of numbers, but it hides a whole geometry.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain a vector both as a list of numbers and as a point/arrow in space",
+        "You can explain what “dimensions” means and why 768 or 3072 dimensions is normal",
+        "You can describe vector length, direction, addition and scaling intuitively",
+        "You can explain why 2D plots of high-dimensional data are useful but distort reality"
+      ],
+      "blocks": [
+        { "type": "text", "text": "As a Kotlin developer you already know vectors: a `FloatArray` of fixed size. `[0.2, -1.3, 4.0]` is a vector with 3 dimensions. That is all it is, computationally. The magic starts when you treat that list as a **location in space**, because then “similar” becomes “nearby”, and geometry can do your thinking." },
+        { "type": "callout", "style": "analogy", "title": "GPS coordinates for anything", "text": "A city's location is two numbers: latitude and longitude. Kraków and Warsaw are close; Kraków and Tokyo are far. Now imagine describing *songs* with numbers: energy, danceability, acousticness, tempo. Each song becomes a point in a 4-dimensional “music map”, and songs that feel alike sit close together. Spotify-style recommendation works on exactly this intuition." },
+        { "type": "scatter", "title": "Movies on a 2-dimensional map", "caption": "Each movie is a vector of two numbers: (how funny, how scary). Similar movies cluster. A recommender could suggest whatever sits nearest to what you liked.", "xLabel": "funny →", "yLabel": "scary →", "points": [
+          { "label": "The Conjuring", "x": -6, "y": 8, "group": "horror" },
+          { "label": "Hereditary", "x": -8, "y": 9, "group": "horror" },
+          { "label": "It", "x": -4, "y": 7, "group": "horror" },
+          { "label": "Shaun of the Dead", "x": 6, "y": 5, "group": "horror-comedy" },
+          { "label": "Ghostbusters", "x": 7, "y": 3, "group": "horror-comedy" },
+          { "label": "Superbad", "x": 8, "y": -6, "group": "comedy" },
+          { "label": "The Hangover", "x": 7, "y": -7, "group": "comedy" },
+          { "label": "Schindler's List", "x": -8, "y": -5, "group": "drama" },
+          { "label": "The Godfather", "x": -6, "y": -3, "group": "drama" }
+        ] },
+        { "type": "heading", "text": "Two ways to see the same vector" },
+        { "type": "compare", "left": { "title": "As a list (the engineer's view)", "points": [
+          "An ordered array of numbers: [3, 4]",
+          "Each position has a fixed meaning (dimension)",
+          "Stored as floats, e.g. 4 bytes each",
+          "Easy to store in a database column"
+        ] }, "right": { "title": "As a point / arrow (the geometric view)", "points": [
+          "A location in space: 3 right, 4 up",
+          "Or an arrow from the origin to that point",
+          "Has a length (magnitude) and a direction",
+          "Distances and angles become meaningful"
+        ] } },
+        { "type": "scatter", "title": "Vectors as arrows from the origin", "caption": "A = [3, 4] and B = [6, 8] point in exactly the same direction; B is just twice as long. C = [4, −3] points in a perpendicular direction. Length of A = √(3² + 4²) = 5. Direction versus length will matter a lot in lesson 4.", "xLabel": "dimension 1", "yLabel": "dimension 2", "points": [
+          { "label": "origin", "x": 0, "y": 0, "group": "origin" },
+          { "label": "A [3, 4]", "x": 3, "y": 4, "group": "vectors" },
+          { "label": "B [6, 8]", "x": 6, "y": 8, "group": "vectors" },
+          { "label": "C [4, −3]", "x": 4, "y": -3, "group": "vectors" }
+        ], "arrows": [
+          { "from": "origin", "to": "A [3, 4]" },
+          { "from": "origin", "to": "B [6, 8]" },
+          { "from": "origin", "to": "C [4, −3]" }
+        ] },
+        { "type": "heading", "text": "Basic operations, intuitively" },
+        { "type": "table", "headers": ["Operation", "On the list", "Geometrically", "Why AI cares"], "rows": [
+          ["Addition", "[1, 2] + [3, 1] = [4, 3]", "Chain the arrows tip to tail", "Combining meanings: king − man + woman (lesson 3)"],
+          ["Scaling", "2 × [1, 2] = [2, 4]", "Stretch the arrow, same direction", "Length often ignored when comparing meaning"],
+          ["Length (norm)", "√(1² + 2²) ≈ 2.24", "How long the arrow is", "Normalising to length 1 is common"],
+          ["Distance", "between [1, 2] and [4, 6] = 5", "Straight-line gap between points", "Nearby = similar"],
+          ["Dot product", "1×4 + 2×6 = 16", "Measures alignment of two arrows", "The core of similarity and attention"]
+        ] },
+        { "type": "heading", "text": "Dimensions: beyond 3D" },
+        { "type": "text", "text": "Each number in the vector is one **dimension**. Humans can picture 2 or 3, but math does not care: a vector with **768** or **3,072** numbers works exactly the same way. Distances, lengths and angles are computed with the same formulas, just with more terms.\n\nWhy so many? Because describing *meaning* takes many independent aspects. Two numbers (funny, scary) cannot distinguish a romantic comedy from a slapstick comedy; hundreds of dimensions can capture topic, tone, formality, language, era and countless subtler qualities." },
+        { "type": "callout", "style": "analogy", "title": "A personality survey with 1,000 questions", "text": "Describe a person with one number (age) and you cannot tell them apart from millions of others. Add height, city, profession, favourite music, and 995 more survey answers, and each person becomes a unique point in a 1,000-dimensional space, where friends with similar tastes sit near each other. Embedding vectors are such surveys, except the model invented the questions." },
+        { "type": "callout", "style": "warning", "title": "Learned dimensions are not labelled", "text": "In the movie map, dimension 1 meant “funny”. In real AI vectors (embeddings), individual dimensions usually have **no human-readable meaning**. Meaning is spread across many dimensions at once, and only directions and distances in the whole space are interpretable. Do not expect to find “the sarcasm dimension #417.”" },
+        { "type": "table", "headers": ["Name", "What it is", "Example"], "rows": [
+          ["Scalar", "A single number", "0.73 (a temperature setting)"],
+          ["Vector", "A 1-D list of numbers", "a 1,536-number text embedding"],
+          ["Matrix", "A 2-D grid of numbers", "a layer's weights; a table of 50K token embeddings"],
+          ["Tensor", "Any n-dimensional array of numbers", "a batch of images: batch × height × width × colour"]
+        ] },
+        { "type": "check", "question": { "id": "m04-l2-c1", "type": "single", "question": "A colleague says “our embeddings are 1,024-dimensional.” What does that mean?", "options": ["Each item is represented by a list of 1,024 numbers", "The model has 1,024 layers", "There are 1,024 items in the database", "Each vector is 1,024 bytes"], "answer": [0], "explanation": "Dimensionality = length of each vector. It says nothing about layers or the number of stored items; storage is 1,024 × 4 bytes = 4 KB per vector in float32." } },
+        { "type": "heading", "text": "Seeing the unseeable: dimensionality reduction" },
+        { "type": "text", "text": "To look at 768-dimensional data, we squash it down to 2D with techniques you met in Module 2: **PCA**, **t-SNE** and **UMAP**. These plots are wonderful for spotting clusters, and every scatter plot in this module is effectively such a projection. But squashing loses information: points that look close in 2D may be far apart in the real space, and cluster sizes and gaps in t-SNE/UMAP plots are not reliable." },
+        { "type": "heading", "text": "High dimensions are weird" },
+        { "type": "text", "text": "High-dimensional space defies intuition, a phenomenon called the **curse of dimensionality**. One example: take a cube and shrink each side by 10% to make an inner cube. In 3D the inner cube still holds 73% of the volume. In 100 dimensions it holds almost nothing: virtually all the volume lives near the surface. Another: two random directions in high dimensions are almost always nearly perpendicular. This is why similarity scores need care (lesson 4) and why fast search over vectors is a field of its own (Module 8)." },
+        { "type": "linechart", "title": "The curse of dimensionality, in one curve", "caption": "Share of a cube's volume inside an inner cube whose sides are 90% as long (0.9 raised to the number of dimensions). In high dimensions, almost everything is “near the edge.”", "xLabel": "number of dimensions", "yLabel": "share of volume in the inner cube (%)", "series": [
+          { "name": "0.9ᵈ", "points": [[1, 90], [2, 81], [3, 72.9], [5, 59], [10, 34.9], [20, 12.2], [30, 4.2], [50, 0.5], [100, 0.003]] }
+        ] },
+        { "type": "match", "title": "Match the term to its meaning", "pairs": [
+          { "left": "Dimension", "right": "One position (one number) in a vector" },
+          { "left": "Norm / length", "right": "How long the vector's arrow is" },
+          { "left": "Matrix", "right": "A 2-D grid of numbers" },
+          { "left": "Tensor", "right": "An n-dimensional array, generalising vectors and matrices" },
+          { "left": "UMAP / t-SNE", "right": "Squash high-dimensional points into 2D for plotting" }
+        ] },
+        { "type": "reflect", "prompt": "Think of your own app's data. Pick one type of item (users, products, messages, screens) and invent five dimensions you could use to describe it as a vector. Which items would end up close together?", "answer": "Example for a food-delivery app's restaurants: [average price, spiciness, delivery time, healthiness score, cuisine 'Asian-ness']. Two cheap, fast, spicy Thai places would sit close together; a slow fine-dining French restaurant would sit far away. Hand-made dimensions like these are the intuition; in lesson 3 a model learns hundreds of such dimensions automatically, without you naming them." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“Vector” and “embedding” are often used interchangeably in conversation. “Dims” = dimensions (“that model outputs 1536 dims”). “Vector space” or “latent space” = the space the vectors live in. “Normalised” / “unit vectors” = scaled to length 1. “Tensor” = any array of numbers (hence TensorFlow, tensor cores). “High-dimensional” = anything from dozens to thousands of dimensions." },
+        { "type": "bullets", "items": [
+          "A vector is a list of numbers, and also a point or arrow in space.",
+          "Each number is a dimension; real AI vectors have hundreds to thousands of them.",
+          "Close points = similar items. Length and direction are distinct properties.",
+          "Learned dimensions usually have no individual human meaning; only the overall geometry does.",
+          "2D plots (PCA, t-SNE, UMAP) help intuition but distort distances.",
+          "High dimensions are counter-intuitive: the curse of dimensionality."
+        ] }
+      ],
+      "terms": [
+        { "term": "Vector", "definition": "An ordered list of numbers that can also be seen as a point or arrow in a multi-dimensional space." },
+        { "term": "Dimension", "definition": "One position in a vector; the number of dimensions is the vector's length." },
+        { "term": "Vector space", "definition": "The space in which vectors live, where distances and directions between them are meaningful." },
+        { "term": "Norm (magnitude)", "definition": "The length of a vector, computed as the square root of the sum of its squared entries." },
+        { "term": "Normalisation", "definition": "Scaling a vector to length 1 so that only its direction remains." },
+        { "term": "Matrix", "definition": "A two-dimensional grid of numbers, such as a neural network layer's weights." },
+        { "term": "Tensor", "definition": "A general n-dimensional array of numbers; scalars, vectors and matrices are special cases." },
+        { "term": "Dimensionality reduction", "definition": "Techniques like PCA, t-SNE and UMAP that project high-dimensional data into 2D or 3D for visualisation." },
+        { "term": "Curse of dimensionality", "definition": "The collection of counter-intuitive effects in high-dimensional spaces, e.g. most volume lying near the edges and random vectors being nearly perpendicular." }
+      ],
+      "resources": [
+        { "title": "Vectors | Chapter 1, Essence of linear algebra", "url": "https://www.youtube.com/watch?v=fNk_zzaMoSs", "kind": "video", "source": "3Blue1Brown", "minutes": 10, "note": "The list-vs-arrow duality explained beautifully in 10 minutes." },
+        { "title": "Embeddings: embedding space", "url": "https://developers.google.com/machine-learning/crash-course/embeddings/embedding-space", "kind": "course", "source": "Google ML Crash Course", "minutes": 15, "note": "How items become points in a space where distance reflects similarity." },
+        { "title": "Embedding Projector", "url": "https://projector.tensorflow.org/", "kind": "interactive", "source": "TensorFlow", "minutes": 15, "note": "Explore real high-dimensional word vectors projected with PCA, t-SNE and UMAP. Search a word and see its neighbours." },
+        { "title": "What are Vector Embeddings", "url": "https://www.pinecone.io/learn/vector-embeddings/", "kind": "article", "source": "Pinecone", "minutes": 12, "note": "A practical bridge from vectors to embeddings and why databases care about them." }
+      ],
+      "quiz": [
+        { "id": "m04-l2-q1", "type": "single", "question": "The vectors [2, 1] and [4, 2] are best described as…", "options": ["Pointing in different directions with the same length", "Pointing in the same direction, the second twice as long", "Perpendicular", "Identical"], "answer": [1], "explanation": "[4, 2] = 2 × [2, 1]: same direction, double the length. They are not identical, and perpendicular vectors would have a dot product of zero." },
+        { "id": "m04-l2-q2", "type": "truefalse", "question": "In a learned 768-dimensional embedding, dimension #42 typically corresponds to one clear human concept like “positivity”.", "options": ["True", "False"], "answer": [1], "explanation": "Meaning is usually distributed across many dimensions. Only directions and distances in the whole space are interpretable, not individual coordinates." },
+        { "id": "m04-l2-q3", "type": "single", "question": "A t-SNE plot shows two clusters far apart. What can you safely conclude?", "options": ["The exact distance between them in the original space", "There are probably distinct groups, but distances and gaps in the plot may be distorted", "The clusters have equal size in the original space", "Nothing at all"], "answer": [1], "explanation": "Projections are good for spotting structure but distort distances and sizes. They are still informative, so “nothing at all” is too pessimistic." },
+        { "id": "m04-l2-q4", "type": "single", "question": "How much memory does one 1,536-dimensional float32 vector take?", "options": ["1.5 KB", "≈ 6 KB", "≈ 1.5 MB", "192 bytes"], "answer": [1], "explanation": "1,536 numbers × 4 bytes = 6,144 bytes ≈ 6 KB. Multiply by millions of documents and storage adds up (lesson 6)." },
+        { "id": "m04-l2-q5", "type": "single", "question": "What does the “curse of dimensionality” refer to?", "options": ["Models with too many parameters", "Counter-intuitive behaviour of high-dimensional spaces, like everything being far apart or near the edges", "Vectors becoming too long to store", "Bugs in plotting libraries"], "answer": [1], "explanation": "It is about geometry in many dimensions, not parameter counts or storage." }
+      ]
+    },
+    {
+      "id": "m04-l3",
+      "title": "Embeddings: meaning as geometry (word2vec, king − man + woman ≈ queen)",
+      "subtitle": "Teach a network to guess neighbouring words and, as a side effect, it draws a map of meaning.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain what an embedding is and why it beats one-hot encoding",
+        "You can explain the distributional hypothesis and how word2vec learns from context",
+        "You can interpret vector arithmetic like king − man + woman ≈ queen, and its caveats",
+        "You can explain the embedding layer at the input of every LLM"
+      ],
+      "blocks": [
+        { "type": "quote", "text": "You shall know a word by the company it keeps.", "author": "J. R. Firth, linguist (1957)" },
+        { "type": "text", "text": "This one sentence is the seed of modern NLP. Words that appear in similar contexts tend to have similar meanings: *coffee* and *tea* both show up near “cup”, “hot”, “morning”, “drink”. If a computer learns where words tend to appear, it learns something about what they mean. An **embedding** is the vector that captures this." },
+        { "type": "heading", "text": "The problem with one-hot vectors" },
+        { "type": "text", "text": "The naive way to turn words into numbers is **one-hot encoding**: with a 50,000-word vocabulary, each word becomes a 50,000-long vector of zeros with a single 1 at its own position. It works, but it is a terrible map: every word is exactly the same distance from every other word. *Cat* is as far from *kitten* as from *carburettor*. No meaning is captured." },
+        { "type": "compare", "left": { "title": "One-hot vector", "points": [
+          "Length = vocabulary size (e.g. 50,000)",
+          "All zeros except a single 1",
+          "Every word equally distant from every other",
+          "Hand-assigned, captures no meaning"
+        ] }, "right": { "title": "Dense embedding", "points": [
+          "Length chosen by design (e.g. 300 or 1,536)",
+          "Every entry is a meaningful real number",
+          "Similar words are close together",
+          "Learned from data, captures meaning and relationships"
+        ] } },
+        { "type": "callout", "style": "analogy", "title": "Seating a wedding", "text": "You must seat 300 guests in a big hall so that people who often talk to each other sit near each other. You do not know anyone; you only observe who chats with whom. After enough observation, families cluster, colleagues cluster, and the bride's university friends end up in a corner. Nobody labelled the groups; the seating plan *emerged* from co-occurrence. Embeddings are a seating plan for words." },
+        { "type": "heading", "text": "word2vec: learning by guessing neighbours" },
+        { "type": "text", "text": "In 2013 Tomas **Mikolov** and colleagues at Google published **word2vec**. The trick: train a tiny neural network on a fake task, predicting which words appear near a given word (the **skip-gram** variant) or predicting a word from its neighbours (**CBOW**). Nobody cares about the predictions. What matters is that to succeed, the network must give each word an internal vector, and words used in similar contexts end up with similar vectors. Those learned vectors *are* the embeddings." },
+        { "type": "steps", "title": "How word2vec learns, conceptually", "steps": [
+          { "title": "Random start", "text": "Give every vocabulary word a random vector of, say, 300 numbers." },
+          { "title": "Slide a window over text", "text": "In “I drink hot **coffee** every morning”, take *coffee* and its neighbours (drink, hot, every, morning)." },
+          { "title": "Ask: are these neighbours?", "text": "The model scores how likely each true neighbour is, and also some random words that are *not* neighbours (negative sampling)." },
+          { "title": "Nudge vectors", "text": "Backprop pulls *coffee*'s vector toward its real neighbours' context vectors and pushes it away from the random ones." },
+          { "title": "Repeat billions of times", "text": "Over a huge corpus, *coffee* and *tea* get pulled toward the same contexts, so their vectors become close." }
+        ] },
+        { "type": "scatter", "title": "Words cluster by meaning", "caption": "Illustrative 2D projection of word embeddings. Nobody told the model what an animal or a fruit is; the clusters emerge purely from which words appear in similar contexts.", "xLabel": "projected dimension 1", "yLabel": "projected dimension 2", "points": [
+          { "label": "dog", "x": -7, "y": 6, "group": "animals" },
+          { "label": "cat", "x": -6, "y": 7.5, "group": "animals" },
+          { "label": "puppy", "x": -7.5, "y": 4.8, "group": "animals" },
+          { "label": "horse", "x": -5, "y": 5.5, "group": "animals" },
+          { "label": "apple", "x": 5, "y": 6, "group": "fruit" },
+          { "label": "banana", "x": 6.5, "y": 7, "group": "fruit" },
+          { "label": "mango", "x": 6, "y": 5, "group": "fruit" },
+          { "label": "Paris", "x": -5, "y": -5, "group": "cities" },
+          { "label": "Berlin", "x": -6.5, "y": -6, "group": "cities" },
+          { "label": "Warsaw", "x": -4, "y": -6.5, "group": "cities" },
+          { "label": "run", "x": 5, "y": -5, "group": "verbs" },
+          { "label": "walk", "x": 6, "y": -6.2, "group": "verbs" },
+          { "label": "jump", "x": 4.2, "y": -6.8, "group": "verbs" }
+        ] },
+        { "type": "heading", "text": "The famous party trick: vector arithmetic" },
+        { "type": "text", "text": "word2vec's vectors did something astonishing: **relationships became directions**. The arrow from *man* to *king* is roughly parallel to the arrow from *woman* to *queen*. So if you compute **king − man + woman**, the nearest word vector to the result is **queen**. Similarly Paris − France + Italy ≈ Rome." },
+        { "type": "scatter", "title": "king − man + woman ≈ queen", "caption": "Illustrative. The “royalty” offset (man → king) is roughly the same arrow as (woman → queen). Equivalently, the “gender” offset (man → woman) matches (king → queen). Relationships are encoded as consistent directions.", "xLabel": "← less royal · more royal →", "yLabel": "← male · female →", "points": [
+          { "label": "man", "x": -5, "y": -4, "group": "common" },
+          { "label": "woman", "x": -5, "y": 4, "group": "common" },
+          { "label": "king", "x": 5, "y": -4, "group": "royal" },
+          { "label": "queen", "x": 5, "y": 4, "group": "royal" },
+          { "label": "boy", "x": -8, "y": -6, "group": "common" },
+          { "label": "girl", "x": -8, "y": 6, "group": "common" },
+          { "label": "prince", "x": 7, "y": -6, "group": "royal" },
+          { "label": "princess", "x": 7, "y": 6, "group": "royal" }
+        ], "arrows": [
+          { "from": "man", "to": "king" },
+          { "from": "woman", "to": "queen" },
+          { "from": "man", "to": "woman" },
+          { "from": "king", "to": "queen" }
+        ] },
+        { "type": "scatter", "title": "Countries and their capitals", "caption": "Illustrative. A consistent “capital of” offset: each arrow points roughly the same way. Mikolov's team showed such regularities in real word2vec vectors.", "xLabel": "projected dimension 1", "yLabel": "projected dimension 2", "points": [
+          { "label": "France", "x": -7, "y": 7, "group": "country" },
+          { "label": "Paris", "x": 2, "y": 5, "group": "capital" },
+          { "label": "Italy", "x": -7, "y": 3, "group": "country" },
+          { "label": "Rome", "x": 2, "y": 1, "group": "capital" },
+          { "label": "Poland", "x": -7, "y": -1.5, "group": "country" },
+          { "label": "Warsaw", "x": 2, "y": -3.5, "group": "capital" },
+          { "label": "Japan", "x": -7, "y": -6, "group": "country" },
+          { "label": "Tokyo", "x": 2, "y": -8, "group": "capital" }
+        ], "arrows": [
+          { "from": "France", "to": "Paris" },
+          { "from": "Italy", "to": "Rome" },
+          { "from": "Poland", "to": "Warsaw" },
+          { "from": "Japan", "to": "Tokyo" }
+        ] },
+        { "type": "callout", "style": "warning", "title": "Two caveats every expert knows", "text": "First, the analogies are **cherry-picked and approximate**: the result is “nearest word, excluding the input words”, and many analogies fail. Second, embeddings **absorb biases** in their training text. A 2016 paper by Bolukbasi et al. was titled “Man is to Computer Programmer as Woman is to Homemaker?” after finding exactly that analogy in word2vec trained on news. Geometry faithfully reflects the data, prejudices included." },
+        { "type": "check", "question": { "id": "m04-l3-c1", "type": "single", "question": "What task does word2vec actually train on?", "options": ["Translating sentences", "Predicting words from their neighbours (or neighbours from a word)", "Classifying documents by topic", "Answering questions"], "answer": [1], "explanation": "It is a self-supervised “guess the context” task. The embeddings are a by-product; no labels or translation pairs are needed." } },
+        { "type": "heading", "text": "The family tree and beyond words" },
+        { "type": "bullets", "items": [
+          "**word2vec** (Google, 2013): skip-gram / CBOW, typically 300 dimensions; a widely used pretrained release covered about 3 million words and phrases from Google News.",
+          "**GloVe** (Stanford, 2014): builds vectors from global word co-occurrence counts.",
+          "**fastText** (Facebook, 2016): builds word vectors from character pieces, so it handles typos and unseen words.",
+          "**Item2vec and friends**: the same trick on shopping baskets, playlists or app sessions. Products bought together, or songs played together, get nearby vectors. Many recommender systems work this way."
+        ] },
+        { "type": "heading", "text": "The embedding layer inside every LLM" },
+        { "type": "text", "text": "Remember token IDs from lesson 1? The very first layer of an LLM is an **embedding matrix**: one row of numbers per vocabulary entry. Token ID 3047 simply means “grab row 3047”, a lookup table. These rows are learned during training, just like word2vec. For example, with a 128K vocabulary and 4,096 dimensions (Llama-3-8B-like sizes), that one table holds about half a billion parameters." },
+        { "type": "diagram", "kind": "flow", "title": "From token to vector inside an LLM", "caption": "The embedding lookup is the bridge between discrete tokens and the continuous world of vectors where all further computation happens.", "items": [
+          { "label": "“coffee”", "sub": "text" },
+          { "label": "Token ID", "sub": "e.g. 31,722" },
+          { "label": "Embedding matrix", "sub": "vocab × dims lookup table" },
+          { "label": "Vector", "sub": "e.g. 4,096 numbers" },
+          { "label": "Transformer layers", "sub": "refine with context (lesson 5)" }
+        ] },
+        { "type": "order", "title": "Order the evolution", "prompt": "Arrange these ways of representing words from oldest/simplest to most modern.", "items": [
+          "One-hot vectors: every word equally different",
+          "word2vec (2013): static dense vectors learned from context",
+          "GloVe (2014) and fastText (2016): refinements of static vectors",
+          "Contextual embeddings from transformers (2018+): a word's vector depends on its sentence"
+        ] },
+        { "type": "flashcards", "title": "Embedding vocabulary", "cards": [
+          { "front": "Embedding", "back": "A learned dense vector representing an item (word, sentence, image, product) so that similar items are close." },
+          { "front": "One-hot encoding", "back": "A vector of zeros with a single 1 marking an item's identity; captures no similarity." },
+          { "front": "Distributional hypothesis", "back": "Words appearing in similar contexts have similar meanings. The basis of word embeddings." },
+          { "front": "word2vec", "back": "Mikolov et al., Google, 2013: learns word vectors by predicting neighbouring words." },
+          { "front": "Skip-gram vs CBOW", "back": "Skip-gram predicts context words from a word; CBOW predicts a word from its context." },
+          { "front": "Embedding matrix", "back": "The lookup table at the start of an LLM: one learned vector per vocabulary token." }
+        ] },
+        { "type": "reflect", "prompt": "If you trained word2vec only on cooking blogs, and separately only on Formula 1 news, where would the word “tyre” or “pit” sit in each space? What does that teach you about embeddings?", "answer": "In cooking blogs, “pit” sits near olives, cherries, stones, avocado; in F1 news, near stop, tyres, crew, strategy. Embeddings reflect the corpus they were trained on: their notion of meaning is entirely shaped by the data. This is why domain matters when choosing an embedding model (lesson 6), and it also hints at the problem of a word having multiple meanings, solved by contextual embeddings in lesson 5." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“Embed it” = turn something into a vector with an embedding model. “Static embeddings” = one vector per word regardless of context (word2vec, GloVe). “Semantic space” = embedding space where distance reflects meaning. “The model learned a gender direction” = a consistent offset in embedding space. “Two-tower / item embeddings” = recommender-system speak for embedding users and items in one space." },
+        { "type": "bullets", "items": [
+          "An embedding is a learned dense vector where geometric closeness ≈ similarity in meaning.",
+          "One-hot vectors capture identity but no similarity; dense embeddings fix that.",
+          "word2vec (2013) learns embeddings by predicting neighbouring words: “you shall know a word by the company it keeps”.",
+          "Relationships become directions: king − man + woman ≈ queen (approximate and cherry-picked).",
+          "Embeddings inherit biases from their training data.",
+          "Every LLM begins with an embedding matrix: token ID → learned vector."
+        ] }
+      ],
+      "terms": [
+        { "term": "Embedding", "definition": "A learned dense vector representation of an item in which similar items lie close together." },
+        { "term": "One-hot encoding", "definition": "Representing an item as a vector of zeros with a single 1; it encodes identity but not similarity." },
+        { "term": "Distributional hypothesis", "definition": "The idea that words used in similar contexts have similar meanings." },
+        { "term": "word2vec", "definition": "A 2013 Google method (Mikolov et al.) that learns word embeddings by predicting neighbouring words." },
+        { "term": "Skip-gram / CBOW", "definition": "The two word2vec variants: predict context from a word, or a word from its context." },
+        { "term": "GloVe", "definition": "Stanford's 2014 word embedding method based on global co-occurrence statistics." },
+        { "term": "Static embedding", "definition": "A single fixed vector per word, regardless of the sentence it appears in." },
+        { "term": "Embedding matrix (layer)", "definition": "The lookup table at the input of a neural network mapping each token ID to a learned vector." },
+        { "term": "Vector arithmetic (analogies)", "definition": "Adding and subtracting embeddings to reveal relationships, as in king − man + woman ≈ queen." }
+      ],
+      "resources": [
+        { "title": "The Illustrated Word2vec", "url": "https://jalammar.github.io/illustrated-word2vec/", "kind": "article", "source": "Jay Alammar", "minutes": 30, "note": "The classic visual explanation, starting from personality vectors and ending with negative sampling." },
+        { "title": "Word Embedding and Word2Vec, Clearly Explained!!!", "url": "https://www.youtube.com/watch?v=viZrOnJclY0", "kind": "video", "source": "StatQuest", "minutes": 16, "note": "Step-by-step intuition for how a network learns word vectors." },
+        { "title": "How word vectors encode meaning", "url": "https://www.youtube.com/watch?v=FJtFZwbvkI4", "kind": "video", "source": "3Blue1Brown", "minutes": 1, "note": "A one-minute gem showing directions of meaning in embedding space." },
+        { "title": "Efficient Estimation of Word Representations in Vector Space", "url": "https://arxiv.org/abs/1301.3781", "kind": "paper", "source": "Mikolov et al. (2013)", "minutes": 10, "note": "The original word2vec paper. Read the abstract and look at the analogy tables." },
+        { "title": "Embedding Projector", "url": "https://projector.tensorflow.org/", "kind": "interactive", "source": "TensorFlow", "minutes": 15, "note": "Load Word2Vec 10K and search for words to see their real nearest neighbours." }
+      ],
+      "quiz": [
+        { "id": "m04-l3-q1", "type": "single", "question": "What is the main weakness of one-hot vectors for representing words?", "options": ["They use too little memory", "Every word is equally distant from every other, so no similarity is captured", "They only work for English", "They require a GPU"], "answer": [1], "explanation": "One-hot vectors encode identity only. They actually use a lot of memory (vocabulary-sized), and language or hardware is not the issue." },
+        { "id": "m04-l3-q2", "type": "single", "question": "In a good word embedding space, what does vector(“Paris”) − vector(“France”) + vector(“Japan”) land closest to?", "options": ["Japan", "Tokyo", "France", "Sushi"], "answer": [1], "explanation": "The “capital of” offset is roughly consistent, so the result lands near Tokyo. Input words are usually excluded from the nearest-neighbour search." },
+        { "id": "m04-l3-q3", "type": "truefalse", "question": "word2vec needs humans to label which words are similar before training.", "options": ["True", "False"], "answer": [1], "explanation": "It is self-supervised: raw text provides its own training signal through context windows." },
+        { "id": "m04-l3-q4", "type": "single", "question": "What happens at the embedding layer of an LLM?", "options": ["The model generates the final answer", "Each token ID is looked up in a learned table and replaced by its vector", "Text is split into tokens", "Similar documents are retrieved"], "answer": [1], "explanation": "Splitting text is the tokenizer's job; the embedding layer maps IDs to vectors. Retrieval is a separate system (RAG)." },
+        { "id": "m04-l3-q5", "type": "multi", "question": "Which statements about word embeddings are true?", "options": ["They can encode relationships as consistent directions", "They can absorb social biases from their training text", "Analogy results are always exact", "Similar contexts lead to similar vectors"], "answer": [0, 1, 3], "explanation": "Analogies are approximate and often cherry-picked; everything else follows from learning from context." }
+      ]
+    },
+    {
+      "id": "m04-l4",
+      "title": "Similarity: cosine similarity, dot product and distance, intuitively",
+      "subtitle": "“Find things like this” is the most common question in AI systems. Here is how the math answers it.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain Euclidean distance, dot product and cosine similarity without formulas",
+        "You can compute cosine similarity for simple 2D vectors and interpret values from −1 to 1",
+        "You can explain why normalised vectors make cosine and dot product equivalent",
+        "You can name the pitfalls: similarity is not relevance, negation, model-specific thresholds"
+      ],
+      "blocks": [
+        { "type": "text", "text": "You now have meaning as points in space. Every search, recommendation and RAG system then asks the same question: **which stored vectors are closest to this one?** But “close” can be measured in several ways, and engineers argue about it in design reviews. Let's make each measure intuitive." },
+        { "type": "callout", "style": "analogy", "title": "Two hikers from the same base camp", "text": "Two hikers leave the same base camp. **Distance** asks: how far apart are they standing now? **Cosine similarity** asks: are they walking in the same *direction*, no matter how far each has walked? A hiker who walked 2 km north and one who walked 10 km north have identical direction (cosine = 1) but are 8 km apart. For meaning, direction is usually what matters." },
+        { "type": "heading", "text": "Three ways to measure “close”" },
+        { "type": "table", "headers": ["Measure", "Intuition", "Range", "Higher means", "Cares about length?"], "rows": [
+          ["Euclidean distance (L2)", "Straight-line ruler distance between the points", "0 to ∞", "Less similar", "Yes"],
+          ["Dot product", "Multiply matching entries and add: alignment × lengths", "−∞ to ∞", "More similar", "Yes"],
+          ["Cosine similarity", "Cosine of the angle between the arrows", "−1 to 1", "More similar", "No, direction only"]
+        ] },
+        { "type": "scatter", "title": "Same direction, different length", "caption": "A [3, 4] and B [6, 8]: cosine similarity = 1 (same direction), yet Euclidean distance = 5. C [4, −3] is at 90° to A: cosine = 0. D [−3, −4] points the opposite way: cosine = −1.", "xLabel": "dimension 1", "yLabel": "dimension 2", "points": [
+          { "label": "origin", "x": 0, "y": 0, "group": "origin" },
+          { "label": "A", "x": 3, "y": 4, "group": "vectors" },
+          { "label": "B", "x": 6, "y": 8, "group": "vectors" },
+          { "label": "C", "x": 4, "y": -3, "group": "vectors" },
+          { "label": "D", "x": -3, "y": -4, "group": "vectors" }
+        ], "arrows": [
+          { "from": "origin", "to": "A" },
+          { "from": "origin", "to": "B" },
+          { "from": "origin", "to": "C" },
+          { "from": "origin", "to": "D" }
+        ] },
+        { "type": "callout", "style": "example", "title": "Work it out by hand", "text": "**Dot product** of A [3, 4] and C [4, −3]: 3×4 + 4×(−3) = 12 − 12 = **0**, so they are perpendicular. **Cosine** = dot product ÷ (length × length). A and B: dot = 3×6 + 4×8 = 50; lengths 5 and 10; cosine = 50 ÷ 50 = **1**. **Euclidean distance** A to B: √((6−3)² + (8−4)²) = √(9 + 16) = **5**. That is all the math there is; real systems just do it with 1,536 numbers instead of 2." },
+        { "type": "table", "headers": ["Cosine value", "Angle", "Meaning"], "rows": [
+          ["1", "0°", "Same direction: as similar as it gets"],
+          ["≈ 0.7", "≈ 45°", "Clearly related"],
+          ["0", "90°", "Unrelated (orthogonal)"],
+          ["−1", "180°", "Opposite direction"]
+        ] },
+        { "type": "callout", "style": "warning", "title": "Real scores don't use the whole range", "text": "With modern text embedding models, almost nothing scores near −1, and even unrelated sentences often score 0.1-0.4 while related ones score 0.6-0.9. The useful range and any “relevance threshold” are **specific to each model**. Never copy a threshold like “0.8 = match” from one model to another; calibrate on your own data." },
+        { "type": "heading", "text": "The normalisation trick" },
+        { "type": "text", "text": "If every vector is scaled to length 1 (**normalised**), length can no longer differ, so dot product = cosine similarity, and Euclidean distance ranks results in exactly the same order. Many embedding APIs (including OpenAI's) return vectors already normalised to length 1. Then engineers simply use the dot product, the fastest of the three. This is why you hear the terms used almost interchangeably." },
+        { "type": "callout", "style": "insight", "title": "The dot product is everywhere", "text": "The dot product is not just for search. It is the heart of every neuron (weighted sum = dot product of inputs and weights) and of attention in transformers (Module 5), where queries and keys are compared with dot products. Learn to see it as “how aligned are these two things?”" },
+        { "type": "heading", "text": "Similarity in action: nearest neighbours" },
+        { "type": "barchart", "title": "Query: “How do I reset my password?”", "caption": "Illustrative cosine similarities between the query's embedding and help-centre articles. Note: no shared keywords needed (“forgot login credentials” scores high), and a sentence with the same words but different intent still scores fairly high.", "unit": "cosine", "bars": [
+          { "label": "Recovering forgotten login credentials", "value": 0.86 },
+          { "label": "Changing your password in Settings", "value": 0.81 },
+          { "label": "Why we require strong passwords", "value": 0.62 },
+          { "label": "Resetting your phone to factory settings", "value": 0.48 },
+          { "label": "Updating your delivery address", "value": 0.29 },
+          { "label": "Our refund policy", "value": 0.18 }
+        ] },
+        { "type": "text", "text": "Finding the closest vectors is called **nearest neighbour search**; returning the best few is **top-k** retrieval (e.g. top-5). Comparing the query with every stored vector is exact but slow for millions of items, so vector databases use **approximate nearest neighbour (ANN)** indexes such as HNSW. That is Module 8's story." },
+        { "type": "scatter", "title": "Top-k retrieval as a picture", "caption": "Illustrative. The query (star) lands in the “account access” region; the 3 nearest documents (top-3) are returned. Documents about shipping or billing are ignored.", "xLabel": "projected dimension 1", "yLabel": "projected dimension 2", "points": [
+          { "label": "★ query: reset password", "x": -4, "y": 4, "group": "query" },
+          { "label": "forgot login", "x": -5, "y": 5, "group": "account access" },
+          { "label": "change password", "x": -3, "y": 5.5, "group": "account access" },
+          { "label": "2FA setup", "x": -5.5, "y": 2.5, "group": "account access" },
+          { "label": "track parcel", "x": 5, "y": 5, "group": "shipping" },
+          { "label": "delivery delay", "x": 6.5, "y": 6.5, "group": "shipping" },
+          { "label": "invoice copy", "x": 4, "y": -5, "group": "billing" },
+          { "label": "refund status", "x": 6, "y": -6, "group": "billing" },
+          { "label": "VAT question", "x": 3, "y": -7, "group": "billing" }
+        ], "arrows": [
+          { "from": "★ query: reset password", "to": "forgot login" },
+          { "from": "★ query: reset password", "to": "change password" },
+          { "from": "★ query: reset password", "to": "2FA setup" }
+        ] },
+        { "type": "heading", "text": "High dimensions, revisited" },
+        { "type": "linechart", "title": "Random vectors become nearly perpendicular", "caption": "Typical spread (standard deviation) of cosine similarity between two random vectors, ≈ 1/√d. In 2D random pairs can be anywhere from −1 to 1; in 1,536 dimensions they almost always score near 0. That is why even a modest similarity like 0.3 can carry signal.", "xLabel": "number of dimensions", "yLabel": "typical |cosine| of random pairs", "series": [
+          { "name": "≈ 1/√d", "points": [[2, 0.71], [10, 0.32], [50, 0.14], [100, 0.1], [300, 0.058], [768, 0.036], [1536, 0.026], [3072, 0.018]] }
+        ] },
+        { "type": "callout", "style": "warning", "title": "Similar is not the same as relevant or true", "text": "Embeddings capture *topic and phrasing*, not logic. “The drug is safe for children” and “The drug is not safe for children” are very close in embedding space. Antonyms (hot/cold) often sit near each other because they appear in similar contexts. And a document can be similar to your query without answering it. Production systems add **rerankers** and **hybrid keyword search** (Module 8) to compensate." },
+        { "type": "check", "question": { "id": "m04-l4-c1", "type": "single", "question": "Your embeddings are all normalised to length 1. Your teammate wants to switch from cosine similarity to dot product for speed. What changes in the search results?", "options": ["Results get worse", "Nothing: for unit-length vectors, dot product equals cosine similarity", "Results are reversed", "Only long documents are found"], "answer": [1], "explanation": "Cosine = dot ÷ (lengths); with lengths of 1, they are identical. The ranking stays exactly the same, just computed faster." } },
+        { "type": "match", "title": "Match measure to description", "pairs": [
+          { "left": "Cosine similarity", "right": "Compares direction only; ranges from −1 to 1" },
+          { "left": "Euclidean distance", "right": "Straight-line gap; smaller means more similar" },
+          { "left": "Dot product", "right": "Sum of element-wise products; sensitive to length" },
+          { "left": "Top-k", "right": "Return the k most similar items" },
+          { "left": "Normalisation", "right": "Scale vectors to length 1" }
+        ] },
+        { "type": "reflect", "prompt": "Your support chatbot retrieves the article “How to cancel your subscription” when users ask “How do I NOT get charged after my trial?” and also when they ask “Can I pause instead of cancelling?” Is the retrieval working? What would you watch for?", "answer": "Both retrievals are reasonable: semantically, all three are about subscription billing and cancellation, and embeddings found that without shared keywords. The risk is nuance: “pause instead of cancelling” wants a different answer, and embeddings are weak at negation and fine-grained intent. Watch for cases where a similar-but-wrong article is retrieved; mitigations include a reranker, better-chunked articles, and evaluating with real user queries." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“Cosine sim” = cosine similarity. “Cosine distance” = 1 − cosine similarity (some databases sort by distance, so smaller is better!). “L2” = Euclidean distance. “Inner product” / “IP” / “MIPS” (maximum inner product search) = dot product search. “kNN” = k-nearest neighbours. “Top-k = 5” = return five results. “The similarity threshold” = minimum score to count as a match." },
+        { "type": "bullets", "items": [
+          "Three measures: Euclidean distance (how far), dot product (alignment × length), cosine similarity (direction only).",
+          "Cosine runs from −1 (opposite) through 0 (unrelated) to 1 (same direction).",
+          "For normalised vectors, cosine = dot product, and Euclidean gives the same ranking.",
+          "Real score ranges and thresholds are model-specific; calibrate on your own data.",
+          "Nearest-neighbour / top-k search is the core operation behind semantic search and RAG.",
+          "Similar ≠ relevant ≠ true: embeddings are weak at negation and fine-grained intent."
+        ] }
+      ],
+      "terms": [
+        { "term": "Cosine similarity", "definition": "A similarity measure based on the angle between two vectors, from −1 (opposite) to 1 (same direction), ignoring length." },
+        { "term": "Dot product", "definition": "The sum of the products of matching entries of two vectors; measures alignment and is affected by vector lengths." },
+        { "term": "Euclidean distance (L2)", "definition": "The straight-line distance between two points; smaller means more similar." },
+        { "term": "Cosine distance", "definition": "1 minus cosine similarity; used by databases that sort by distance (smaller = closer)." },
+        { "term": "Normalised (unit) vector", "definition": "A vector scaled to length 1, so comparisons depend only on direction." },
+        { "term": "Nearest neighbour search", "definition": "Finding the stored vectors closest to a query vector." },
+        { "term": "Top-k", "definition": "Returning the k most similar results to a query." },
+        { "term": "ANN (approximate nearest neighbour)", "definition": "Fast search methods that find almost-the-closest vectors without comparing against every item; covered in Module 8." }
+      ],
+      "resources": [
+        { "title": "Cosine Similarity, Clearly Explained!!!", "url": "https://www.youtube.com/watch?v=e9U0QAFbfLI", "kind": "video", "source": "StatQuest", "minutes": 11, "note": "Builds the intuition for cosine similarity with simple word-count examples." },
+        { "title": "Vector Similarity Explained", "url": "https://www.pinecone.io/learn/vector-similarity/", "kind": "article", "source": "Pinecone", "minutes": 10, "note": "Compares Euclidean, dot product and cosine with clear diagrams and when to use each." },
+        { "title": "Embeddings: what they are and why they matter", "url": "https://simonwillison.net/2023/Oct/23/embeddings/", "kind": "article", "source": "Simon Willison", "minutes": 30, "note": "A practitioner's tour of similarity search with embeddings, with great real-world examples." },
+        { "title": "Embeddings: embedding space", "url": "https://developers.google.com/machine-learning/crash-course/embeddings/embedding-space", "kind": "course", "source": "Google ML Crash Course", "minutes": 15, "note": "Short and accurate on distance measures in embedding space." }
+      ],
+      "quiz": [
+        { "id": "m04-l4-q1", "type": "single", "question": "Vectors [1, 0] and [0, 5]: what is their cosine similarity?", "options": ["1", "0", "−1", "5"], "answer": [1], "explanation": "Dot product = 1×0 + 0×5 = 0, so they are perpendicular: cosine 0. Length differences do not matter for cosine." },
+        { "id": "m04-l4-q2", "type": "single", "question": "Which measure ignores vector length and only considers direction?", "options": ["Euclidean distance", "Dot product", "Cosine similarity", "Manhattan distance"], "answer": [2], "explanation": "Cosine divides out the lengths. Euclidean, Manhattan and raw dot product are all affected by length." },
+        { "id": "m04-l4-q3", "type": "truefalse", "question": "A cosine similarity threshold of 0.8 works equally well across all embedding models.", "options": ["True", "False"], "answer": [1], "explanation": "Score distributions differ by model; one model's 0.5 may be another's 0.8. Thresholds must be calibrated per model and dataset." },
+        { "id": "m04-l4-q4", "type": "single", "question": "A vector database is configured to sort by “cosine distance”. Which result is most similar?", "options": ["The one with the largest distance", "The one with the smallest distance", "The one with distance closest to 0.5", "Distance tells nothing about similarity"], "answer": [1], "explanation": "Cosine distance = 1 − cosine similarity, so smaller is closer. A common source of bugs when people mix up distance and similarity." },
+        { "id": "m04-l4-q5", "type": "single", "question": "Why might “The treatment is effective” and “The treatment is not effective” get a high similarity score?", "options": ["The embedding model is broken", "Embeddings capture topic and phrasing much more than logical negation", "Cosine similarity cannot handle text", "They have different lengths"], "answer": [1], "explanation": "This is a known limitation, not a bug. Rerankers or other checks help when negation matters." }
+      ]
+    },
+    {
+      "id": "m04-l5",
+      "title": "Contextual embeddings: why “bank” needs context; sentence & document embeddings",
+      "subtitle": "One word, many meanings. Modern models give each word a vector that depends on its sentence, and whole texts a single meaning-vector.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can explain the polysemy problem of static embeddings",
+        "You can explain how contextual embeddings (ELMo, BERT) differ from word2vec",
+        "You can explain how a sentence embedding is produced (pooling, contrastive training, Sentence-BERT)",
+        "You can describe the limits of embedding long documents and why chunking exists"
+      ],
+      "blocks": [
+        { "type": "text", "text": "“I deposited cash at the **bank**.” “We had a picnic on the river **bank**.” “Don't **bank** on it.” word2vec gives *bank* exactly **one** vector for all three, an awkward average of money, rivers and verbs. Humans resolve this instantly from context. Modern models do too." },
+        { "type": "scatter", "title": "The static “bank” problem", "caption": "Illustrative. In a static model (word2vec), “bank” gets one vector stranded between the finance cluster and the nature cluster. A contextual model produces different vectors depending on the sentence.", "xLabel": "← finance · nature →", "yLabel": "projected dimension 2", "points": [
+          { "label": "money", "x": -7, "y": 3, "group": "finance" },
+          { "label": "loan", "x": -8, "y": 1, "group": "finance" },
+          { "label": "deposit", "x": -6, "y": 0, "group": "finance" },
+          { "label": "river", "x": 7, "y": 3, "group": "nature" },
+          { "label": "shore", "x": 8, "y": 1, "group": "nature" },
+          { "label": "water", "x": 6, "y": 0, "group": "nature" },
+          { "label": "bank (static)", "x": 0, "y": 1.5, "group": "static vector" },
+          { "label": "bank in “cash at the bank”", "x": -6.5, "y": -2.5, "group": "contextual vectors" },
+          { "label": "bank in “picnic on the bank”", "x": 6.5, "y": -2.5, "group": "contextual vectors" }
+        ], "arrows": [
+          { "from": "bank (static)", "to": "bank in “cash at the bank”" },
+          { "from": "bank (static)", "to": "bank in “picnic on the bank”" }
+        ] },
+        { "type": "callout", "style": "analogy", "title": "A chameleon word", "text": "A static embedding is a passport photo: one fixed picture of you, whatever you are doing. A contextual embedding is a photo taken in the moment: you at work, you at the beach, you at a wedding. Same person, but the picture shows who you are *in that situation*." },
+        { "type": "heading", "text": "Contextual embeddings" },
+        { "type": "text", "text": "In 2018 two models changed NLP. **ELMo** (Allen Institute for AI) used bidirectional LSTMs to produce word vectors that depend on the whole sentence. Months later, Google's **BERT** used the transformer's attention to do the same, far better. In these models, each token starts with its static embedding-table vector (lesson 3), and then many layers of attention mix in information from the surrounding words. By the top layer, *bank* next to *cash* and *bank* next to *river* have very different vectors." },
+        { "type": "compare", "left": { "title": "Static embeddings", "points": [
+          "word2vec, GloVe, fastText",
+          "One vector per word, period",
+          "Cheap: just a lookup table",
+          "Cannot handle multiple meanings (polysemy)"
+        ] }, "right": { "title": "Contextual embeddings", "points": [
+          "ELMo, BERT, and every modern LLM internally",
+          "A different vector for each occurrence",
+          "Requires running a neural network over the text",
+          "Disambiguates by reading the context"
+        ] } },
+        { "type": "callout", "style": "tip", "title": "Peek ahead", "text": "*How* a word absorbs its context is the job of **attention**: each word asks “which other words should I look at?” That is Module 5. For now, just treat the model as a machine that reads the whole sentence and outputs a context-aware vector per token." },
+        { "type": "check", "question": { "id": "m04-l5-c1", "type": "single", "question": "In a contextual model like BERT, what is true about the word “bank” in two different sentences?", "options": ["It always gets the same vector", "It gets different vectors that reflect each sentence's meaning", "It is removed as an ambiguous word", "It is split into letters"], "answer": [1], "explanation": "That is the definition of contextual: vectors depend on the surrounding words. Static models give one vector per word." } },
+        { "type": "heading", "text": "From word vectors to one sentence vector" },
+        { "type": "text", "text": "For search we usually want **one vector per piece of text**, a **sentence (or text) embedding**. The model produces one vector per token, so we need to combine them: this is called **pooling**. Common options are taking the average of all token vectors (**mean pooling**) or using a special summary token (BERT's `[CLS]` token).\n\nBut plain BERT, pooled naively, gave surprisingly poor sentence similarity. The fix came in 2019 with **Sentence-BERT** (SBERT) by Nils Reimers and Iryna Gurevych: fine-tune the model specifically so that sentences with similar meaning produce nearby vectors." },
+        { "type": "diagram", "kind": "flow", "title": "How a sentence embedding is produced", "caption": "A text embedding model is a transformer plus pooling, trained so that the final vector captures the meaning of the whole input.", "items": [
+          { "label": "Text", "sub": "“Where is my parcel?”" },
+          { "label": "Tokenizer", "sub": "tokens and IDs" },
+          { "label": "Transformer encoder", "sub": "one contextual vector per token" },
+          { "label": "Pooling", "sub": "e.g. average of token vectors" },
+          { "label": "Sentence embedding", "sub": "one vector, e.g. 768 dims" }
+        ] },
+        { "type": "heading", "text": "Contrastive learning: pull together, push apart" },
+        { "type": "text", "text": "Modern embedding models are trained with **contrastive learning**. Show the model pairs that *should* match (a question and its answer, a title and its article, two paraphrases) and many that should not. The training objective pulls matching pairs closer and pushes mismatched ones apart. Repeat over hundreds of millions of pairs mined from the web, Q&A sites and curated datasets." },
+        { "type": "diagram", "kind": "graph", "title": "Contrastive training in one picture", "caption": "The anchor is pulled toward its positive partner and pushed away from negatives. After training, distance in the space reflects meaning.", "height": 55, "nodes": [
+          { "id": "anchor", "label": "Anchor", "sub": "“How do I return shoes?”", "x": 45, "y": 50 },
+          { "id": "pos", "label": "Positive", "sub": "“Our returns policy for footwear”", "x": 12, "y": 20 },
+          { "id": "neg1", "label": "Negative", "sub": "“Shoe size guide”", "x": 85, "y": 20 },
+          { "id": "neg2", "label": "Negative", "sub": "“Track your order”", "x": 85, "y": 82 }
+        ], "edges": [
+          { "from": "anchor", "to": "pos", "label": "pull closer" },
+          { "from": "anchor", "to": "neg1", "label": "push away", "dashed": true },
+          { "from": "anchor", "to": "neg2", "label": "push away", "dashed": true }
+        ] },
+        { "type": "steps", "title": "Training a sentence embedding model, conceptually", "steps": [
+          { "title": "Start with a pretrained transformer", "text": "e.g. a BERT-like encoder that already understands language from pre-training." },
+          { "title": "Collect pairs", "text": "Millions of (query, relevant passage) pairs, paraphrases, titles and bodies, often mined automatically." },
+          { "title": "Embed a batch", "text": "Embed many pairs at once; each query's true partner is its positive, all other passages in the batch serve as negatives (in-batch negatives)." },
+          { "title": "Contrastive loss", "text": "Reward high similarity for true pairs and low similarity for the rest; backprop adjusts the weights." },
+          { "title": "Evaluate", "text": "Test on retrieval and similarity benchmarks like MTEB (lesson 6)." }
+        ] },
+        { "type": "scatter", "title": "Sentence embeddings group by meaning, not words", "caption": "Illustrative. Support tickets embedded with a sentence model. “My card was charged twice” and “double payment on my account” share almost no words but land together.", "xLabel": "projected dimension 1", "yLabel": "projected dimension 2", "points": [
+          { "label": "My card was charged twice", "x": -6, "y": 6, "group": "billing" },
+          { "label": "Double payment on my account", "x": -7, "y": 4.5, "group": "billing" },
+          { "label": "Where's my refund?", "x": -4.5, "y": 5, "group": "billing" },
+          { "label": "Can't log in after update", "x": 6, "y": 6, "group": "login" },
+          { "label": "App says wrong password", "x": 7, "y": 4.5, "group": "login" },
+          { "label": "Face ID stopped working in app", "x": 5, "y": 4, "group": "login" },
+          { "label": "Package says delivered but isn't", "x": 0, "y": -6, "group": "delivery" },
+          { "label": "Courier never showed up", "x": -1.5, "y": -7, "group": "delivery" },
+          { "label": "Parcel arrived damaged", "x": 1.5, "y": -5, "group": "delivery" }
+        ] },
+        { "type": "heading", "text": "Bi-encoders and cross-encoders" },
+        { "type": "text", "text": "A sentence embedding model is a **bi-encoder**: query and document are embedded *separately*, so documents can be embedded once in advance and stored. Fast, scalable. A **cross-encoder** reads query and document *together* and outputs a relevance score: more accurate, but you must run it for every pair, so it is used to **rerank** a short list. Module 8 puts the two together." },
+        { "type": "heading", "text": "Document embeddings and their limits" },
+        { "type": "text", "text": "Every embedding model has a **maximum input length**: 512 tokens for many classic models, 8K-32K for many modern ones. More importantly, squeezing a 40-page document into one vector **blurs** it: an average of everything, sharp about nothing. Asking “what's the notice period in this contract?” against one blurry vector of the whole contract works poorly. That is why real systems split documents into **chunks** (paragraphs or sections) and embed each one. Chunking strategy is a craft of its own (Module 8)." },
+        { "type": "callout", "style": "analogy", "title": "Summarising a book in one sentence", "text": "Summarise a whole novel in one sentence and you get “a man seeks revenge.” Useful for shelving, useless for finding the scene where he buys the boat. Embed chapters or pages instead, and each vector stays specific enough to be found." },
+        { "type": "callout", "style": "tip", "title": "Asymmetric search: queries ≠ documents", "text": "A short question and a long answer passage look different even when they match. Many models are trained for this **asymmetric** case and expect a hint: E5 models want prefixes like `query:` and `passage:`, others take an instruction or an input-type parameter (e.g. search_query vs search_document). Using them correctly can noticeably improve retrieval." },
+        { "type": "flashcards", "title": "Contextual embedding vocabulary", "cards": [
+          { "front": "Polysemy", "back": "One word with several meanings (bank, bat, spring). Static embeddings can't separate them." },
+          { "front": "Contextual embedding", "back": "A vector for a word that depends on the sentence it appears in (ELMo, BERT, LLMs)." },
+          { "front": "Sentence / text embedding", "back": "One vector representing the meaning of a whole sentence, paragraph or chunk." },
+          { "front": "Pooling", "back": "Combining per-token vectors into one, e.g. mean pooling or a [CLS] token." },
+          { "front": "Contrastive learning", "back": "Training by pulling matching pairs together and pushing non-matching pairs apart." },
+          { "front": "Bi-encoder vs cross-encoder", "back": "Bi-encoder embeds texts separately (fast, pre-computable). Cross-encoder reads the pair together (accurate, slow; used for reranking)." }
+        ] },
+        { "type": "order", "title": "Embed a document for search", "prompt": "Order the steps for making a long manual searchable with embeddings.", "items": [
+          "Split the manual into chunks (e.g. sections or paragraphs)",
+          "Run each chunk through the embedding model",
+          "Store each chunk's vector with its text and metadata",
+          "At query time, embed the user's question with the same model",
+          "Return the chunks with the most similar vectors"
+        ] },
+        { "type": "reflect", "prompt": "Why must the query be embedded with the same model as the documents? What would happen if you embedded documents with model A and queries with model B?", "answer": "Each model builds its own private coordinate system: dimension meanings, scales and even the number of dimensions differ. Vectors from model A and model B are like coordinates on two unrelated maps. Comparing them gives meaningless (often near-random) similarities, or simply fails if dimensions differ. Same space, same model: that is a hard rule, and switching models means re-embedding all documents." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“Bi-encoder” / “dual encoder” / “two-tower” = embed separately. “Cross-encoder” / “reranker” = score pairs jointly. “SBERT” / “sentence-transformers” = the popular library and model family from Reimers. “Mean pooling” = averaging token vectors. “In-batch negatives” and “hard negatives” = contrastive training tricks (hard negatives are similar-looking but wrong examples). “Chunk embeddings” = vectors per document piece." },
+        { "type": "bullets", "items": [
+          "Static embeddings give one vector per word and cannot handle polysemy (bank, bat, spring).",
+          "Contextual embeddings (ELMo, BERT, 2018) give each occurrence its own vector based on the sentence.",
+          "Sentence embeddings pool token vectors into one; Sentence-BERT (2019) trained them properly with contrastive learning.",
+          "Contrastive training pulls matching pairs together and pushes others apart.",
+          "Bi-encoders embed separately (fast); cross-encoders score pairs jointly (accurate, for reranking).",
+          "Long documents blur into one vector, so systems embed chunks; queries and documents must use the same model."
+        ] }
+      ],
+      "terms": [
+        { "term": "Polysemy", "definition": "A word having multiple meanings, such as “bank” (river or money)." },
+        { "term": "Contextual embedding", "definition": "A vector for a token that depends on the surrounding text, produced by models like ELMo, BERT and LLMs." },
+        { "term": "BERT", "definition": "Google's 2018 transformer encoder that produces contextual embeddings; a foundation of modern search and NLP." },
+        { "term": "Sentence (text) embedding", "definition": "A single vector representing the meaning of an entire sentence, paragraph or document chunk." },
+        { "term": "Pooling", "definition": "Combining many token vectors into one, for example by averaging (mean pooling)." },
+        { "term": "Sentence-BERT (SBERT)", "definition": "A 2019 method and library (sentence-transformers) that fine-tunes BERT-like models to produce good sentence embeddings." },
+        { "term": "Contrastive learning", "definition": "A training approach that pulls representations of matching pairs together and pushes non-matching pairs apart." },
+        { "term": "Bi-encoder", "definition": "A model that embeds queries and documents separately, allowing documents to be embedded in advance." },
+        { "term": "Cross-encoder", "definition": "A model that reads a query and a document together to output a relevance score; accurate but slower, used for reranking." },
+        { "term": "Chunking", "definition": "Splitting long documents into smaller pieces that are embedded separately for precise retrieval." }
+      ],
+      "resources": [
+        { "title": "The Illustrated BERT, ELMo, and co.", "url": "https://jalammar.github.io/illustrated-bert/", "kind": "article", "source": "Jay Alammar", "minutes": 30, "note": "How NLP moved from static to contextual embeddings, with lovely diagrams." },
+        { "title": "Sentence Transformers documentation", "url": "https://sbert.net/", "kind": "docs", "source": "SBERT / Hugging Face", "minutes": 15, "note": "Read the overview to see what bi-encoders and cross-encoders are used for. Skip the code." },
+        { "title": "Sentence Transformers: Meanings in Disguise", "url": "https://www.pinecone.io/learn/series/nlp/sentence-embeddings/", "kind": "article", "source": "Pinecone", "minutes": 20, "note": "History from word vectors to SBERT, with intuition for why naive BERT pooling underperformed." },
+        { "title": "Text Embeddings: sentence and word embeddings", "url": "https://cohere.com/llmu/sentence-word-embeddings", "kind": "course", "source": "Cohere LLM University", "minutes": 15, "note": "Visual explanation of how sentence embeddings place similar texts together." }
+      ],
+      "quiz": [
+        { "id": "m04-l5-q1", "type": "single", "question": "What problem do contextual embeddings solve that word2vec cannot?", "options": ["Reducing vocabulary size", "Giving a word different vectors for different meanings depending on context", "Making embeddings shorter", "Removing the need for training"], "answer": [1], "explanation": "Polysemy: static models assign one vector per word. Contextual models still need training and are typically larger, not smaller." },
+        { "id": "m04-l5-q2", "type": "single", "question": "What does contrastive training of an embedding model do?", "options": ["Predicts the next word", "Pulls matching pairs closer and pushes non-matching pairs apart in vector space", "Compresses vectors to fewer dimensions", "Labels each sentence with a topic"], "answer": [1], "explanation": "That is the essence of contrastive learning. Next-word prediction is how LLMs pre-train; compression and topic labelling are different tasks." },
+        { "id": "m04-l5-q3", "type": "truefalse", "question": "You can embed documents with one model and queries with a different model, as long as both have 1,024 dimensions.", "options": ["True", "False"], "answer": [1], "explanation": "Matching dimension counts do not mean matching coordinate systems. Each model's space is unique; you must use the same model for both." },
+        { "id": "m04-l5-q4", "type": "single", "question": "Why do RAG systems embed chunks rather than whole long documents?", "options": ["Chunks are cheaper to store", "One vector for a long document blurs many topics, making specific passages hard to find", "Embedding models refuse long text", "Chunks avoid tokenization"], "answer": [1], "explanation": "Precision is the main reason (plus input length limits). Storage actually increases with more vectors." },
+        { "id": "m04-l5-q5", "type": "single", "question": "A teammate proposes scoring every one of 10 million documents with a cross-encoder for each query. What is the problem?", "options": ["Cross-encoders are inaccurate", "It is far too slow: cross-encoders must run once per query-document pair, so they are used to rerank a short list", "Cross-encoders cannot read queries", "It uses too little memory"], "answer": [1], "explanation": "Cross-encoders are accurate but cannot pre-compute document vectors. The standard pattern: bi-encoder retrieves top-k, cross-encoder reranks them." }
+      ]
+    },
+    {
+      "id": "m04-l6",
+      "title": "Embedding models in practice: dimensions, multilingual, multimodal (CLIP), MTEB",
+      "subtitle": "You need to pick an embedding model for a real product. Here is how professionals think about it.",
+      "minutes": 30,
+      "objectives": [
+        "After this lesson you can name major embedding model providers and open model families",
+        "You can reason about dimensions, storage cost, Matryoshka truncation and vector quantization",
+        "You can explain multilingual and multimodal (CLIP) embeddings and what they enable",
+        "You can use MTEB sensibly and follow a checklist for choosing an embedding model"
+      ],
+      "blocks": [
+        { "type": "text", "text": "Your team wants semantic search in the app: users type “that blue jacket I saw last week” and get results. Someone asks: *“Which embedding model should we use?”* By the end of this lesson you will be able to lead that discussion: dimensions, cost, languages, images, benchmarks and traps." },
+        { "type": "diagram", "kind": "hub", "title": "What embedding models power", "caption": "One building block, many products. Everything that needs “find / group / compare by meaning” likely uses embeddings.", "center": "Embedding model", "items": [
+          { "label": "Semantic search", "sub": "find by meaning, not keywords" },
+          { "label": "RAG", "sub": "retrieve context for an LLM" },
+          { "label": "Recommendations", "sub": "“more like this”" },
+          { "label": "Clustering", "sub": "group tickets, reviews, topics" },
+          { "label": "Classification", "sub": "route, tag, detect intent" },
+          { "label": "Deduplication", "sub": "find near-duplicates" },
+          { "label": "Agent memory", "sub": "recall past facts (Module 10)" }
+        ] },
+        { "type": "heading", "text": "The landscape (late 2026, roughly)" },
+        { "type": "table", "headers": ["Provider / family", "Type", "Notes"], "rows": [
+          ["OpenAI text-embedding-3 (small / large)", "API", "1,536 / 3,072 dims; supports shortening dimensions"],
+          ["Google Gemini Embedding", "API", "Strong multilingual model, 3,072 dims by default, shortenable"],
+          ["Cohere Embed", "API", "Multilingual; newer versions also embed images"],
+          ["Voyage AI", "API", "Retrieval-focused, domain models (code, law, finance); recommended in Anthropic's docs, as Anthropic does not offer its own embedding model"],
+          ["BGE (BAAI), E5 (Microsoft), GTE / Qwen3-Embedding (Alibaba)", "Open weights", "Strong free models you can self-host"],
+          ["Nomic, Jina, mixedbread, all-MiniLM-L6-v2", "Open weights", "From long-context to tiny (MiniLM: 384 dims) on-device-friendly models"]
+        ] },
+        { "type": "callout", "style": "warning", "title": "Names change fast", "text": "Embedding leaderboards reshuffle every few months. Treat any specific “best model” claim (including in this course) as a snapshot. What lasts is the evaluation method you will learn below." },
+        { "type": "heading", "text": "Dimensions: bigger is not automatically better" },
+        { "type": "barchart", "title": "Output dimensions of some well-known embedding models", "caption": "More dimensions can hold more nuance, but cost more storage, memory and search time. Many strong models sit at 768-1,024.", "unit": "dimensions", "bars": [
+          { "label": "all-MiniLM-L6-v2", "value": 384 },
+          { "label": "nomic-embed-text v1.5", "value": 768 },
+          { "label": "BGE-large / Cohere Embed v3", "value": 1024 },
+          { "label": "OpenAI text-embedding-3-small", "value": 1536 },
+          { "label": "OpenAI text-embedding-3-large", "value": 3072 },
+          { "label": "Gemini Embedding (default)", "value": 3072 }
+        ] },
+        { "type": "table", "headers": ["Setup", "Raw size of 1 million vectors (float32)"], "rows": [
+          ["384 dims", "≈ 1.5 GB"],
+          ["768 dims", "≈ 3.1 GB"],
+          ["1,536 dims", "≈ 6.1 GB"],
+          ["3,072 dims", "≈ 12.3 GB"],
+          ["1,536 dims, int8 quantized", "≈ 1.5 GB"],
+          ["1,536 dims, binary quantized", "≈ 0.2 GB"]
+        ] },
+        { "type": "text", "text": "The math is simple: **vectors × dimensions × bytes per number**. Vector databases usually keep indexes in RAM for speed, so this translates directly into server cost. Two tricks reduce it:\n\n**Matryoshka embeddings** (Kusupati et al., 2022), named after Russian nesting dolls, are trained so the *first* dimensions carry the most important information. You can chop a 3,072-dim vector down to 256 or 512 and keep most of the quality. OpenAI's text-embedding-3, Gemini Embedding and Nomic support this. **Vector quantization** stores each number in fewer bits (int8, or even 1 bit), often with a small accuracy loss." },
+        { "type": "linechart", "title": "Matryoshka truncation: quality vs size", "caption": "Illustrative retrieval quality of a Matryoshka-trained model when keeping only the first N dimensions (100% = full 3,072). Quality degrades gracefully; a regular model truncated the same way degrades much faster.", "xLabel": "dimensions kept", "yLabel": "retrieval quality (% of full)", "series": [
+          { "name": "Matryoshka-trained", "points": [[64, 84], [128, 90], [256, 94], [512, 97], [1024, 99], [2048, 99.7], [3072, 100]] },
+          { "name": "Regular model, truncated", "points": [[64, 35], [128, 48], [256, 63], [512, 78], [1024, 90], [2048, 97], [3072, 100]] }
+        ] },
+        { "type": "heading", "text": "Multilingual embeddings: meaning beyond language" },
+        { "type": "text", "text": "A **multilingual** embedding model, trained on parallel and multilingual text, maps sentences with the same meaning to nearby vectors *regardless of language*. A Polish query can retrieve an English document; product reviews in 20 languages can be clustered together. For international apps this is a superpower, but quality varies a lot by language, so test yours." },
+        { "type": "scatter", "title": "One meaning, many languages", "caption": "Illustrative. In a multilingual embedding space, translations cluster by meaning, not by language.", "xLabel": "projected dimension 1", "yLabel": "projected dimension 2", "points": [
+          { "label": "dog (EN)", "x": -6, "y": 6, "group": "“dog”" },
+          { "label": "Hund (DE)", "x": -7, "y": 7, "group": "“dog”" },
+          { "label": "pies (PL)", "x": -5, "y": 7.2, "group": "“dog”" },
+          { "label": "perro (ES)", "x": -6.5, "y": 4.8, "group": "“dog”" },
+          { "label": "cat (EN)", "x": -2, "y": 3, "group": "“cat”" },
+          { "label": "Katze (DE)", "x": -1, "y": 4, "group": "“cat”" },
+          { "label": "kot (PL)", "x": -2.5, "y": 4.2, "group": "“cat”" },
+          { "label": "gato (ES)", "x": -1.2, "y": 2.2, "group": "“cat”" },
+          { "label": "invoice (EN)", "x": 6, "y": -5, "group": "“invoice”" },
+          { "label": "Rechnung (DE)", "x": 7, "y": -6, "group": "“invoice”" },
+          { "label": "faktura (PL)", "x": 5, "y": -6.5, "group": "“invoice”" },
+          { "label": "factura (ES)", "x": 6.5, "y": -4, "group": "“invoice”" }
+        ] },
+        { "type": "heading", "text": "Multimodal embeddings: CLIP" },
+        { "type": "text", "text": "In 2021 OpenAI released **CLIP** (Contrastive Language-Image Pre-training). It has two encoders, one for images and one for text, trained contrastively on about **400 million image-caption pairs** from the internet: a photo and its own caption are pulled together, mismatched pairs pushed apart. The result is a **shared space** where the photo of a dog on a beach sits near the text “a dog on the beach”." },
+        { "type": "scatter", "title": "Images and text in one space", "caption": "Illustrative CLIP-style space. Image embeddings (📷) and text embeddings land together by meaning, enabling text-to-image search, image-to-image search and zero-shot classification.", "xLabel": "projected dimension 1", "yLabel": "projected dimension 2", "points": [
+          { "label": "📷 dog running on sand", "x": -6, "y": 5, "group": "images" },
+          { "label": "“a dog on the beach”", "x": -5, "y": 6.5, "group": "texts" },
+          { "label": "📷 pizza close-up", "x": 6, "y": 6, "group": "images" },
+          { "label": "“a slice of pepperoni pizza”", "x": 7, "y": 4.5, "group": "texts" },
+          { "label": "📷 snowy mountain at dawn", "x": 0, "y": -6, "group": "images" },
+          { "label": "“sunrise over the Alps”", "x": 1.5, "y": -7, "group": "texts" },
+          { "label": "📷 blue denim jacket", "x": -6, "y": -4, "group": "images" },
+          { "label": "“that blue jacket”", "x": -7, "y": -5.5, "group": "texts" }
+        ], "arrows": [
+          { "from": "“a dog on the beach”", "to": "📷 dog running on sand" },
+          { "from": "“that blue jacket”", "to": "📷 blue denim jacket" }
+        ] },
+        { "type": "bullets", "items": [
+          "**Search photos by description**: the kind of capability behind typing “dog on beach” in a photo gallery app.",
+          "**Zero-shot classification**: embed labels like “a photo of a cat / dog / car” and pick the closest to the image, with no task-specific training.",
+          "**Guiding image generation**: CLIP-style text encoders steered early diffusion models (Module 3, lesson 6).",
+          "**Multimodal RAG**: retrieve diagrams, screenshots and product photos alongside text. Newer models (e.g. Cohere, Voyage and Jina multimodal embeddings, Google's SigLIP) extend the idea."
+        ] },
+        { "type": "check", "question": { "id": "m04-l6-c1", "type": "single", "question": "How can CLIP classify an image into categories it was never explicitly trained on?", "options": ["It memorised every possible category", "It embeds text descriptions of candidate labels and picks the one closest to the image embedding", "It asks an LLM", "It cannot; it needs fine-tuning for every label"], "answer": [1], "explanation": "Because images and text share one space, comparing an image to label descriptions works as a zero-shot classifier. That is the core trick of CLIP." } },
+        { "type": "heading", "text": "MTEB: the embedding leaderboard" },
+        { "type": "text", "text": "**MTEB** (Massive Text Embedding Benchmark), introduced in 2022 by Niklas Muennighoff and colleagues at Hugging Face, evaluates embedding models across many task types: **retrieval**, **reranking**, **classification**, **clustering**, **semantic textual similarity (STS)**, **pair classification**, **bitext mining** and **summarization**. Its 2025 successor **MMTEB** expanded to over 500 tasks in 250+ languages. The leaderboard lives on Hugging Face and is the first stop when shortlisting models." },
+        { "type": "callout", "style": "warning", "title": "How to read a leaderboard without getting fooled", "text": "Look at the **task category you care about** (for RAG: retrieval), not the overall average. Check the languages. Remember some models may have trained on data similar to benchmark test sets, inflating scores. Small differences (a point or two) rarely matter in practice. The leaderboard narrows the shortlist; **your own evaluation on your own data** decides." },
+        { "type": "steps", "title": "Choosing an embedding model: a professional checklist", "steps": [
+          { "title": "1. Define the task and data", "text": "Search? Clustering? Short queries vs long passages? Domain (legal, code, medical)? Which languages? Images too?" },
+          { "title": "2. Shortlist with MTEB", "text": "Filter by the relevant task (e.g. retrieval) and languages; pick 3-5 candidates across API and open models." },
+          { "title": "3. Check practical constraints", "text": "Max input tokens, dimensions and storage, latency, price per million tokens, data privacy (can text leave your servers?), licence for open models." },
+          { "title": "4. Build a small golden set", "text": "50-200 real queries with known correct documents. Measure how often the right document appears in the top-k for each candidate." },
+          { "title": "5. Decide and lock in", "text": "Pick the best trade-off. Record the exact model and version: switching later means re-embedding everything." }
+        ] },
+        { "type": "callout", "style": "insight", "title": "The lock-in nobody mentions in the demo", "text": "Vectors from different models (or even different versions of one model) are **incompatible**. If you embed 50 million documents with model A and later want model B, you must re-embed all 50 million. Budget for that, store the original text alongside vectors, and version your embedding pipeline like you would a database schema migration." },
+        { "type": "match", "title": "Match the concept", "pairs": [
+          { "left": "MTEB", "right": "Benchmark and leaderboard for comparing embedding models" },
+          { "left": "CLIP", "right": "Shared embedding space for images and text" },
+          { "left": "Matryoshka embeddings", "right": "Vectors you can truncate to fewer dimensions with little loss" },
+          { "left": "Multilingual model", "right": "Same meaning in different languages lands close together" },
+          { "left": "Binary quantization", "right": "Store each dimension as a single bit to save memory" }
+        ] },
+        { "type": "reflect", "prompt": "Design decision: an e-commerce app in 8 European languages wants “search by text or by photo” over 2 million products, with product data that must stay within the EU. Sketch your embedding model choice and reasoning.", "answer": "Needs: multilingual + multimodal (text and image in one space) + data residency. Options: a multimodal API model if the provider offers EU data residency, or a self-hosted open multimodal/multilingual model (e.g. a CLIP/SigLIP-style family plus a strong multilingual text model) on EU servers. Storage: 2M products × 1,024 dims × 4 bytes ≈ 8 GB, so consider Matryoshka truncation or int8 to cut cost. Validate on a golden set of real queries in all 8 languages, including photo queries, before committing, because re-embedding later is expensive." },
+        { "type": "callout", "style": "jargon", "title": "In the wild", "text": "“What embedding model are you using?” is one of the first questions in any RAG design review. “Top of MTEB” = leaderboard bragging. “3-small” / “3-large” = OpenAI's text-embedding-3 models. “Re-embed the corpus” = regenerate all vectors after switching models. “Matryoshka” / “MRL” = truncatable embeddings. “Binary / int8 embeddings” = quantized vectors. “Multimodal embeddings” = text and images (or audio) in one space. “Zero-shot” = works on labels it was never specifically trained for." },
+        { "type": "bullets", "items": [
+          "Embedding models power search, RAG, recommendations, clustering, classification, dedup and agent memory.",
+          "Major options: OpenAI, Google Gemini, Cohere, Voyage (APIs); BGE, E5, GTE/Qwen, Nomic, Jina (open weights).",
+          "Storage = vectors × dims × bytes; Matryoshka truncation and quantization cut costs.",
+          "Multilingual models align meaning across languages; CLIP (2021) aligns images and text in one space.",
+          "MTEB/MMTEB shortlist models by task and language; your own golden-set evaluation decides.",
+          "Vectors from different models are incompatible: switching means re-embedding everything."
+        ] }
+      ],
+      "terms": [
+        { "term": "Embedding model", "definition": "A model that converts input (text, images) into vectors for similarity-based tasks such as search and clustering." },
+        { "term": "MTEB", "definition": "Massive Text Embedding Benchmark: a benchmark and leaderboard comparing embedding models across retrieval, clustering, classification and more." },
+        { "term": "CLIP", "definition": "OpenAI's 2021 model that embeds images and text into a shared space via contrastive training on image-caption pairs." },
+        { "term": "Multimodal embedding", "definition": "An embedding space shared by different data types, such as images and text." },
+        { "term": "Multilingual embedding", "definition": "An embedding model that places texts with the same meaning close together across languages." },
+        { "term": "Matryoshka embeddings (MRL)", "definition": "Embeddings trained so the leading dimensions hold the most information, allowing truncation to fewer dimensions." },
+        { "term": "Vector quantization", "definition": "Storing vector values with fewer bits (int8, binary) to reduce memory, at a small accuracy cost." },
+        { "term": "Zero-shot classification", "definition": "Classifying inputs into labels the model was not specifically trained on, e.g. by comparing embeddings to label descriptions." },
+        { "term": "Golden set", "definition": "A curated set of real queries with known correct answers used to evaluate retrieval quality on your own data." },
+        { "term": "Re-embedding", "definition": "Regenerating all stored vectors with a new model, required whenever the embedding model changes." }
+      ],
+      "resources": [
+        { "title": "MTEB Leaderboard", "url": "https://huggingface.co/spaces/mteb/leaderboard", "kind": "interactive", "source": "Hugging Face", "minutes": 15, "note": "Explore the live leaderboard. Switch to the retrieval tab and filter by language." },
+        { "title": "MTEB: Massive Text Embedding Benchmark", "url": "https://huggingface.co/blog/mteb", "kind": "article", "source": "Hugging Face", "minutes": 10, "note": "The original announcement explaining the task categories and why one benchmark was not enough." },
+        { "title": "CLIP: Connecting text and images", "url": "https://openai.com/index/clip/", "kind": "article", "source": "OpenAI", "minutes": 15, "note": "The CLIP announcement with zero-shot classification examples." },
+        { "title": "Introduction to Matryoshka Embedding Models", "url": "https://huggingface.co/blog/matryoshka", "kind": "article", "source": "Hugging Face", "minutes": 15, "note": "Clear explanation of truncatable embeddings and the storage savings." },
+        { "title": "Embeddings", "url": "https://platform.claude.com/docs/en/build-with-claude/embeddings", "kind": "docs", "source": "Anthropic", "minutes": 10, "note": "Anthropic's practical guidance on choosing embedding models, featuring Voyage AI." }
+      ],
+      "quiz": [
+        { "id": "m04-l6-q1", "type": "single", "question": "You store 10 million vectors of 1,024 dimensions in float32. Roughly how much raw memory is that?", "options": ["≈ 4 GB", "≈ 41 GB", "≈ 400 GB", "≈ 10 GB"], "answer": [1], "explanation": "10M × 1,024 × 4 bytes ≈ 41 GB. Forgetting the 4 bytes per float gives ≈ 10 GB, a common slip." },
+        { "id": "m04-l6-q2", "type": "single", "question": "For building RAG, which MTEB view matters most when shortlisting?", "options": ["Overall average score", "Retrieval task scores in your languages", "Bitext mining", "Model file size only"], "answer": [1], "explanation": "RAG is a retrieval problem; the overall average mixes in tasks like classification and clustering that may not reflect your use case." },
+        { "id": "m04-l6-q3", "type": "truefalse", "question": "If you upgrade your embedding model, you can keep the old document vectors and only embed new queries with the new model.", "options": ["True", "False"], "answer": [1], "explanation": "Different models produce incompatible spaces. You must re-embed all documents with the new model." },
+        { "id": "m04-l6-q4", "type": "single", "question": "What makes Matryoshka embeddings special?", "options": ["They work only for Russian", "Their leading dimensions carry most information, so vectors can be truncated with modest quality loss", "They store images inside text", "They never need re-embedding"], "answer": [1], "explanation": "The nesting-doll design allows shorter vectors from the same model. They still need re-embedding if you switch models." },
+        { "id": "m04-l6-q5", "type": "multi", "question": "What does a shared image-text embedding space like CLIP enable?", "options": ["Searching photos with a text description", "Zero-shot image classification with text labels", "Finding visually similar images", "Guaranteeing factual captions"], "answer": [0, 1, 2], "explanation": "Shared spaces enable cross-modal and same-modal similarity. They do not guarantee factual correctness of anything." }
+      ]
+    }
+  ],
+  "checkpoint": {
+    "title": "Checkpoint: Language as Numbers",
+    "description": "15 questions on tokens, vectors, embeddings, similarity, contextual embeddings and choosing embedding models.",
+    "passPercent": 70,
+    "questions": [
+      { "id": "m04-cp-q1", "type": "single", "question": "What does an LLM actually receive as input?", "options": ["Raw characters", "Whole words from a dictionary", "A sequence of token IDs (mapped to vectors)", "Audio waveforms"], "answer": [2], "explanation": "The tokenizer converts text to token IDs, which the embedding layer maps to vectors. Characters and words are not the model's units." },
+      { "id": "m04-cp-q2", "type": "single", "question": "Why is subword tokenization (like BPE) preferred over word-level tokenization?", "options": ["It produces the shortest sequences possible", "It handles any word, including new or rare ones, with a manageable vocabulary", "It shows the model every letter", "It removes the need for embeddings"], "answer": [1], "explanation": "Subwords compose rare words from known pieces. Character-level would show letters but make sequences long; word-level gives shortest sequences but huge vocabularies and unknown words." },
+      { "id": "m04-cp-q3", "type": "truefalse", "question": "LLMs historically miscounted letters in words like “strawberry” mainly because the letters are hidden inside multi-character tokens.", "options": ["True", "False"], "answer": [0], "explanation": "Tokenization hides the characters; reasoning models often work around it by spelling words out." },
+      { "id": "m04-cp-q4", "type": "single", "question": "A Thai user's request costs noticeably more tokens than the same request in English. What is this phenomenon informally called?", "options": ["Hallucination", "The token tax", "Overfitting", "Mode collapse"], "answer": [1], "explanation": "Tokenizers trained mostly on English text split many other languages into more tokens, raising cost and reducing usable context." },
+      { "id": "m04-cp-q5", "type": "single", "question": "Which best describes a vector in AI?", "options": ["A pointer to a database row", "A list of numbers that can be seen as a point or arrow in a multi-dimensional space", "A type of neural network layer", "A compressed image file"], "answer": [1], "explanation": "Vectors are lists of numbers with a geometric interpretation. Layers and pointers are other concepts." },
+      { "id": "m04-cp-q6", "type": "single", "question": "Why are one-hot vectors poor representations of word meaning?", "options": ["They are too short", "All words are equally distant from each other, so no similarity is captured", "They contain negative numbers", "They can only represent nouns"], "answer": [1], "explanation": "One-hot vectors are long (vocabulary-sized) and encode identity only." },
+      { "id": "m04-cp-q7", "type": "single", "question": "What principle underlies word2vec?", "options": ["Words with similar spelling have similar meaning", "Words appearing in similar contexts have similar meanings", "Longer words are more important", "Meaning is defined by a dictionary"], "answer": [1], "explanation": "The distributional hypothesis: “You shall know a word by the company it keeps.” Spelling similarity is what fastText's subword pieces partly exploit, not the core principle." },
+      { "id": "m04-cp-q8", "type": "single", "question": "king − man + woman ≈ queen demonstrates that…", "options": ["Embeddings store dictionary definitions", "Relationships can be encoded as consistent directions in embedding space", "The model was trained on analogies", "Cosine similarity is always 1"], "answer": [1], "explanation": "The offset man→king parallels woman→queen. Nobody trained it on analogies; it emerged from context prediction." },
+      { "id": "m04-cp-q9", "type": "single", "question": "Vectors A = [2, 0] and B = [0, 3]. What is their cosine similarity?", "options": ["1", "0", "−1", "0.67"], "answer": [1], "explanation": "Dot product = 2×0 + 0×3 = 0, so they are perpendicular: cosine 0." },
+      { "id": "m04-cp-q10", "type": "truefalse", "question": "For vectors normalised to length 1, ranking by dot product gives the same order as ranking by cosine similarity.", "options": ["True", "False"], "answer": [0], "explanation": "With unit length, dot product equals cosine similarity, and Euclidean distance yields the same ranking too." },
+      { "id": "m04-cp-q11", "type": "single", "question": "Your semantic search returns “This medication is not safe during pregnancy” for the query “Is this medication safe during pregnancy?” with a high score. What does this illustrate?", "options": ["A bug in the vector database", "Embeddings capture topic well but are weak at negation, so high similarity ≠ correct answer", "The query was too short", "Cosine similarity is the wrong metric for text"], "answer": [1], "explanation": "This is a known limitation of embeddings. Actually, that passage may well be the right document to retrieve; the point is that similarity scores don't tell you what the text asserts. Rerankers and the LLM's reading step help." },
+      { "id": "m04-cp-q12", "type": "single", "question": "What distinguishes contextual embeddings (BERT) from static embeddings (word2vec)?", "options": ["Contextual embeddings are shorter", "The same word gets different vectors depending on the surrounding sentence", "Contextual embeddings don't need training", "Static embeddings handle polysemy better"], "answer": [1], "explanation": "Context-dependence is the defining feature and solves polysemy (bank, bat, spring)." },
+      { "id": "m04-cp-q13", "type": "multi", "question": "Which statements about sentence embedding models are correct?", "options": ["They pool token vectors into one vector per text", "They are commonly trained with contrastive learning on matching pairs", "Queries and documents must be embedded with the same model", "They work best when an entire 300-page book is one vector"], "answer": [0, 1, 2], "explanation": "Long documents blur into one vector, which is why systems embed chunks instead." },
+      { "id": "m04-cp-q14", "type": "single", "question": "What does CLIP make possible?", "options": ["Faster tokenization", "Comparing images and text directly because both are embedded in one shared space", "Translating between languages", "Generating video directly from audio"], "answer": [1], "explanation": "CLIP's contrastive training on image-caption pairs creates a shared space, enabling text-to-image search and zero-shot classification." },
+      { "id": "m04-cp-q15", "type": "single", "question": "A team picks the #1 model on the MTEB overall leaderboard for a Polish legal-document RAG system without further testing. What is the main risk?", "options": ["MTEB only covers images", "The overall average may not reflect retrieval quality on Polish legal text; they should test on their own golden set", "Top MTEB models cannot be used commercially", "MTEB rankings never change"], "answer": [1], "explanation": "Leaderboards shortlist; your own data decides. Check retrieval scores in your languages and domain, licence and cost, then validate with real queries." }
+    ]
+  }
+}

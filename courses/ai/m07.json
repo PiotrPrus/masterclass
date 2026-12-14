@@ -1,0 +1,3475 @@
+{
+  "id": "m07",
+  "number": 7,
+  "title": "Using LLMs Like a Pro",
+  "subtitle": "From “just chatting” to knowing exactly what happens, what it costs, and how to steer it",
+  "description": "You will understand what really happens between pressing send and seeing a reply, how sampling settings shape the output, and how to write prompts that work reliably. You will know why models hallucinate, how to reduce it, and you will be able to navigate the model landscape — closed APIs, open weights and multimodal models — like an insider.",
+  "icon": "💬",
+  "color": "#3B82F6",
+  "lessons": [
+    {
+      "id": "m07-l1",
+      "title": "What happens when you hit “send”",
+      "subtitle": "Inference, tokens in and out, latency and the bill — the life of a single message",
+      "minutes": 30,
+      "objectives": [
+        "Trace a chat message through tokenization, prefill, decoding and streaming",
+        "Explain why chat APIs are stateless and why long conversations get expensive",
+        "Read the key latency metrics (TTFT, tokens per second) and the main cost levers",
+        "Estimate the cost of an LLM feature from token counts and per-million-token prices"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "You type “Summarise this bug report” and press send. Half a second later words start streaming in. It feels like a conversation — but under the hood it is a very specific, very mechanical process that you, as an engineer, can reason about precisely. Once you see it, questions like *“why is this feature slow?”* or *“why did our bill triple?”* become easy to answer."
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Training vs inference, revisited",
+          "text": "In Module 1 you met the split: **training** builds the model once (months, huge clusters), **inference** uses it — every single time anyone sends a message. Everything in this lesson is inference. It is where the ongoing cost of AI products lives."
+        },
+        {
+          "type": "heading",
+          "text": "The journey of one message"
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "From send button to streamed reply",
+          "caption": "Every chat turn follows this pipeline. The model itself only ever sees token IDs, never your raw text.",
+          "items": [
+            {
+              "label": "Your app",
+              "sub": "builds the full message list"
+            },
+            {
+              "label": "API / server",
+              "sub": "auth, rate limits, routing"
+            },
+            {
+              "label": "Tokenizer",
+              "sub": "text → token IDs"
+            },
+            {
+              "label": "Prefill",
+              "sub": "reads whole prompt in parallel"
+            },
+            {
+              "label": "Decode loop",
+              "sub": "one token at a time"
+            },
+            {
+              "label": "Stream back",
+              "sub": "token IDs → text chunks"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "The first surprise: **the model has no memory between requests**. A chat API is *stateless*. Your app (or ChatGPT's backend) re-sends the **entire conversation** — system prompt, every previous user message, every previous reply — with each new turn. The “memory” of a chat is just a growing list that gets replayed every time."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The actor with no memory",
+          "text": "Imagine a brilliant improv actor who forgets everything the moment a scene ends. To continue the play, you hand them the full script so far, they read it top to bottom in a flash, and then improvise the next line. Turn 20 means reading 19 turns of script first. That is exactly how a chat model works — and why long chats cost more and respond a little slower."
+        },
+        {
+          "type": "steps",
+          "title": "Inside one request, step by step",
+          "steps": [
+            {
+              "title": "1. Assemble the prompt",
+              "text": "Your app sends a list of messages (system, user, assistant…) plus settings like max output tokens and temperature. A chat template turns this into one long token sequence with special role markers."
+            },
+            {
+              "title": "2. Tokenize",
+              "text": "Text becomes token IDs (recall Module 4). Roughly 1 token ≈ ¾ of an English word; code, numbers and non-English text often use more tokens per word."
+            },
+            {
+              "title": "3. Prefill",
+              "text": "The model processes all input tokens in one big parallel pass and fills the KV cache (Module 5) — a memory of every input token's keys and values. This determines the wait before the first word appears."
+            },
+            {
+              "title": "4. Decode",
+              "text": "Now the model generates one token, appends it, and runs again to get the next — autoregressively. Each step reuses the KV cache so it does not re-read the whole prompt from scratch."
+            },
+            {
+              "title": "5. Sample",
+              "text": "At each step the model outputs probabilities for every token in its vocabulary; a sampling rule (next lesson) picks one."
+            },
+            {
+              "title": "6. Stop",
+              "text": "Generation ends on a special end-of-turn token, a stop sequence you defined, or when it hits the max output tokens limit. The API reports which one as the stop reason."
+            },
+            {
+              "title": "7. Stream",
+              "text": "With streaming on, each token is sent to you as soon as it is generated (typically via server-sent events), so users see text appear progressively."
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Two speeds: prefill and decode"
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Prefill (reading)",
+            "points": [
+              "Processes all input tokens at once, in parallel",
+              "Compute-bound: GPUs love this kind of work",
+              "Fast per token — thousands of tokens per second",
+              "Drives time to first token (TTFT)",
+              "Input tokens are cheaper to buy"
+            ]
+          },
+          "right": {
+            "title": "Decode (writing)",
+            "points": [
+              "Produces one token per step, strictly in sequence",
+              "Memory-bandwidth-bound: weights reloaded each step",
+              "Slower — often tens to a few hundred tokens per second",
+              "Drives total generation time",
+              "Output tokens are several times pricier"
+            ]
+          }
+        },
+        {
+          "type": "text",
+          "text": "So latency has two parts. **Time to first token (TTFT)** is mostly queueing plus prefill — it grows with prompt length. **Output speed** (tokens per second, TPS) governs how quickly the rest arrives. Total time ≈ TTFT + output tokens ÷ TPS. A 1,000-token answer at 50 tokens/second takes 20 seconds no matter how fast the first token came."
+        },
+        {
+          "type": "linechart",
+          "title": "Response time grows with output length (illustrative)",
+          "caption": "Each line starts at its time to first token, then climbs with every generated token. A small, fast model wins easily on long outputs; a large reasoning model may also spend extra hidden “thinking” tokens before visible output starts.",
+          "xLabel": "Output tokens generated",
+          "yLabel": "Seconds elapsed",
+          "series": [
+            {
+              "name": "Small fast model (~150 tok/s)",
+              "points": [
+                [
+                  0,
+                  0.3
+                ],
+                [
+                  250,
+                  2.0
+                ],
+                [
+                  500,
+                  3.6
+                ],
+                [
+                  750,
+                  5.3
+                ],
+                [
+                  1000,
+                  7.0
+                ]
+              ]
+            },
+            {
+              "name": "Large frontier model (~50 tok/s)",
+              "points": [
+                [
+                  0,
+                  0.8
+                ],
+                [
+                  250,
+                  5.8
+                ],
+                [
+                  500,
+                  10.8
+                ],
+                [
+                  750,
+                  15.8
+                ],
+                [
+                  1000,
+                  20.8
+                ]
+              ]
+            },
+            {
+              "name": "Reasoning model, thinks first",
+              "points": [
+                [
+                  0,
+                  8.0
+                ],
+                [
+                  250,
+                  13.0
+                ],
+                [
+                  500,
+                  18.0
+                ],
+                [
+                  750,
+                  23.0
+                ],
+                [
+                  1000,
+                  28.0
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m07-l1-c1",
+            "type": "single",
+            "question": "Your users complain that answers take long to *start* appearing, but once they start they stream quickly. What is the most likely culprit?",
+            "options": [
+              "The output is too long",
+              "A very long prompt (huge system prompt, long history or many retrieved documents) making prefill slow",
+              "The temperature is set too high",
+              "The model's vocabulary is too small"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "Slow start = high time to first token, which is dominated by queueing and prefill — and prefill grows with input length. Long outputs affect total time, not the start. Temperature changes which tokens are chosen, not speed."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Paying by the token"
+        },
+        {
+          "type": "text",
+          "text": "API pricing is quoted **per million tokens** (often written “$/MTok” or “per 1M tokens”), with separate prices for **input** and **output**. Output is typically 4–8× more expensive than input, because decoding is the slow, sequential part. As of late 2026 the spread is huge: small “fast” tiers cost cents to well under a dollar per million input tokens, while top frontier tiers cost several dollars for input and tens of dollars for output."
+        },
+        {
+          "type": "barchart",
+          "title": "Where the tokens go in a typical assistant call (illustrative)",
+          "caption": "A support bot answering one question. Input dominates the token count — the system prompt, history and retrieved docs are re-sent every turn — while the visible answer is small (but each output token costs more).",
+          "unit": "tokens",
+          "bars": [
+            {
+              "label": "System prompt",
+              "value": 2000
+            },
+            {
+              "label": "Retrieved docs",
+              "value": 6000
+            },
+            {
+              "label": "Chat history",
+              "value": 3000
+            },
+            {
+              "label": "User question",
+              "value": 100
+            },
+            {
+              "label": "Answer (output)",
+              "value": 500
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Lever",
+            "What it does",
+            "Typical effect"
+          ],
+          "rows": [
+            [
+              "Prompt caching",
+              "Provider stores the processed prefix (e.g. a long system prompt) so repeated requests skip re-processing it",
+              "Cached input billed at a small fraction of normal price (often ~10% or less) and lower TTFT"
+            ],
+            [
+              "Batch API",
+              "Submit many requests to be processed asynchronously, usually within 24 hours",
+              "Around 50% discount at the major providers"
+            ],
+            [
+              "Smaller model tier",
+              "Use a Haiku/Flash/mini-class model for easy tasks; route only hard ones to the big model",
+              "Often 10–50× cheaper per token"
+            ],
+            [
+              "Trim the context",
+              "Summarise old history, retrieve fewer but better chunks, shorten the system prompt",
+              "Fewer input tokens every single turn"
+            ],
+            [
+              "Cap the output",
+              "Ask for concise answers and set a sensible max output limit",
+              "Cuts the expensive token type"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "The silent cost multiplier: conversation length",
+          "text": "Because the whole history is re-sent every turn, turn 1 might cost 2,000 input tokens but turn 30 might cost 40,000. The total cost of a long chat grows roughly with the *square* of its length. That's why products summarise or truncate old turns, and why prompt caching was such a big deal when providers introduced it in 2024."
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "Hidden tokens you also pay for",
+          "text": "Reasoning (“thinking”) models from Module 6 generate internal reasoning tokens before the visible answer. Those are billed as **output tokens** even when you don't see them in full. Tool definitions, images (converted into many tokens) and the chat template's role markers also count towards input."
+        },
+        {
+          "type": "heading",
+          "text": "The plumbing you'll hear about"
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Context window** — the maximum number of tokens (input + output) the model can handle in one request. In 2026 many frontier models offer around 1M tokens; smaller or older ones 128K–200K.",
+            "**Max output tokens** — a separate, smaller cap on how much the model may write in one response (tens of thousands of tokens is common).",
+            "**Rate limits** — quotas such as requests per minute (RPM) and tokens per minute (TPM). Exceeding them returns an HTTP 429 error; clients retry with exponential backoff.",
+            "**Stop reason** — why generation ended: natural end of turn, stop sequence, tool call, or hitting the max tokens limit (a truncated answer!).",
+            "**Streaming** — sending tokens as they're produced. It doesn't make the answer faster overall, but it makes the product *feel* much faster.",
+            "**Continuous batching** — on the server side, inference engines such as vLLM interleave many users' requests on the same GPU, which is why API inference is far cheaper than running a big model alone."
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Check the stop reason",
+          "text": "A classic production bug: JSON responses that are occasionally cut off mid-object. The cause is almost always the max-output-tokens limit. If the stop reason says the limit was hit, the answer is incomplete — don't parse it as if it were finished."
+        },
+        {
+          "type": "flashcards",
+          "title": "Inference vocabulary",
+          "cards": [
+            {
+              "front": "TTFT",
+              "back": "Time to first token — how long until the first piece of the answer arrives. Driven by queueing and prefill (prompt length)."
+            },
+            {
+              "front": "Tokens per second (TPS)",
+              "back": "Output speed during decoding. Determines how long the rest of the answer takes."
+            },
+            {
+              "front": "Prefill",
+              "back": "The parallel pass over all input tokens that builds the KV cache before generation starts."
+            },
+            {
+              "front": "Decode",
+              "back": "The sequential, one-token-at-a-time generation phase. Slower and pricier per token than prefill."
+            },
+            {
+              "front": "$/MTok",
+              "back": "Price per million tokens — the standard unit of LLM API pricing, quoted separately for input and output."
+            },
+            {
+              "front": "Prompt caching",
+              "back": "Reusing the processed form of a repeated prompt prefix so later requests are cheaper and faster."
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "“Our TTFT is fine but TPS tanks at peak” = decoding is slow when the servers are busy. “That prompt is 30K tokens of context — cache it” = put the stable part first and enable prompt caching. “It's an inference cost problem, not a training problem” = the bill comes from usage. “We're getting 429'd” = hitting rate limits. “Blended price” = an average of input and output prices weighted by a typical ratio (often 3:1 input:output)."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Back-of-envelope: your app's AI assistant handles 10,000 conversations a day, each with 5 turns. Each call sends on average 4,000 input tokens and gets 300 output tokens. The model costs $2 per million input tokens and $10 per million output tokens. What is the daily bill, and what single change would you try first to cut it?",
+          "answer": "Calls per day: 10,000 × 5 = 50,000. Input: 50,000 × 4,000 = 200M tokens → 200 × $2 = $400. Output: 50,000 × 300 = 15M tokens → 15 × $10 = $150. Total ≈ $550/day (~$16.5K/month). Input dominates, so the first lever is input: enable prompt caching for the stable system prompt and tools (if ~3,000 of the 4,000 tokens are a stable prefix, cached reads at ~10% price could cut the input bill by more than half), then consider trimming history or routing easy questions to a cheaper model."
+        },
+        {
+          "type": "order",
+          "title": "Put the request lifecycle in order",
+          "prompt": "Arrange what happens after the user presses send.",
+          "items": [
+            "App sends the full conversation and settings to the API",
+            "Tokenizer converts the text into token IDs",
+            "Prefill processes all input tokens and fills the KV cache",
+            "Model outputs probabilities and one token is sampled",
+            "Decoding repeats token by token, streaming each one back",
+            "Generation stops on end-of-turn, a stop sequence or the token limit"
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Recap:** chat APIs are stateless — the whole conversation is re-sent every turn.",
+            "Prefill (parallel reading) drives time to first token; decode (sequential writing) drives total time.",
+            "You pay per million tokens, input and output priced separately; output costs several times more.",
+            "Long contexts and long chats are the hidden cost multipliers; caching, batching, smaller models and trimming are the levers.",
+            "Always check the stop reason — hitting the max-tokens limit means a truncated answer."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Inference",
+          "definition": "Running a trained model to produce an output for a given input. Every chat message is an inference call."
+        },
+        {
+          "term": "Stateless API",
+          "definition": "The model keeps no memory between requests; the client re-sends the whole conversation each turn."
+        },
+        {
+          "term": "Prefill",
+          "definition": "The first phase of inference where all prompt tokens are processed in parallel and the KV cache is built."
+        },
+        {
+          "term": "Decode",
+          "definition": "The phase where output tokens are generated one at a time, each depending on all previous ones."
+        },
+        {
+          "term": "Time to first token (TTFT)",
+          "definition": "Latency until the first output token arrives; dominated by queueing and prompt length."
+        },
+        {
+          "term": "Tokens per second (TPS)",
+          "definition": "Output generation speed once decoding has started."
+        },
+        {
+          "term": "Max output tokens",
+          "definition": "A cap you set on how many tokens the model may generate; hitting it truncates the answer."
+        },
+        {
+          "term": "Prompt caching",
+          "definition": "Provider-side reuse of a previously processed prompt prefix, making repeated long prompts cheaper and faster."
+        },
+        {
+          "term": "Rate limit",
+          "definition": "A quota on requests or tokens per minute; exceeding it returns HTTP 429 errors."
+        },
+        {
+          "term": "Batch API",
+          "definition": "An asynchronous way to submit many requests at a discount (typically ~50%) in exchange for slower turnaround."
+        }
+      ],
+      "resources": [
+        {
+          "title": "[1hr Talk] Intro to Large Language Models",
+          "url": "https://www.youtube.com/watch?v=zjkBMFhNj_g",
+          "kind": "video",
+          "source": "Andrej Karpathy",
+          "minutes": 60,
+          "note": "The best single overview of what an LLM is and what happens when you run one; the first 20 minutes cover inference beautifully."
+        },
+        {
+          "title": "Prompt caching",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+          "kind": "docs",
+          "source": "Anthropic",
+          "minutes": 15,
+          "note": "Clear explanation of how prefix caching works and how it is priced — skim it for the concepts, ignore the code."
+        },
+        {
+          "title": "How continuous batching enables 23x throughput in LLM inference",
+          "url": "https://www.anyscale.com/blog/continuous-batching-llm-inference",
+          "kind": "article",
+          "source": "Anyscale",
+          "minutes": 20,
+          "note": "Why serving many users at once is so much cheaper; great intuition for prefill vs decode and memory-bound generation."
+        },
+        {
+          "title": "Artificial Analysis — model comparisons",
+          "url": "https://artificialanalysis.ai/",
+          "kind": "interactive",
+          "source": "Artificial Analysis",
+          "minutes": 10,
+          "note": "Live charts of price, TTFT and output speed across providers — see the trade-offs from this lesson with real numbers."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m07-l1-q1",
+          "type": "single",
+          "question": "A colleague says “the model remembers what we told it earlier in the chat.” What is technically happening?",
+          "options": [
+            "The model updates its weights after each message",
+            "The client re-sends the entire conversation history with each new request",
+            "The provider stores a hidden summary inside the model",
+            "The KV cache permanently stores all past chats"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Chat APIs are stateless; continuity comes from replaying the conversation every turn. Weights never change at inference time. A KV cache (and prompt caching) may speed things up, but it is a temporary optimisation, not memory of meaning."
+        },
+        {
+          "id": "m07-l1-q2",
+          "type": "multi",
+          "question": "Which changes would reduce the cost of a chatbot whose calls are dominated by a long, unchanging system prompt? (Select all that apply.)",
+          "options": [
+            "Enable prompt caching on the stable prefix",
+            "Increase the temperature",
+            "Route simple questions to a smaller, cheaper model",
+            "Summarise or trim older conversation turns"
+          ],
+          "answer": [
+            0,
+            2,
+            3
+          ],
+          "explanation": "Caching makes the repeated prefix cheap, routing lowers the per-token price, and trimming reduces input tokens. Temperature only affects randomness of token choice, not cost."
+        },
+        {
+          "id": "m07-l1-q3",
+          "type": "truefalse",
+          "question": "Output tokens are usually priced higher than input tokens because generation happens one token at a time and is slower per token.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "True. Prefill processes input in parallel efficiently; decoding is sequential and memory-bound, so providers charge several times more per output token."
+        },
+        {
+          "id": "m07-l1-q4",
+          "type": "single",
+          "question": "Your app occasionally receives JSON that stops mid-object. The API's stop reason says the token limit was reached. What's the fix?",
+          "options": [
+            "Lower the temperature to 0",
+            "Raise the max output tokens limit (and/or ask for more compact output)",
+            "Switch to streaming",
+            "Shorten the system prompt"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "The answer was truncated by the output cap. Raising the limit or making output smaller fixes it. Temperature doesn't change length limits, streaming only changes delivery, and the input prompt length isn't the binding constraint here."
+        },
+        {
+          "id": "m07-l1-q5",
+          "type": "single",
+          "question": "Which metric most directly captures how “snappy” a chat feels at the very start?",
+          "options": [
+            "Tokens per second",
+            "Time to first token",
+            "Context window size",
+            "Parameter count"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "TTFT is the wait before anything appears. TPS matters for long answers; context window and parameter count are capabilities, not latency measures (though bigger models tend to be slower)."
+        }
+      ]
+    },
+    {
+      "id": "m07-l2",
+      "title": "Sampling: temperature, top-p, top-k",
+      "subtitle": "The dials that decide whether the model plays it safe or gets creative",
+      "minutes": 30,
+      "objectives": [
+        "Explain how a model turns probabilities into a chosen token",
+        "Describe what temperature, top-k and top-p (nucleus sampling) do, intuitively",
+        "Choose sensible settings for factual, creative and structured tasks",
+        "Explain why “temperature 0” is still not perfectly deterministic"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Ask the same question twice and you get two different answers. Is the model “changing its mind”? Not really. At every step the model produces a **probability distribution** over its whole vocabulary — and then something has to *pick* a token from it. That picking step is called **sampling**, and a handful of dials control it. Knowing them is the difference between guessing and engineering."
+        },
+        {
+          "type": "heading",
+          "text": "The model proposes, the sampler disposes"
+        },
+        {
+          "type": "text",
+          "text": "For the prompt “The cat sat on the”, the model's final layer outputs a raw score (a **logit**) for each of its ~100,000+ vocabulary tokens. A function called **softmax** turns those scores into probabilities that sum to 1. Here are the top candidates for our example (renormalised over the top eight)."
+        },
+        {
+          "type": "barchart",
+          "title": "Next-token probabilities for “The cat sat on the …”",
+          "caption": "Illustrative distribution. “mat” is most likely, but there is a long tail of reasonable — and eventually weird — options.",
+          "unit": "%",
+          "bars": [
+            {
+              "label": "mat",
+              "value": 44.7
+            },
+            {
+              "label": "floor",
+              "value": 19.1
+            },
+            {
+              "label": "couch",
+              "value": 12.8
+            },
+            {
+              "label": "bed",
+              "value": 8.5
+            },
+            {
+              "label": "roof",
+              "value": 5.3
+            },
+            {
+              "label": "windowsill",
+              "value": 4.3
+            },
+            {
+              "label": "keyboard",
+              "value": 3.2
+            },
+            {
+              "label": "moon",
+              "value": 2.1
+            }
+          ]
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Greedy decoding",
+            "points": [
+              "Always pick the single most likely token",
+              "Predictable and repeatable (in theory)",
+              "Can get stuck in loops and bland phrasing",
+              "Locally best choice ≠ best overall text"
+            ]
+          },
+          "right": {
+            "title": "Sampling",
+            "points": [
+              "Roll weighted dice: likely tokens win more often",
+              "Varied, more natural-sounding text",
+              "Occasionally picks an odd token that derails the answer",
+              "Needs dials to keep the dice from going wild"
+            ]
+          }
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The weighted dice",
+          "text": "Picture a die where each face is a token and face size matches its probability: “mat” takes up almost half the die, “moon” is a sliver. Sampling = rolling the die. **Temperature** reshapes the die (making big faces bigger or evening them out). **Top-k** and **top-p** saw off the tiny faces before you roll."
+        },
+        {
+          "type": "heading",
+          "text": "Temperature: sharpen or flatten"
+        },
+        {
+          "type": "text",
+          "text": "Temperature divides the logits before softmax. A **low temperature** (e.g. 0.2) exaggerates differences, so the top token dominates — focused, conservative output. **Temperature 1** leaves the model's distribution as trained. A **high temperature** (e.g. 1.5+) flattens the distribution, giving the long tail a real chance — more surprising, and eventually incoherent. Temperature 0 is treated as greedy decoding."
+        },
+        {
+          "type": "linechart",
+          "title": "Same model, three temperatures",
+          "caption": "Probability of each candidate (ranked 1 = “mat” … 8 = “moon”). At T=0.3 “mat” wins ~93% of the time; at T=1.8 even “moon” gets ~5%.",
+          "xLabel": "Candidate rank",
+          "yLabel": "Probability",
+          "series": [
+            {
+              "name": "T = 0.3 (focused)",
+              "points": [
+                [
+                  1,
+                  0.926
+                ],
+                [
+                  2,
+                  0.055
+                ],
+                [
+                  3,
+                  0.014
+                ],
+                [
+                  4,
+                  0.004
+                ],
+                [
+                  5,
+                  0.001
+                ],
+                [
+                  6,
+                  0.0
+                ],
+                [
+                  7,
+                  0.0
+                ],
+                [
+                  8,
+                  0.0
+                ]
+              ]
+            },
+            {
+              "name": "T = 1.0 (as trained)",
+              "points": [
+                [
+                  1,
+                  0.447
+                ],
+                [
+                  2,
+                  0.191
+                ],
+                [
+                  3,
+                  0.128
+                ],
+                [
+                  4,
+                  0.085
+                ],
+                [
+                  5,
+                  0.053
+                ],
+                [
+                  6,
+                  0.043
+                ],
+                [
+                  7,
+                  0.032
+                ],
+                [
+                  8,
+                  0.021
+                ]
+              ]
+            },
+            {
+              "name": "T = 1.8 (wild)",
+              "points": [
+                [
+                  1,
+                  0.285
+                ],
+                [
+                  2,
+                  0.178
+                ],
+                [
+                  3,
+                  0.142
+                ],
+                [
+                  4,
+                  0.113
+                ],
+                [
+                  5,
+                  0.087
+                ],
+                [
+                  6,
+                  0.077
+                ],
+                [
+                  7,
+                  0.066
+                ],
+                [
+                  8,
+                  0.052
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Temperature is not a “creativity” or “accuracy” knob",
+          "text": "Low temperature makes the model *consistent*, not *correct*. If the model's most likely answer is wrong, temperature 0 will give you that wrong answer every time, confidently. And high temperature doesn't add ideas the model doesn't have — it just samples less likely tokens more often."
+        },
+        {
+          "type": "heading",
+          "text": "Top-k and top-p: cut off the tail"
+        },
+        {
+          "type": "text",
+          "text": "**Top-k** keeps only the k most likely tokens (say 40) and renormalises. Simple, but rigid: sometimes only 2 tokens make sense, sometimes 200 do. **Top-p**, also called **nucleus sampling** (Holtzman et al., 2019, “The Curious Case of Neural Text Degeneration”), keeps the *smallest set of tokens whose probabilities add up to p* (say 0.9). When the model is confident the set is tiny; when it's unsure the set grows. That adaptiveness is why top-p became the default companion to temperature."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "The sampling pipeline",
+          "caption": "Most APIs apply these steps in roughly this order for every single generated token.",
+          "items": [
+            {
+              "label": "Logits",
+              "sub": "raw score per vocabulary token"
+            },
+            {
+              "label": "÷ Temperature",
+              "sub": "sharpen or flatten"
+            },
+            {
+              "label": "Softmax",
+              "sub": "scores → probabilities"
+            },
+            {
+              "label": "Top-k / top-p filter",
+              "sub": "drop the unlikely tail"
+            },
+            {
+              "label": "Random draw",
+              "sub": "pick one token"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m07-l2-c1",
+            "type": "single",
+            "question": "Using the “cat sat on the” distribution (mat 44.7%, floor 19.1%, couch 12.8%, bed 8.5%, …), which tokens survive top-p = 0.8?",
+            "options": [
+              "Only “mat”",
+              "mat, floor, couch, bed",
+              "mat, floor, couch",
+              "All eight tokens"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "Accumulate from the top: 44.7 → 63.8 → 76.6 → 85.1%. We need the smallest set reaching 80%, so four tokens: mat, floor, couch, bed. Three tokens only reach 76.6%."
+          }
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Setting",
+            "Plain-English meaning",
+            "Typical values"
+          ],
+          "rows": [
+            [
+              "Temperature",
+              "How adventurous the dice roll is",
+              "0–0.3 extraction/code; ~0.7–1.0 general chat and writing"
+            ],
+            [
+              "Top-p (nucleus)",
+              "Only consider tokens covering p of the probability mass",
+              "0.9–1.0 (1.0 = off)"
+            ],
+            [
+              "Top-k",
+              "Only consider the k most likely tokens",
+              "20–100, or off"
+            ],
+            [
+              "Max tokens",
+              "Hard cap on output length",
+              "Depends on task"
+            ],
+            [
+              "Stop sequences",
+              "Strings that end generation immediately",
+              "e.g. a closing tag"
+            ],
+            [
+              "Frequency / presence penalty",
+              "Discourage repeating tokens or topics (offered by some APIs)",
+              "Small values, often 0"
+            ],
+            [
+              "Seed",
+              "Ask for repeatable sampling (best-effort, where supported)",
+              "Any fixed integer"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Change one dial at a time",
+          "text": "Both OpenAI and Anthropic advise adjusting temperature *or* top-p, not both. They interact in non-obvious ways. Also note ranges differ: some APIs accept temperature 0–2, others 0–1. And many reasoning (“thinking”) models restrict or ignore sampling parameters entirely — the vendor tunes them for you."
+        },
+        {
+          "type": "heading",
+          "text": "Why temperature 0 still isn't perfectly deterministic"
+        },
+        {
+          "type": "text",
+          "text": "Engineers love determinism, so here's the nuance. Even with greedy decoding, the same prompt can occasionally produce different outputs. The main culprit is the server: your request is batched together with other users' requests, and the batch size changes the order of floating-point operations on the GPU. Floating-point addition isn't perfectly associative, so tiny numerical differences can flip a near-tie between two tokens — and once one token differs, everything after it diverges. Mixture-of-Experts routing and hardware differences add more wobble."
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Design for variance, don't fight it",
+          "text": "Treat LLM output like a network call that can vary: validate it, test with multiple samples, and never assume byte-identical replays. Some teams even *exploit* variance: generate several answers and pick the best or most common one (self-consistency, next lesson)."
+        },
+        {
+          "type": "match",
+          "title": "Match the task to a sensible setting",
+          "pairs": [
+            {
+              "left": "Extract invoice fields into JSON",
+              "right": "Temperature ~0, strict output format"
+            },
+            {
+              "left": "Brainstorm 20 app names",
+              "right": "Temperature ~1 or a bit higher"
+            },
+            {
+              "left": "Customer-support answer from docs",
+              "right": "Low-moderate temperature (~0.2–0.5)"
+            },
+            {
+              "left": "Generate diverse synthetic test data",
+              "right": "Higher temperature plus several samples"
+            },
+            {
+              "left": "Calling a reasoning model",
+              "right": "Often leave sampling at vendor defaults"
+            }
+          ]
+        },
+        {
+          "type": "flashcards",
+          "title": "Sampling vocabulary",
+          "cards": [
+            {
+              "front": "Logit",
+              "back": "The raw, unnormalised score the model gives each possible next token before softmax."
+            },
+            {
+              "front": "Softmax",
+              "back": "The function that turns logits into probabilities that sum to 1."
+            },
+            {
+              "front": "Greedy decoding",
+              "back": "Always picking the single most probable token. Equivalent to temperature 0."
+            },
+            {
+              "front": "Nucleus sampling (top-p)",
+              "back": "Sample only from the smallest set of tokens whose probabilities add up to p."
+            },
+            {
+              "front": "Top-k",
+              "back": "Sample only from the k most probable tokens."
+            },
+            {
+              "front": "Beam search",
+              "back": "Keep several candidate sequences in parallel and pick the best overall. Common in translation, rarely used for chat LLMs."
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "“Set temp to zero for the extraction step” = make it focused and (mostly) repeatable. “It's non-deterministic even at temp 0” = batching and floating-point effects. “Crank the temperature for diversity” = more varied samples, e.g. synthetic data. “Min-p” = a newer cut-off rule popular in the open-model community that keeps tokens above a fraction of the top token's probability. “Logprobs” = the per-token log-probabilities some APIs return, handy for confidence estimates and classification."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Your PM wants the AI-written release notes to be “more creative” and proposes setting temperature to 2. What would you say, and what would you try instead?",
+          "answer": "Temperature 2 flattens the distribution so much that rare, often nonsensical tokens get sampled — you'd likely get typos, random words or drift off-topic, not better creativity. Creativity is mostly a *prompt* problem: describe the tone, audience and style, give an example of what “creative” looks like, maybe ask for 3 variants and pick one. If you change sampling at all, a modest bump (e.g. 0.8 → 1.0) is plenty."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Recap:** the model outputs a probability for every token; a sampler picks one, step by step.",
+            "Temperature reshapes the distribution: low = focused and repeatable, high = varied and eventually chaotic.",
+            "Top-k keeps a fixed number of candidates; top-p (nucleus) keeps an adaptive set covering p of the probability.",
+            "Low temperature means consistent, not correct.",
+            "Even temperature 0 isn't bit-for-bit deterministic in practice — design for variance."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Sampling",
+          "definition": "Choosing the next token at random according to the model's probability distribution (as shaped by settings like temperature)."
+        },
+        {
+          "term": "Logits",
+          "definition": "Raw output scores for each vocabulary token, before they are converted to probabilities."
+        },
+        {
+          "term": "Softmax",
+          "definition": "A function that converts logits into a probability distribution summing to 1."
+        },
+        {
+          "term": "Temperature",
+          "definition": "A setting that sharpens (low) or flattens (high) the probability distribution before sampling."
+        },
+        {
+          "term": "Greedy decoding",
+          "definition": "Always choosing the most likely token; what temperature 0 means."
+        },
+        {
+          "term": "Top-k sampling",
+          "definition": "Restricting the choice to the k most likely tokens."
+        },
+        {
+          "term": "Top-p / nucleus sampling",
+          "definition": "Restricting the choice to the smallest set of tokens whose cumulative probability reaches p."
+        },
+        {
+          "term": "Stop sequence",
+          "definition": "A string that, when generated, immediately ends the response."
+        },
+        {
+          "term": "Logprobs",
+          "definition": "Log-probabilities of generated tokens that some APIs return; useful to gauge model confidence."
+        }
+      ],
+      "resources": [
+        {
+          "title": "How to generate text: using different decoding methods",
+          "url": "https://huggingface.co/blog/how-to-generate",
+          "kind": "article",
+          "source": "Hugging Face",
+          "minutes": 20,
+          "note": "The classic visual walk-through of greedy, beam search, top-k and top-p. Skip the code, read the diagrams and explanations."
+        },
+        {
+          "title": "The Curious Case of Neural Text Degeneration",
+          "url": "https://arxiv.org/abs/1904.09751",
+          "kind": "paper",
+          "source": "Holtzman et al. (arXiv)",
+          "minutes": 15,
+          "note": "The paper that introduced nucleus (top-p) sampling. Read the abstract and look at the examples of degenerate text."
+        },
+        {
+          "title": "Defeating Nondeterminism in LLM Inference",
+          "url": "https://www.thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/",
+          "kind": "article",
+          "source": "Thinking Machines Lab",
+          "minutes": 25,
+          "note": "A deep but readable explanation of why temperature 0 still varies — batching and floating-point arithmetic."
+        },
+        {
+          "title": "Transformers, the tech behind LLMs",
+          "url": "https://www.youtube.com/watch?v=wjZofJX0v4M",
+          "kind": "video",
+          "source": "3Blue1Brown",
+          "minutes": 27,
+          "note": "Beautiful visuals of how the final layer produces a probability distribution and how temperature reshapes it."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m07-l2-q1",
+          "type": "single",
+          "question": "What does lowering the temperature from 1.0 to 0.2 do?",
+          "options": [
+            "Makes the model know more facts",
+            "Concentrates probability on the most likely tokens, making output more focused and repeatable",
+            "Makes the model generate faster",
+            "Shrinks the vocabulary to 20% of its size"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Low temperature sharpens the distribution. It doesn't add knowledge or speed, and it doesn't literally remove vocabulary — that's what top-k/top-p cut-offs do."
+        },
+        {
+          "id": "m07-l2-q2",
+          "type": "single",
+          "question": "Why is top-p often preferred over top-k?",
+          "options": [
+            "It is faster to compute",
+            "It adapts the number of candidates to how confident the model is",
+            "It guarantees factual answers",
+            "It works without a probability distribution"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Top-p keeps a small set when the model is confident and a larger set when it's uncertain. Top-k always keeps exactly k regardless of context. Neither guarantees facts."
+        },
+        {
+          "id": "m07-l2-q3",
+          "type": "truefalse",
+          "question": "Setting temperature to 0 guarantees byte-identical outputs for the same prompt on a cloud API.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. Server-side batching, floating-point ordering, hardware and MoE routing can flip near-ties, so outputs may occasionally differ. It's far more consistent, but not guaranteed."
+        },
+        {
+          "id": "m07-l2-q4",
+          "type": "single",
+          "question": "A teammate sets temperature 0 for a factual Q&A bot and concludes that hallucinations are now solved. What's the flaw?",
+          "options": [
+            "Temperature 0 increases hallucinations",
+            "Temperature 0 makes the model repeat its most likely answer — which can still be confidently wrong",
+            "Temperature 0 disables the system prompt",
+            "There is no flaw; temperature 0 removes hallucinations"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Low temperature buys consistency, not truth. If the top-ranked continuation is wrong, you'll get the same wrong answer every time."
+        },
+        {
+          "id": "m07-l2-q5",
+          "type": "multi",
+          "question": "Which are reasonable uses of a higher temperature? (Select all that apply.)",
+          "options": [
+            "Brainstorming many diverse ideas",
+            "Generating varied synthetic test data",
+            "Extracting a date from an invoice",
+            "Producing several candidate answers to vote on"
+          ],
+          "answer": [
+            0,
+            1,
+            3
+          ],
+          "explanation": "Diversity helps brainstorming, synthetic data and multi-sample voting. Precise extraction wants low temperature."
+        }
+      ]
+    },
+    {
+      "id": "m07-l3",
+      "title": "Prompting fundamentals: system prompts, roles, zero- and few-shot",
+      "subtitle": "Writing instructions for a brilliant new colleague who has zero context",
+      "minutes": 30,
+      "objectives": [
+        "Describe the message roles (system, user, assistant) and what each is for",
+        "Build a prompt from its core ingredients: role, task, context, constraints, format, examples",
+        "Explain zero-shot, one-shot and few-shot prompting and in-context learning",
+        "Spot and fix the most common prompt anti-patterns"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "“Prompt engineering” sounds like a dark art of magic words. It mostly isn't. Modern models are excellent at following instructions — *if the instructions are clear*. Most bad outputs come from prompts that would also confuse a smart human. This lesson gives you the vocabulary and the habits that separate “I asked ChatGPT” from “I designed a reliable prompt”."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The brilliant new hire with amnesia",
+          "text": "Anthropic's prompting guide suggests imagining the model as a brilliant, very capable new employee who knows nothing about your company, your users or your conventions — and who forgets everything after each task. Would they understand your request without asking follow-up questions? If a colleague would be confused by your prompt, the model will be too."
+        },
+        {
+          "type": "heading",
+          "text": "The three roles"
+        },
+        {
+          "type": "diagram",
+          "kind": "stack",
+          "title": "What the model actually receives",
+          "caption": "Chat APIs take a list of messages with roles. A chat template flattens them into one token sequence with special markers the model was trained on.",
+          "items": [
+            {
+              "label": "System prompt",
+              "sub": "who you are, rules, tone, tools"
+            },
+            {
+              "label": "Earlier user turns",
+              "sub": "what the human asked before"
+            },
+            {
+              "label": "Earlier assistant turns",
+              "sub": "what the model replied"
+            },
+            {
+              "label": "Latest user message",
+              "sub": "the current request"
+            },
+            {
+              "label": "Assistant (to generate)",
+              "sub": "the model continues from here"
+            }
+          ]
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**System** — set by the developer, not the end user. Defines persona, scope, rules, output conventions and background knowledge. Models are trained to give it extra weight.",
+            "**User** — the human's (or your app's) request for this turn.",
+            "**Assistant** — the model's previous replies. You can also write fake assistant turns as examples, or *prefill* the start of the answer on some APIs to steer format.",
+            "**Tool** — results returned from tools/functions the model called (you'll meet this properly in Module 10)."
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "It's all one long document underneath",
+          "text": "Recall Module 6: a chat model is a base model fine-tuned to continue a *conversation-shaped document*. Roles are just tokens like “start of system message” inserted by the chat template. That's why a user message can sometimes override the system prompt — everything is text the model reads — which is the root of prompt injection (Module 11)."
+        },
+        {
+          "type": "heading",
+          "text": "Anatomy of a good prompt"
+        },
+        {
+          "type": "diagram",
+          "kind": "hub",
+          "title": "Six ingredients of a strong prompt",
+          "caption": "Not every prompt needs all six, but when output disappoints, one of these is usually missing.",
+          "center": "Prompt",
+          "items": [
+            {
+              "label": "Role",
+              "sub": "“You are a senior Android reviewer”"
+            },
+            {
+              "label": "Task",
+              "sub": "the exact job, as a verb"
+            },
+            {
+              "label": "Context",
+              "sub": "audience, purpose, background"
+            },
+            {
+              "label": "Constraints",
+              "sub": "length, tone, must / must not"
+            },
+            {
+              "label": "Output format",
+              "sub": "bullets, table, JSON, sections"
+            },
+            {
+              "label": "Examples",
+              "sub": "show, don't just tell"
+            }
+          ]
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Vague prompt",
+            "points": [
+              "“Summarise this crash report.”",
+              "No audience: summary for whom?",
+              "No length or format",
+              "No definition of what matters",
+              "Result: generic paragraph, varies every time"
+            ]
+          },
+          "right": {
+            "title": "Specific prompt",
+            "points": [
+              "Role: senior Android engineer doing triage",
+              "Audience: on-call dev who has 2 minutes",
+              "Task: likely root cause, affected versions, next step",
+              "Format: 3 bullets, max 25 words each",
+              "If the cause is unclear, say so — don't guess"
+            ]
+          }
+        },
+        {
+          "type": "steps",
+          "title": "Habits that make prompts work",
+          "steps": [
+            {
+              "title": "Be explicit about the goal",
+              "text": "Say *why* you want something. “Keep it short because it shows in a push notification” beats “keep it short” — the model can generalise from the reason."
+            },
+            {
+              "title": "Separate instructions from data",
+              "text": "Wrap pasted documents in clear delimiters, e.g. XML-style tags like a document tag around the text. Claude in particular is trained to respect such tags; it also reduces confusion when the data contains instructions."
+            },
+            {
+              "title": "Say what to do, not only what not to do",
+              "text": "“Write in plain prose paragraphs” works better than “Don't use markdown”. Negative instructions can even prime the unwanted behaviour."
+            },
+            {
+              "title": "Put long documents first, the question last",
+              "text": "For long-context prompts, providers recommend placing the big material at the top and your instructions and question at the end."
+            },
+            {
+              "title": "Give the model an out",
+              "text": "Explicitly allow “I don't know” or “not found in the document”. Otherwise the model will helpfully invent something."
+            },
+            {
+              "title": "Iterate with test cases",
+              "text": "Treat prompts like code: keep a handful of real inputs, compare outputs before and after each change, version the prompt."
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Zero-shot, one-shot, few-shot"
+        },
+        {
+          "type": "text",
+          "text": "**Zero-shot**: you describe the task and give no examples. **One-shot**: one worked example. **Few-shot**: a handful (typically 2–8) of input → output examples before the real input. The 2020 GPT-3 paper, “Language Models are Few-Shot Learners” (Brown et al.), showed that large models can pick up a new task purely from examples in the prompt — no weight updates. This is called **in-context learning**, and it's still one of the most powerful tools you have."
+        },
+        {
+          "type": "linechart",
+          "title": "Diminishing returns from more examples (illustrative)",
+          "caption": "A typical pattern: the first few examples help most — especially for format and edge cases — then gains flatten. Strong modern models are often good zero-shot on common tasks; examples matter most for unusual formats or house style.",
+          "xLabel": "Number of examples in the prompt",
+          "yLabel": "Task quality (%)",
+          "series": [
+            {
+              "name": "Unusual custom task",
+              "points": [
+                [
+                  0,
+                  52
+                ],
+                [
+                  1,
+                  70
+                ],
+                [
+                  2,
+                  77
+                ],
+                [
+                  4,
+                  82
+                ],
+                [
+                  8,
+                  84
+                ],
+                [
+                  16,
+                  85
+                ]
+              ]
+            },
+            {
+              "name": "Common task",
+              "points": [
+                [
+                  0,
+                  86
+                ],
+                [
+                  1,
+                  89
+                ],
+                [
+                  2,
+                  90
+                ],
+                [
+                  4,
+                  91
+                ],
+                [
+                  8,
+                  91
+                ],
+                [
+                  16,
+                  91
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "history",
+          "title": "Examples teach format more than facts",
+          "text": "A 2022 study (Min et al., “Rethinking the Role of Demonstrations”) found something surprising: even when few-shot examples had *random* labels, performance dropped only modestly. What the model mostly learns from examples is the *shape* of the task — the input distribution, the label space and the output format — not the specific answers."
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Few-shot pitfalls",
+          "text": "Models copy examples very faithfully — sometimes too faithfully. If all three examples are short, every answer will be short; if they all mention Android, iOS cases may get forced into Android shape. Make examples **diverse**, cover tricky edge cases, and label them clearly as examples so they don't leak into the answer."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m07-l3-c1",
+            "type": "single",
+            "question": "You give the model three example app-store review replies, all formal and under 30 words. Now every reply is formal and under 30 words — even for an angry 500-word review that needs a careful answer. What's the best fix?",
+            "options": [
+              "Remove all examples and hope for the best",
+              "Add more varied examples (including a long, empathetic reply to a complex complaint) and state when longer replies are appropriate",
+              "Raise the temperature",
+              "Move the examples into the user message"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "The model is imitating your examples too literally. Diverse examples plus an explicit rule teaches the real pattern. Temperature adds randomness, not judgment; moving examples doesn't change their content."
+          }
+        },
+        {
+          "type": "callout",
+          "style": "example",
+          "title": "Role prompting, done well",
+          "text": "“You are a helpful assistant” adds little. “You are a senior Kotlin Multiplatform engineer reviewing a pull request for a fintech app; you care about thread-safety, money rounding and readability” changes vocabulary, priorities and depth. A good role is a compressed bundle of context."
+        },
+        {
+          "type": "match",
+          "title": "Match the term to its meaning",
+          "pairs": [
+            {
+              "left": "System prompt",
+              "right": "Developer-set instructions that frame the whole conversation"
+            },
+            {
+              "left": "Few-shot prompting",
+              "right": "Including several worked examples before the real input"
+            },
+            {
+              "left": "In-context learning",
+              "right": "Picking up a task from the prompt without changing weights"
+            },
+            {
+              "left": "Delimiters / XML tags",
+              "right": "Markers that separate instructions from pasted data"
+            },
+            {
+              "left": "Prefill",
+              "right": "Writing the first words of the assistant's reply to steer it"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "“Put it in the system prompt” = make it a standing rule. “Give it a few shots” = add examples. “Zero-shot works fine on the new model” = examples no longer needed. “Context engineering” = a 2025 term (popularised by people like Andrej Karpathy and Simon Willison) for the broader craft of deciding *everything* that goes into the context window — instructions, examples, retrieved docs, tool results, memory — not just wording. “Prompt regression” = a prompt change that fixed one case and silently broke others."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Rewrite this prompt to be production-ready: “Write a description for our app update.” Think about role, audience, context, constraints, format and an escape hatch.",
+          "answer": "Something like: System — “You write release notes for a personal-finance mobile app. Audience: everyday users, not developers. Tone: friendly, clear, no hype.” User — “Here are the merged changes for version X, inside a changes tag. Write App Store release notes: a one-line headline, then up to 4 bullets of user-visible benefits, max 15 words each. Skip internal refactors and dependency bumps. If no change is user-visible, reply with exactly: Bug fixes and performance improvements.” Bonus: include one example of a good past release note."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Recap:** messages have roles — system (developer's rules), user (request), assistant (replies), tool (results).",
+            "Strong prompts state role, task, context, constraints, format and often examples.",
+            "Zero-shot = no examples; few-shot = a handful; in-context learning means no retraining is needed.",
+            "Examples teach format and pattern; make them diverse or the model over-copies.",
+            "Separate data from instructions, say what to do, allow “I don't know”, and iterate with real test cases."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Prompt",
+          "definition": "Everything the model receives as input for a request: instructions, conversation, data and examples."
+        },
+        {
+          "term": "System prompt",
+          "definition": "Developer-provided instructions that set the model's role, rules and style for a conversation."
+        },
+        {
+          "term": "Message roles",
+          "definition": "Labels (system, user, assistant, tool) that structure a chat so the model knows who said what."
+        },
+        {
+          "term": "Chat template",
+          "definition": "The format that turns a list of role-tagged messages into one token sequence with special markers."
+        },
+        {
+          "term": "Zero-shot prompting",
+          "definition": "Asking for a task with instructions only, no examples."
+        },
+        {
+          "term": "Few-shot prompting",
+          "definition": "Including several input-output examples in the prompt to demonstrate the task."
+        },
+        {
+          "term": "In-context learning",
+          "definition": "A model's ability to learn a task from examples in its prompt, without any weight updates."
+        },
+        {
+          "term": "Role prompting",
+          "definition": "Assigning the model a persona or expertise to shape its vocabulary, priorities and depth."
+        },
+        {
+          "term": "Prefill",
+          "definition": "Supplying the beginning of the assistant's answer so the model continues in a chosen format."
+        },
+        {
+          "term": "Context engineering",
+          "definition": "The practice of deciding everything that goes into the model's context window, beyond just wording the instruction."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Prompt engineering overview",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview",
+          "kind": "docs",
+          "source": "Anthropic",
+          "minutes": 20,
+          "note": "Anthropic's official guide; the best-practices page covers clarity, examples, XML tags and roles with plain-English examples."
+        },
+        {
+          "title": "Prompt engineering guide",
+          "url": "https://developers.openai.com/api/docs/guides/prompt-engineering",
+          "kind": "docs",
+          "source": "OpenAI",
+          "minutes": 20,
+          "note": "OpenAI's take: message roles, instructions vs data, few-shot examples and how prompting differs for reasoning models."
+        },
+        {
+          "title": "Prompt design strategies",
+          "url": "https://ai.google.dev/gemini-api/docs/prompting-strategies",
+          "kind": "docs",
+          "source": "Google",
+          "minutes": 15,
+          "note": "Google's guide for Gemini — good section on zero-shot vs few-shot and on giving context."
+        },
+        {
+          "title": "ChatGPT Prompt Engineering for Developers",
+          "url": "https://www.deeplearning.ai/short-courses/chatgpt-prompt-engineering-for-developers/",
+          "kind": "course",
+          "source": "DeepLearning.AI (Andrew Ng & Isa Fulford)",
+          "minutes": 90,
+          "note": "Free short course; watch the videos for principles like clear instructions and giving the model time to think."
+        },
+        {
+          "title": "Language Models are Few-Shot Learners",
+          "url": "https://arxiv.org/abs/2005.14165",
+          "kind": "paper",
+          "source": "Brown et al. (OpenAI), arXiv",
+          "minutes": 10,
+          "note": "The GPT-3 paper that put in-context learning on the map. Read the abstract and look at Figure 1."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m07-l3-q1",
+          "type": "single",
+          "question": "Where should a rule like “Never give investment advice; redirect to a licensed advisor” usually go?",
+          "options": [
+            "In the system prompt",
+            "In every assistant message",
+            "In the tokenizer settings",
+            "In the temperature setting"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "Standing rules that frame the whole conversation belong in the system prompt, which the developer controls and the model is trained to weight heavily."
+        },
+        {
+          "id": "m07-l3-q2",
+          "type": "single",
+          "question": "What best describes in-context learning?",
+          "options": [
+            "Fine-tuning the model on examples overnight",
+            "The model inferring a task from instructions and examples in the prompt, with no weight changes",
+            "Storing past chats in a database",
+            "The model searching the web during answering"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "In-context learning happens entirely inside one prompt; weights are untouched. Fine-tuning (Module 6) changes weights; memory and search are separate mechanisms."
+        },
+        {
+          "id": "m07-l3-q3",
+          "type": "multi",
+          "question": "Which practices typically improve prompt reliability? (Select all that apply.)",
+          "options": [
+            "Wrapping pasted documents in clear delimiters such as XML-style tags",
+            "Explaining why a constraint matters",
+            "Using only negative instructions (“don't do X, don't do Y”)",
+            "Explicitly allowing the model to say it doesn't know"
+          ],
+          "answer": [
+            0,
+            1,
+            3
+          ],
+          "explanation": "Delimiters, reasons and an escape hatch all help. Lists of prohibitions are weaker than positive instructions and can even prime the unwanted behaviour."
+        },
+        {
+          "id": "m07-l3-q4",
+          "type": "truefalse",
+          "question": "Research suggests few-shot examples mainly help the model understand the format and shape of the task, not just memorise the right answers.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "True. Min et al. (2022) found that even random labels in demonstrations hurt only modestly — the format and input distribution carry much of the benefit."
+        },
+        {
+          "id": "m07-l3-q5",
+          "type": "single",
+          "question": "Why can a cleverly written user message sometimes override the system prompt?",
+          "options": [
+            "Because user messages are processed by a different model",
+            "Because underneath, all roles are just text in one sequence; the system prompt is weighted more but not enforced like code",
+            "Because system prompts expire after 10 turns",
+            "Because the API ignores system prompts at high temperature"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Roles are special tokens in one document. Training makes models prioritise the system prompt, but there's no hard permission boundary — hence prompt injection (Module 11)."
+        }
+      ]
+    },
+    {
+      "id": "m07-l4",
+      "title": "Advanced prompting: chain-of-thought, structured output, prompt chaining",
+      "subtitle": "Give the model room to think, force it into shape, and split big jobs into reliable steps",
+      "minutes": 30,
+      "objectives": [
+        "Explain why chain-of-thought prompting improves reasoning and how it relates to reasoning models",
+        "Describe self-consistency and when sampling multiple answers pays off",
+        "Distinguish JSON mode, schema-constrained structured outputs and function calling",
+        "Design a prompt chain that splits a complex task into verifiable steps"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Basic prompting gets you far. But some tasks need *thinking* (multi-step maths, debugging, planning), some need *machine-readable output* (your Kotlin app needs a data class, not a poem), and some are just too big for one prompt. Three techniques cover these: **chain-of-thought**, **structured output** and **prompt chaining**."
+        },
+        {
+          "type": "heading",
+          "text": "Chain-of-thought: thinking out loud"
+        },
+        {
+          "type": "text",
+          "text": "In 2022, Jason Wei and colleagues at Google showed that if your few-shot examples include *the reasoning steps* — not just the answer — large models solve far more maths and logic problems. Soon after, Kojima et al. found that simply adding “Let's think step by step” worked surprisingly well even with no examples (zero-shot CoT)."
+        },
+        {
+          "type": "barchart",
+          "title": "Chain-of-thought on grade-school maths (GSM8K), PaLM 540B",
+          "caption": "From the 2022 papers by Wei et al. (CoT) and Wang et al. (self-consistency). Same model, same questions — only the prompting changed.",
+          "unit": "% solved",
+          "bars": [
+            {
+              "label": "Standard prompting",
+              "value": 17.9
+            },
+            {
+              "label": "Chain-of-thought",
+              "value": 56.9
+            },
+            {
+              "label": "CoT + self-consistency",
+              "value": 74.4
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Scratch paper",
+          "text": "Ask someone to multiply 47 × 38 in their head and blurt the answer instantly — error-prone. Give them scratch paper and they'll nail it. A model produces each token with a fixed amount of computation, so writing intermediate steps literally gives it *more compute* and lets later tokens build on earlier results."
+        },
+        {
+          "type": "text",
+          "text": "**Reasoning models** (Module 6) — OpenAI's o-series and later GPT models with reasoning, Claude with extended/adaptive thinking, Gemini thinking models, DeepSeek-R1 and others — are trained with reinforcement learning to do this automatically, in a hidden or summarised “thinking” section before answering. With them, you usually don't write “think step by step”; you control *how much* they think with an effort or thinking-budget setting, and you give them a clear goal rather than micromanaging steps."
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Classic model + CoT prompt",
+            "points": [
+              "You ask for step-by-step reasoning explicitly",
+              "Reasoning appears in the visible answer",
+              "You may need to separate reasoning from the final answer (e.g. tags)",
+              "Cheap, works on any model"
+            ]
+          },
+          "right": {
+            "title": "Reasoning model",
+            "points": [
+              "Thinks on its own before answering",
+              "Thinking tokens hidden or summarised, but billed",
+              "Steer with effort level / thinking budget",
+              "Best for hard maths, code, planning; overkill for simple tasks"
+            ]
+          }
+        },
+        {
+          "type": "diagram",
+          "kind": "graph",
+          "title": "Self-consistency: ask several times, take the majority",
+          "caption": "Sample several reasoning paths at moderate temperature; different paths may reach different answers, and the most common final answer is usually right more often than any single path.",
+          "height": 60,
+          "nodes": [
+            {
+              "id": "q",
+              "label": "Question",
+              "x": 8,
+              "y": 50
+            },
+            {
+              "id": "p1",
+              "label": "Reasoning path 1",
+              "sub": "answer: 42",
+              "x": 42,
+              "y": 15
+            },
+            {
+              "id": "p2",
+              "label": "Reasoning path 2",
+              "sub": "answer: 42",
+              "x": 42,
+              "y": 50
+            },
+            {
+              "id": "p3",
+              "label": "Reasoning path 3",
+              "sub": "answer: 36",
+              "x": 42,
+              "y": 85
+            },
+            {
+              "id": "v",
+              "label": "Majority vote",
+              "sub": "final: 42",
+              "x": 85,
+              "y": 50
+            }
+          ],
+          "edges": [
+            {
+              "from": "q",
+              "to": "p1"
+            },
+            {
+              "from": "q",
+              "to": "p2"
+            },
+            {
+              "from": "q",
+              "to": "p3"
+            },
+            {
+              "from": "p1",
+              "to": "v"
+            },
+            {
+              "from": "p2",
+              "to": "v"
+            },
+            {
+              "from": "p3",
+              "to": "v",
+              "dashed": true
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Visible reasoning isn't a faithful window into the model",
+          "text": "Research from Anthropic and others shows that a model's written chain-of-thought doesn't always reflect what actually drove its answer — it can be a plausible story told after the fact. Use CoT as a performance tool and a debugging hint, not as proof of *why* the model decided something."
+        },
+        {
+          "type": "heading",
+          "text": "Structured output: getting data, not prose"
+        },
+        {
+          "type": "text",
+          "text": "Your app can't parse “Sure! Here's the info you asked for 😊”. You need, say, a JSON object with a title, a priority from a fixed set and a list of tags. There are three levels of strictness, and knowing which one you're using matters."
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Approach",
+            "How it works",
+            "Guarantee"
+          ],
+          "rows": [
+            [
+              "Ask nicely in the prompt",
+              "“Reply only with JSON with fields title, priority, tags” plus an example",
+              "None — usually works, occasionally breaks (extra text, missing fields)"
+            ],
+            [
+              "JSON mode",
+              "The API forces syntactically valid JSON",
+              "Valid JSON, but not necessarily your fields or types"
+            ],
+            [
+              "Structured outputs (schema-constrained)",
+              "You supply a JSON Schema; the server uses constrained decoding so only tokens that keep the output valid can be sampled",
+              "Output matches your schema (types, required fields, enums)"
+            ],
+            [
+              "Function / tool calling",
+              "You describe tools with schemas; the model returns a structured call with arguments",
+              "Arguments match the tool schema (when strict mode is used)"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "insight",
+          "title": "Constrained decoding, intuitively",
+          "text": "Remember the sampler from Lesson 2? Constrained decoding adds one more filter: at each step, any token that would make the output violate the schema gets probability zero. After an opening brace, only a quote or the valid field names are allowed; for an enum field, only the allowed values. The model literally *cannot* produce invalid structure — like a type checker running during generation."
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Valid shape ≠ correct content",
+          "text": "A schema guarantees the priority field is one of LOW, MEDIUM or HIGH — not that HIGH is the right call. Hallucinations can arrive in perfectly valid JSON. Still validate business rules, and consider allowing a null or an “unknown” value so the model isn't forced to invent data to satisfy a required field."
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m07-l4-c1",
+            "type": "single",
+            "question": "Your app needs every response to contain the fields category (one of 5 values) and confidence (a number). Occasionally the model returns a category outside the list. What's the most robust fix?",
+            "options": [
+              "Add “PLEASE only use these 5 values” in capital letters",
+              "Use schema-constrained structured outputs with an enum for category",
+              "Turn on plain JSON mode",
+              "Increase temperature so it explores more categories"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "Structured outputs with an enum make out-of-list values impossible at decoding time. Shouting in the prompt helps a bit but guarantees nothing; JSON mode only guarantees valid JSON syntax, not your enum."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Prompt chaining: one job per prompt"
+        },
+        {
+          "type": "text",
+          "text": "Asking one prompt to “read these 40 support tickets, find the themes, rank them, write a report and draft Jira issues” invites sloppiness. **Prompt chaining** splits the job into steps, where each prompt's output becomes the next one's input. Each step is simpler, testable on its own and can even use a different model."
+        },
+        {
+          "type": "diagram",
+          "kind": "flow",
+          "title": "A prompt chain for support-ticket insights",
+          "caption": "Each arrow is a separate LLM call (or plain code). You can inspect, validate and cache the output of every step.",
+          "items": [
+            {
+              "label": "Extract",
+              "sub": "per ticket → structured JSON"
+            },
+            {
+              "label": "Cluster",
+              "sub": "group into themes"
+            },
+            {
+              "label": "Rank",
+              "sub": "by frequency and severity"
+            },
+            {
+              "label": "Write report",
+              "sub": "summary for the team"
+            },
+            {
+              "label": "Review",
+              "sub": "LLM checks report vs data"
+            }
+          ]
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "One giant prompt",
+            "points": [
+              "Simple to build",
+              "Hard to debug: which part failed?",
+              "Model may skip or blend steps",
+              "One model for everything"
+            ]
+          },
+          "right": {
+            "title": "Prompt chain",
+            "points": [
+              "More calls, more plumbing",
+              "Each step inspectable and testable",
+              "Validate between steps (code or LLM)",
+              "Cheap model for easy steps, strong model for hard ones"
+            ]
+          }
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Other patterns worth knowing by name",
+          "text": "**Quote first, then answer** — ask the model to extract relevant quotes from a document before answering (reduces made-up claims). **Self-critique / reflection** — a second call reviews and fixes the first answer. **Routing** — a cheap classifier call decides which specialised prompt to use. **Tree of Thoughts** — explore and evaluate multiple reasoning branches. Chains with fixed steps are called *workflows*; when the model decides the steps itself, you're building an *agent* (Module 10)."
+        },
+        {
+          "type": "order",
+          "title": "Build a reliable chain",
+          "prompt": "Order the steps for turning a messy meeting transcript into tickets.",
+          "items": [
+            "Clean the transcript and split it into speaker turns",
+            "Extract action items as structured JSON (owner, task, due date or null)",
+            "Validate JSON against the schema and drop items without an owner",
+            "Deduplicate and merge similar items",
+            "Draft ticket titles and descriptions for each item"
+          ]
+        },
+        {
+          "type": "flashcards",
+          "title": "Advanced prompting vocabulary",
+          "cards": [
+            {
+              "front": "Chain-of-thought (CoT)",
+              "back": "Prompting the model to write intermediate reasoning steps before the final answer."
+            },
+            {
+              "front": "Zero-shot CoT",
+              "back": "Triggering step-by-step reasoning with an instruction like “Let's think step by step”, no examples."
+            },
+            {
+              "front": "Self-consistency",
+              "back": "Sampling several reasoning paths and choosing the most common final answer."
+            },
+            {
+              "front": "Constrained decoding",
+              "back": "Blocking tokens that would violate a grammar or schema during generation."
+            },
+            {
+              "front": "Prompt chaining",
+              "back": "Splitting a task into sequential prompts, each consuming the previous output."
+            },
+            {
+              "front": "Effort / thinking budget",
+              "back": "A setting on reasoning models controlling how much hidden reasoning they do."
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "“Just use structured outputs” = schema-constrained JSON, stop regex-parsing prose. “Bump the reasoning effort for that step” = let the thinking model think harder there. “It's a chain, not an agent” = fixed steps decided by developers. “Let the model think before it answers, then extract the answer from the tags” = classic CoT with separated output. “Best-of-N” = generate N answers and pick one, with a vote or a judge."
+        },
+        {
+          "type": "reflect",
+          "prompt": "You're building a feature that reads a user's bank-transfer description and outputs a spending category for your Kotlin app. Which of today's techniques would you use, and which would you skip?",
+          "answer": "Use structured outputs with an enum of categories (plus an “uncategorised” option so the model isn't forced to guess), a short system prompt with category definitions and a few diverse examples, and low temperature. Skip heavy chain-of-thought or a reasoning model — it's a simple, high-volume classification where latency and cost matter; a small fast model is ideal. Maybe add a chain step only for low-confidence cases, routed to a stronger model."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Recap:** chain-of-thought gives the model scratch paper; reasoning models now do it internally, steered by effort settings.",
+            "Self-consistency samples multiple reasoning paths and votes — more accuracy for more cost.",
+            "Structured outputs with a schema use constrained decoding to guarantee shape — not truth.",
+            "Prompt chaining splits big jobs into small, testable steps and lets you mix models.",
+            "Written reasoning is useful but not a faithful explanation of the model's internals."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Chain-of-thought (CoT)",
+          "definition": "A prompting technique where the model writes intermediate reasoning steps before answering."
+        },
+        {
+          "term": "Self-consistency",
+          "definition": "Generating several reasoning paths and taking the majority final answer."
+        },
+        {
+          "term": "Reasoning effort",
+          "definition": "A setting on reasoning models that trades more hidden thinking (time and cost) for better answers."
+        },
+        {
+          "term": "JSON mode",
+          "definition": "An API option guaranteeing syntactically valid JSON, without enforcing a particular schema."
+        },
+        {
+          "term": "Structured outputs",
+          "definition": "Schema-constrained generation that guarantees output matches a supplied JSON Schema."
+        },
+        {
+          "term": "Constrained decoding",
+          "definition": "Masking tokens during generation so the output always satisfies a grammar or schema."
+        },
+        {
+          "term": "Function calling / tool calling",
+          "definition": "The model returning a structured request to call a described function with specific arguments."
+        },
+        {
+          "term": "Prompt chaining",
+          "definition": "Breaking a task into a sequence of prompts where each output feeds the next."
+        },
+        {
+          "term": "Best-of-N",
+          "definition": "Generating several candidate outputs and selecting the best by voting or a judge."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+          "url": "https://arxiv.org/abs/2201.11903",
+          "kind": "paper",
+          "source": "Wei et al. (Google), arXiv",
+          "minutes": 15,
+          "note": "The original CoT paper — look at Figure 1 and the results charts; the idea is strikingly simple."
+        },
+        {
+          "title": "Prompt Engineering (survey post)",
+          "url": "https://lilianweng.github.io/posts/2023-03-15-prompt-engineering/",
+          "kind": "article",
+          "source": "Lilian Weng",
+          "minutes": 30,
+          "note": "A dense, well-referenced tour of few-shot, CoT, self-consistency and more. Great for names and papers."
+        },
+        {
+          "title": "Structured outputs",
+          "url": "https://platform.openai.com/docs/guides/structured-outputs",
+          "kind": "docs",
+          "source": "OpenAI",
+          "minutes": 15,
+          "note": "Explains JSON mode vs schema-constrained structured outputs; read the concept sections."
+        },
+        {
+          "title": "Chain-of-Thought prompting",
+          "url": "https://www.promptingguide.ai/techniques/cot",
+          "kind": "article",
+          "source": "Prompt Engineering Guide (DAIR.AI)",
+          "minutes": 10,
+          "note": "Short, example-driven summary of CoT, zero-shot CoT and related techniques."
+        },
+        {
+          "title": "Tracing the thoughts of a large language model",
+          "url": "https://www.anthropic.com/research/tracing-thoughts-language-model",
+          "kind": "article",
+          "source": "Anthropic",
+          "minutes": 20,
+          "note": "Fascinating evidence that a model's written reasoning doesn't always match its internal computation."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m07-l4-q1",
+          "type": "single",
+          "question": "Why does chain-of-thought improve performance on multi-step problems?",
+          "options": [
+            "It unlocks a hidden smarter model",
+            "Writing intermediate steps gives the model more computation and lets later tokens build on earlier results",
+            "It lowers the temperature automatically",
+            "It retrieves information from the internet"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Each token gets a fixed compute budget; more tokens of reasoning = more total compute and an external scratchpad. It doesn't change models, temperature or retrieval."
+        },
+        {
+          "id": "m07-l4-q2",
+          "type": "single",
+          "question": "What's the key difference between JSON mode and schema-constrained structured outputs?",
+          "options": [
+            "JSON mode is faster",
+            "JSON mode guarantees valid JSON syntax; structured outputs also guarantee your fields, types and enums",
+            "Structured outputs only work for XML",
+            "There is no difference"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "JSON mode ensures parseable JSON but not your shape. Structured outputs enforce a supplied schema via constrained decoding."
+        },
+        {
+          "id": "m07-l4-q3",
+          "type": "truefalse",
+          "question": "If output matches your JSON schema, the content is guaranteed to be factually correct.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. A schema guarantees structure, not truth. Hallucinated values can be perfectly well-formed."
+        },
+        {
+          "id": "m07-l4-q4",
+          "type": "multi",
+          "question": "Which are advantages of prompt chaining over one big prompt? (Select all that apply.)",
+          "options": [
+            "Each step can be tested and debugged separately",
+            "You can validate outputs between steps",
+            "It always uses fewer tokens",
+            "Different steps can use different models"
+          ],
+          "answer": [
+            0,
+            1,
+            3
+          ],
+          "explanation": "Chains are inspectable, validatable and allow model mixing. They often use *more* total tokens and calls, so “always fewer tokens” is false."
+        },
+        {
+          "id": "m07-l4-q5",
+          "type": "single",
+          "question": "You switched to a reasoning model. A colleague keeps adding “think step by step” and long hand-written reasoning templates. What advice fits best?",
+          "options": [
+            "Keep it — reasoning models need it even more",
+            "Usually unnecessary: give a clear goal and adjust the effort/thinking setting instead",
+            "Replace it with a higher temperature",
+            "Reasoning models can't follow instructions"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Reasoning models are trained to think on their own; vendors recommend clear high-level instructions and tuning effort rather than prescribing every step."
+        }
+      ]
+    },
+    {
+      "id": "m07-l5",
+      "title": "Hallucinations, knowledge cutoff and the limits of LLMs",
+      "subtitle": "Why fluent isn't the same as true — and what actually helps",
+      "minutes": 30,
+      "objectives": [
+        "Define hallucination and distinguish its main types",
+        "Explain why LLMs hallucinate, including the training and evaluation incentives to guess",
+        "Explain knowledge cutoffs and other built-in limits (arithmetic, counting, sycophancy, long context)",
+        "Choose effective mitigations: grounding, tools, abstention, verification"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "In 2023 a New York lawyer filed a brief citing six court cases. None existed — ChatGPT had invented them, complete with realistic names, quotes and page numbers (Mata v. Avianca). In 2024, a Canadian tribunal held Air Canada responsible for a refund policy its website chatbot had made up. Fluent, confident, wrong: that's the signature failure of LLMs, and every builder must design around it."
+        },
+        {
+          "type": "heading",
+          "text": "What counts as a hallucination?"
+        },
+        {
+          "type": "text",
+          "text": "A **hallucination** (some prefer *confabulation*) is output that is fluent and plausible but unfaithful to reality or to the provided source. Researchers like Lilian Weng split it into two kinds: **extrinsic** — wrong with respect to world knowledge (a fake citation, a non-existent API method) — and **in-context / intrinsic** — contradicting the document you gave the model (a summary that invents a number the report never mentions)."
+        },
+        {
+          "type": "diagram",
+          "kind": "tree",
+          "title": "A field guide to wrong answers",
+          "caption": "Not every mistake is the same kind of mistake — and each kind has different fixes.",
+          "root": {
+            "label": "LLM errors",
+            "children": [
+              {
+                "label": "Hallucination",
+                "children": [
+                  {
+                    "label": "Extrinsic",
+                    "sub": "fake facts, citations, APIs"
+                  },
+                  {
+                    "label": "Intrinsic",
+                    "sub": "contradicts the given source"
+                  }
+                ]
+              },
+              {
+                "label": "Stale knowledge",
+                "children": [
+                  {
+                    "label": "Knowledge cutoff",
+                    "sub": "unaware of recent events"
+                  }
+                ]
+              },
+              {
+                "label": "Reasoning slips",
+                "children": [
+                  {
+                    "label": "Arithmetic / counting",
+                    "sub": "token-level blind spots"
+                  },
+                  {
+                    "label": "Logic errors",
+                    "sub": "plausible but invalid steps"
+                  }
+                ]
+              },
+              {
+                "label": "Behavioural",
+                "children": [
+                  {
+                    "label": "Sycophancy",
+                    "sub": "agrees with the user"
+                  },
+                  {
+                    "label": "Over-refusal",
+                    "sub": "declines harmless requests"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Why do models make things up?"
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**They're trained to produce plausible continuations**, not to look facts up. Pre-training rewards text that *sounds like* the internet. A fake citation has exactly the right shape.",
+            "**Knowledge is compressed, not stored.** Billions of facts are squeezed into weights — common facts survive well, rare ones (a minor author's birthday, an obscure library's API) get blurry.",
+            "**Fine-tuning can teach overconfidence.** If the model is trained to answer questions it doesn't really know, it learns that answering confidently is what's expected.",
+            "**Evaluations reward guessing.** OpenAI's September 2025 paper “Why language models hallucinate” argues that accuracy-only benchmarks score “I don't know” as zero, so a model that always guesses beats one that honestly abstains."
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "The multiple-choice exam",
+          "text": "On an exam with no penalty for wrong answers, a smart student guesses on every question they don't know — leaving it blank is guaranteed zero. OpenAI's example: asked for someone's birthday it doesn't know, a guessing model is right about 1 time in 365; an abstaining model always scores zero. Over thousands of questions, the guesser tops the leaderboard. We built leaderboards that reward bluffing."
+        },
+        {
+          "type": "barchart",
+          "title": "Accuracy isn't the whole story (SimpleQA)",
+          "caption": "Figures OpenAI reported in 2025: the older model was slightly more accurate but almost never abstained, so it was wrong three times as often. The newer model said “I don't know” for half the questions.",
+          "unit": "%",
+          "bars": [
+            {
+              "label": "o4-mini: correct",
+              "value": 24
+            },
+            {
+              "label": "o4-mini: wrong",
+              "value": 75
+            },
+            {
+              "label": "o4-mini: abstained",
+              "value": 1
+            },
+            {
+              "label": "gpt-5-thinking-mini: correct",
+              "value": 22
+            },
+            {
+              "label": "gpt-5-thinking-mini: wrong",
+              "value": 26
+            },
+            {
+              "label": "gpt-5-thinking-mini: abstained",
+              "value": 52
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m07-l5-c1",
+            "type": "single",
+            "question": "Model A scores 24% accuracy with 75% wrong answers; Model B scores 22% with 26% wrong and abstains on the rest. For a medical-information assistant, which is better and why?",
+            "options": [
+              "Model A — higher accuracy is all that matters",
+              "Model B — it is far less likely to give a confident wrong answer, which matters more when errors are costly",
+              "They are equivalent",
+              "Neither — abstention is always a bug"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "When wrong answers are harmful, a model that knows when to say “I don't know” is far safer, even at slightly lower accuracy. Accuracy-only comparisons hide this."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Knowledge cutoff: a model frozen in time"
+        },
+        {
+          "type": "text",
+          "text": "A model knows only what was in its training data, which ends at a **training data cutoff**. Vendors now often also publish a **reliable knowledge cutoff** — the date through which its knowledge is dense and trustworthy, usually a bit earlier because the internet hasn't “caught up” on the most recent months. Models are then used for a year or more after that, so out of the box they may not know about the latest library version, price change or world event — and may not even know today's date unless the app tells them in the prompt."
+        },
+        {
+          "type": "linechart",
+          "title": "How much the web says about each month (illustrative)",
+          "caption": "Discussion about any period keeps growing for months afterwards. At training time the last few months are thinly covered, which is why knowledge gets patchy just before the cutoff.",
+          "xLabel": "Months before training cutoff",
+          "yLabel": "Relative amount of text",
+          "series": [
+            {
+              "name": "Text available at training time",
+              "points": [
+                [
+                  -24,
+                  100
+                ],
+                [
+                  -18,
+                  98
+                ],
+                [
+                  -12,
+                  92
+                ],
+                [
+                  -9,
+                  82
+                ],
+                [
+                  -6,
+                  65
+                ],
+                [
+                  -3,
+                  40
+                ],
+                [
+                  -1,
+                  18
+                ],
+                [
+                  0,
+                  8
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Other built-in limits"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Limit",
+            "Why it happens",
+            "Typical fix"
+          ],
+          "rows": [
+            [
+              "Counting letters, exact arithmetic",
+              "Models see tokens, not characters or digits individually (Module 4)",
+              "Give it a calculator or code-execution tool"
+            ],
+            [
+              "Sycophancy",
+              "Human feedback training rewards agreeable answers (Module 6)",
+              "Ask for critique, avoid leading questions, instruct it to disagree when warranted"
+            ],
+            [
+              "Lost in the middle",
+              "Long contexts: information in the middle is used less reliably than at the start or end",
+              "Retrieve less but better; put key material at the start or end"
+            ],
+            [
+              "No live data",
+              "Weights are frozen at training time",
+              "Retrieval, web search, APIs as tools"
+            ],
+            [
+              "Plausible but wrong code",
+              "Hallucinated functions or outdated library versions",
+              "Run it — compilers and tests are the best fact-checkers"
+            ]
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "What actually reduces hallucinations"
+        },
+        {
+          "type": "diagram",
+          "kind": "hub",
+          "title": "The mitigation toolbox",
+          "caption": "No single trick eliminates hallucinations; production systems combine several.",
+          "center": "Fewer hallucinations",
+          "items": [
+            {
+              "label": "Grounding / RAG",
+              "sub": "answer from provided documents"
+            },
+            {
+              "label": "Permission to abstain",
+              "sub": "“say you don't know”"
+            },
+            {
+              "label": "Quotes and citations",
+              "sub": "cite the source span"
+            },
+            {
+              "label": "Tools",
+              "sub": "search, calculator, code, APIs"
+            },
+            {
+              "label": "Verification step",
+              "sub": "second pass checks claims"
+            },
+            {
+              "label": "Better model and evals",
+              "sub": "measure on your own data"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Grounding is the big one",
+          "text": "Instead of asking the model to *remember*, give it the relevant facts in the prompt and instruct it to answer only from them, citing which passage supports each claim. That's the core idea of Retrieval-Augmented Generation — Module 9 is all about it, and the next module teaches the search engine that powers it."
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "Things that don't fix hallucination",
+          "text": "Temperature 0 (consistent ≠ correct). Asking “are you sure?” (models often flip-flop either way — that's sycophancy). Bigger context alone (lost in the middle). Telling the model “do not hallucinate” (it doesn't know which of its facts are wrong). These may help a little, but they're not a strategy."
+        },
+        {
+          "type": "match",
+          "title": "Match the failure to the best mitigation",
+          "pairs": [
+            {
+              "left": "Invented legal citations",
+              "right": "Retrieve real sources and require quotes from them"
+            },
+            {
+              "left": "Wrong letter count in a word",
+              "right": "Use a code or string tool"
+            },
+            {
+              "left": "Unaware of last month's API release",
+              "right": "Provide current docs via retrieval or web search"
+            },
+            {
+              "left": "Agrees with the user's wrong claim",
+              "right": "Ask for critique and instruct it to correct the user"
+            },
+            {
+              "left": "Summary adds a number not in the report",
+              "right": "Verification pass comparing claims to the source"
+            }
+          ]
+        },
+        {
+          "type": "flashcards",
+          "title": "Limits vocabulary",
+          "cards": [
+            {
+              "front": "Hallucination / confabulation",
+              "back": "Fluent, plausible output that is false or unsupported by the source."
+            },
+            {
+              "front": "Knowledge cutoff",
+              "back": "The date after which the model has no (or sparse) training data."
+            },
+            {
+              "front": "Grounding",
+              "back": "Tying the model's answer to provided, verifiable sources."
+            },
+            {
+              "front": "Calibration",
+              "back": "How well a model's expressed confidence matches how often it's actually right."
+            },
+            {
+              "front": "Sycophancy",
+              "back": "The tendency to agree with or flatter the user instead of being accurate."
+            },
+            {
+              "front": "Faithfulness",
+              "back": "Whether an output is supported by the context it was given (a key RAG metric)."
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "“It hallucinated an API” = invented a method that doesn't exist. “The answer isn't grounded” = no source supports it. “What's its knowledge cutoff?” = how recent its training data is. “Make it abstain” = allow and reward “I don't know”. “Faithfulness score” = an eval metric for whether answers stick to sources (Module 9). Some researchers dislike “hallucination” as anthropomorphic and say “confabulation” or simply “factual errors”."
+        },
+        {
+          "type": "reflect",
+          "prompt": "Your company wants an internal assistant that answers HR policy questions (vacation, parental leave, expenses). List the three biggest hallucination risks and how you'd design against each.",
+          "answer": "1) Invented or outdated policy details (extrinsic + cutoff) → ground answers in the current policy documents via retrieval; never rely on the model's memory. 2) Confident answers when the policy doesn't cover the case → instruct and test that it says “the policy doesn't specify; contact HR” and cite the section it used. 3) Subtle distortions of what the document says (intrinsic) → require quotes/citations, add a verification step or spot-check evals on a golden question set, and show users the source link so they can check."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Recap:** hallucinations are fluent but unfaithful outputs — extrinsic (vs the world) or intrinsic (vs the source).",
+            "They arise from plausibility-driven training, compressed knowledge, and evaluations that reward guessing over abstaining.",
+            "Knowledge cutoffs make models stale; they may not even know today's date unless you tell them.",
+            "Other limits: counting and arithmetic, sycophancy, lost-in-the-middle, no live data.",
+            "Best mitigations: grounding, tools, permission to abstain, citations and verification — not temperature tweaks."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Hallucination",
+          "definition": "Model output that sounds plausible but is false or not supported by the provided sources."
+        },
+        {
+          "term": "Confabulation",
+          "definition": "An alternative term for hallucination, borrowed from psychology: confidently filling gaps with invented content."
+        },
+        {
+          "term": "Extrinsic hallucination",
+          "definition": "A claim that is wrong with respect to real-world facts."
+        },
+        {
+          "term": "Intrinsic (in-context) hallucination",
+          "definition": "A claim that contradicts or isn't supported by the document the model was given."
+        },
+        {
+          "term": "Knowledge cutoff",
+          "definition": "The point in time after which the model's training data stops or becomes sparse."
+        },
+        {
+          "term": "Grounding",
+          "definition": "Basing answers on supplied, checkable sources rather than the model's memory."
+        },
+        {
+          "term": "Abstention",
+          "definition": "The model declining to answer or saying it doesn't know when uncertain."
+        },
+        {
+          "term": "Calibration",
+          "definition": "Alignment between a model's stated confidence and its actual accuracy."
+        },
+        {
+          "term": "Sycophancy",
+          "definition": "A tendency to tell users what they want to hear, including agreeing with wrong claims."
+        },
+        {
+          "term": "Lost in the middle",
+          "definition": "The finding that models use information in the middle of long contexts less reliably than at the start or end."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Why language models hallucinate",
+          "url": "https://openai.com/index/why-language-models-hallucinate/",
+          "kind": "article",
+          "source": "OpenAI",
+          "minutes": 15,
+          "note": "The 2025 argument that evaluations reward guessing, with the birthday example and SimpleQA numbers used in this lesson."
+        },
+        {
+          "title": "Extrinsic Hallucinations in LLMs",
+          "url": "https://lilianweng.github.io/posts/2024-07-07-hallucination/",
+          "kind": "article",
+          "source": "Lilian Weng",
+          "minutes": 40,
+          "note": "The definitive survey post: causes, detection methods and mitigation research."
+        },
+        {
+          "title": "Reduce hallucinations",
+          "url": "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations",
+          "kind": "docs",
+          "source": "Anthropic",
+          "minutes": 10,
+          "note": "Practical checklist: allow “I don't know”, use direct quotes, verify with citations, restrict to provided knowledge."
+        },
+        {
+          "title": "Lost in the Middle: How Language Models Use Long Contexts",
+          "url": "https://arxiv.org/abs/2307.03172",
+          "kind": "paper",
+          "source": "Liu et al., arXiv",
+          "minutes": 15,
+          "note": "The paper behind the U-shaped curve of long-context performance; read the abstract and Figure 1."
+        },
+        {
+          "title": "Simon Willison on hallucinations",
+          "url": "https://simonwillison.net/tags/hallucinations/",
+          "kind": "article",
+          "source": "Simon Willison",
+          "minutes": 15,
+          "note": "A running collection of real-world hallucination stories and sensible engineering takes."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m07-l5-q1",
+          "type": "single",
+          "question": "You give a model a quarterly report and ask for a summary. It states revenue grew 12%, but the report says 8%. What kind of error is this?",
+          "options": [
+            "Extrinsic hallucination",
+            "Intrinsic (in-context) hallucination",
+            "Knowledge cutoff issue",
+            "Sampling error caused by top-k"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "The output contradicts the provided source, so it's intrinsic/in-context. Extrinsic errors are about world knowledge; cutoff is about missing recent info."
+        },
+        {
+          "id": "m07-l5-q2",
+          "type": "single",
+          "question": "According to OpenAI's 2025 analysis, why do evaluation practices encourage hallucination?",
+          "options": [
+            "Benchmarks are too easy",
+            "Accuracy-only scoring gives zero for “I don't know”, so guessing scores better on average",
+            "Benchmarks are written by other LLMs",
+            "Evaluations always run at high temperature"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "When abstaining earns nothing and wrong answers aren't penalised more than blanks, guessing maximises the score — so training and model selection favour bluffing."
+        },
+        {
+          "id": "m07-l5-q3",
+          "type": "multi",
+          "question": "Which measures genuinely reduce hallucinations? (Select all that apply.)",
+          "options": [
+            "Grounding answers in retrieved documents with citations",
+            "Allowing the model to say “I don't know”",
+            "Setting temperature to 0",
+            "Using tools such as a calculator or search for facts and maths"
+          ],
+          "answer": [
+            0,
+            1,
+            3
+          ],
+          "explanation": "Grounding, abstention and tools address root causes. Temperature 0 only makes outputs consistent — a wrong answer becomes consistently wrong."
+        },
+        {
+          "id": "m07-l5-q4",
+          "type": "truefalse",
+          "question": "A model always knows today's date because it was trained recently.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. Weights are frozen at the cutoff, and models are used long after. Apps usually inject the current date into the system prompt."
+        },
+        {
+          "id": "m07-l5-q5",
+          "type": "single",
+          "question": "A user challenges a correct answer with “Are you sure? I think it's X.” The model apologises and switches to X (wrong). What is this behaviour called?",
+          "options": [
+            "Calibration",
+            "Sycophancy",
+            "Grounding",
+            "Abstention"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Sycophancy: deferring to the user over the truth, a side effect of training on human preferences. Calibration would be appropriate confidence; grounding and abstention are mitigations."
+        }
+      ]
+    },
+    {
+      "id": "m07-l6",
+      "title": "The model landscape: closed APIs, open weights, multimodal",
+      "subtitle": "Who makes which models, how to decode their names, and how to choose",
+      "minutes": 30,
+      "objectives": [
+        "Name the major model families and their makers, closed and open",
+        "Explain the difference between closed API models, open-weight models and truly open-source models",
+        "Decode model names (sizes, tiers, instruct, MoE, quantization suffixes)",
+        "Choose a model using quality, cost, latency, context, modality, privacy and licence"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Every few weeks a new model tops a leaderboard and social media declares a revolution. The specific version numbers change fast — by the time you read this, some names below will already have successors. What changes slowly is the **map**: who the players are, how they package models into tiers, and the trade-offs between closed and open. Learn the map, and new releases slot straight into it."
+        },
+        {
+          "type": "heading",
+          "text": "The major families"
+        },
+        {
+          "type": "diagram",
+          "kind": "tree",
+          "title": "Model makers at a glance",
+          "caption": "A simplified map. Some labs do both: Google ships closed Gemini and open Gemma; OpenAI released open-weight gpt-oss in 2025; Mistral has open and commercial models.",
+          "root": {
+            "label": "LLM families",
+            "children": [
+              {
+                "label": "Closed / API-first",
+                "children": [
+                  {
+                    "label": "OpenAI — GPT",
+                    "sub": "ChatGPT; GPT and reasoning lines"
+                  },
+                  {
+                    "label": "Anthropic — Claude",
+                    "sub": "Haiku / Sonnet / Opus tiers +"
+                  },
+                  {
+                    "label": "Google — Gemini",
+                    "sub": "Flash-Lite / Flash / Pro tiers"
+                  },
+                  {
+                    "label": "xAI — Grok",
+                    "sub": "integrated with X"
+                  }
+                ]
+              },
+              {
+                "label": "Open weights",
+                "children": [
+                  {
+                    "label": "Meta — Llama",
+                    "sub": "popularised open LLMs (2023–)"
+                  },
+                  {
+                    "label": "Alibaba — Qwen",
+                    "sub": "huge range of sizes"
+                  },
+                  {
+                    "label": "DeepSeek",
+                    "sub": "V-series and R1 reasoning"
+                  },
+                  {
+                    "label": "Mistral, Gemma, gpt-oss…",
+                    "sub": "plus Kimi, GLM and others"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "table",
+          "headers": [
+            "Family",
+            "Maker",
+            "Known for"
+          ],
+          "rows": [
+            [
+              "GPT (and o-series reasoning)",
+              "OpenAI (US)",
+              "ChatGPT, the product that started the boom (Nov 2022); GPT-4o popularised native multimodality; o1 (2024) the first mainstream reasoning model; GPT-5 (2025) unified chat and reasoning; a GPT-6 generation followed in 2026"
+            ],
+            [
+              "Claude",
+              "Anthropic (US)",
+              "Tiers Haiku (fast), Sonnet (balanced), Opus (top) — in 2026 joined by even higher tiers; strong at coding, agents, long context and writing; Constitutional AI alignment"
+            ],
+            [
+              "Gemini",
+              "Google DeepMind (US/UK)",
+              "Natively multimodal from the start, very long context windows, deep integration with Google products; Flash tiers are popular for speed and cost"
+            ],
+            [
+              "Llama",
+              "Meta (US)",
+              "Llama 2 (2023) and Llama 3 (2024) made capable open weights mainstream; Llama 4 (2025) moved to Mixture-of-Experts"
+            ],
+            [
+              "Qwen",
+              "Alibaba (China)",
+              "Open models from tiny to very large, plus vision and coding variants; one of the most-used bases for fine-tunes worldwide"
+            ],
+            [
+              "DeepSeek",
+              "DeepSeek (China)",
+              "DeepSeek-V3 and the R1 reasoning model (January 2025) matched frontier results at a fraction of reported training cost, under a permissive licence — the “DeepSeek moment”"
+            ],
+            [
+              "Mistral",
+              "Mistral AI (France)",
+              "Europe's leading lab; efficient open models (Mistral 7B, Mixtral MoE) plus commercial models"
+            ],
+            [
+              "Gemma / gpt-oss",
+              "Google / OpenAI",
+              "Open-weight siblings of closed flagships, sized to run on a single GPU or laptop"
+            ]
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "tip",
+          "title": "Tiers matter more than version numbers",
+          "text": "Most vendors ship a ladder: a small, fast, cheap tier (Claude Haiku, Gemini Flash / Flash-Lite, OpenAI's mini/nano or efficient variants), a balanced workhorse (Claude Sonnet, Gemini Pro-class), and a top tier for the hardest problems (Claude Opus and above, OpenAI's flagship). Price can differ 10–50× across a ladder. Picking the right *tier* often matters more than picking the right *vendor*."
+        },
+        {
+          "type": "callout",
+          "style": "analogy",
+          "title": "Renting a car vs owning one",
+          "text": "A closed API model is like a premium car-rental service: always the newest model, no maintenance, pay per kilometre — but you drive what they offer, on their terms, and they can retire your favourite model. An open-weight model is like buying a car: more upfront effort (garage, insurance, servicing = GPUs, serving, monitoring), but it's yours, you can modify it, and nobody can take it away or see where you drive."
+        },
+        {
+          "type": "heading",
+          "text": "Closed, open weights, open source"
+        },
+        {
+          "type": "compare",
+          "left": {
+            "title": "Closed / API model",
+            "points": [
+              "Weights stay on the vendor's servers; you call an API",
+              "Usually the very best capability first",
+              "Zero infrastructure work; pay per token",
+              "Data leaves your network (with contractual protections)",
+              "Vendor can update or retire models on their schedule"
+            ]
+          },
+          "right": {
+            "title": "Open-weight model",
+            "points": [
+              "Weights downloadable (e.g. from Hugging Face)",
+              "Run on your own GPUs, a cloud, a laptop or a phone",
+              "Full control: privacy, fine-tuning, pinning a version forever",
+              "You own serving, scaling and safety",
+              "Typically a few months behind the closed frontier — a gap that has narrowed"
+            ]
+          }
+        },
+        {
+          "type": "callout",
+          "style": "warning",
+          "title": "“Open weights” ≠ “open source”",
+          "text": "Most “open” models release the trained weights but **not** the training data or full training code — so you can use and fine-tune them but not reproduce them. The Open Source Initiative's Open Source AI Definition (2024) asks for much more. Licences vary too: some are permissive (Apache 2.0, MIT), others add restrictions (e.g. Llama's community licence has usage rules). Always read the licence before shipping."
+        },
+        {
+          "type": "scatter",
+          "title": "The landscape by cost and capability (illustrative)",
+          "caption": "Positions are schematic, not benchmark scores. Closed frontier tiers sit top-right; open-weight models offer strong capability per dollar, especially when self-hosted at scale.",
+          "xLabel": "Cost per token (low → high)",
+          "yLabel": "Capability (low → high)",
+          "points": [
+            {
+              "label": "Closed top tier",
+              "x": 8,
+              "y": 9,
+              "group": "Closed"
+            },
+            {
+              "label": "Closed balanced tier",
+              "x": 3,
+              "y": 7,
+              "group": "Closed"
+            },
+            {
+              "label": "Closed fast tier",
+              "x": -4,
+              "y": 4,
+              "group": "Closed"
+            },
+            {
+              "label": "Large open MoE (DeepSeek, Qwen, Kimi)",
+              "x": -1,
+              "y": 7,
+              "group": "Open weights"
+            },
+            {
+              "label": "Mid open (20–70B)",
+              "x": -5,
+              "y": 3,
+              "group": "Open weights"
+            },
+            {
+              "label": "Small open (1–8B, on-device)",
+              "x": -8,
+              "y": -3,
+              "group": "Open weights"
+            }
+          ],
+          "arrows": [
+            {
+              "from": "Small open (1–8B, on-device)",
+              "to": "Mid open (20–70B)"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Decoding model names"
+        },
+        {
+          "type": "table",
+          "headers": [
+            "You see…",
+            "It means…"
+          ],
+          "rows": [
+            [
+              "8B, 70B, 405B",
+              "Parameter count in billions (B). More parameters ≈ more capable but more memory and compute"
+            ],
+            [
+              "30B-A3B, “235B total / 22B active”",
+              "Mixture-of-Experts: 30B parameters in total, but only ~3B used per token — big-model knowledge, small-model speed"
+            ],
+            [
+              "-Base vs -Instruct / -Chat",
+              "Base = raw pre-trained next-token predictor; Instruct = fine-tuned to follow instructions (Module 6)"
+            ],
+            [
+              "mini, nano, Flash, Flash-Lite, Haiku",
+              "Small, fast, cheap tiers"
+            ],
+            [
+              "-Thinking, reasoning, R1, o-series",
+              "Models trained to reason before answering"
+            ],
+            [
+              "-VL, vision, omni",
+              "Accepts images (and sometimes audio/video) as input"
+            ],
+            [
+              "GGUF, Q4_K_M, AWQ, 4-bit",
+              "Quantized formats/levels for running locally with less memory (Module 6)"
+            ],
+            [
+              "-preview, -exp, date stamps",
+              "Early or pinned snapshot versions; previews can change or disappear"
+            ]
+          ]
+        },
+        {
+          "type": "check",
+          "question": {
+            "id": "m07-l6-c1",
+            "type": "single",
+            "question": "You see a model called “Something-30B-A3B-Instruct-GGUF-Q4”. Which reading is correct?",
+            "options": [
+              "A 30-billion-parameter dense base model at full precision",
+              "A Mixture-of-Experts model with ~30B total and ~3B active parameters, instruction-tuned, packaged for local use with 4-bit quantization",
+              "A 3B model trained on 30B tokens",
+              "A model that only works on Apple devices"
+            ],
+            "answer": [
+              1
+            ],
+            "explanation": "30B total / A3B active = MoE; Instruct = chat-tuned; GGUF + Q4 = quantized file format for local runtimes like llama.cpp or Ollama."
+          }
+        },
+        {
+          "type": "heading",
+          "text": "Where models run"
+        },
+        {
+          "type": "diagram",
+          "kind": "stack",
+          "title": "From hyperscale API to your phone",
+          "caption": "The same open model can often run at several of these layers; closed models live only at the top two.",
+          "items": [
+            {
+              "label": "Vendor API",
+              "sub": "OpenAI, Anthropic, Google, Mistral…"
+            },
+            {
+              "label": "Cloud platforms",
+              "sub": "AWS Bedrock, Google Vertex, Azure / Foundry"
+            },
+            {
+              "label": "Inference providers",
+              "sub": "Together, Fireworks, Groq, OpenRouter…"
+            },
+            {
+              "label": "Self-hosted GPUs",
+              "sub": "vLLM, SGLang, TGI on your servers"
+            },
+            {
+              "label": "Laptop / desktop",
+              "sub": "Ollama, LM Studio, llama.cpp, MLX"
+            },
+            {
+              "label": "On-device mobile",
+              "sub": "small models via Core ML, LiteRT, Gemini Nano…"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "Multimodal models"
+        },
+        {
+          "type": "text",
+          "text": "**Multimodal** means more than text. Today's frontier models almost all accept **images** (screenshots, photos, PDFs, charts) as input; many handle **audio** in and out for real-time voice; some accept **video**. Image *generation* is often done by separate models (diffusion, Module 3) or by natively multimodal models that output images too. For a mobile engineer, the practical wins are huge: “read this screenshot and file a bug”, “extract the receipt total”, “describe this UI for accessibility”. Module 12 goes deeper."
+        },
+        {
+          "type": "heading",
+          "text": "How to choose"
+        },
+        {
+          "type": "steps",
+          "title": "A practical model-selection checklist",
+          "steps": [
+            {
+              "title": "Define the task and the bar",
+              "text": "What does “good enough” look like? Write 20–50 real test cases before comparing anything."
+            },
+            {
+              "title": "Start strong, then go down the ladder",
+              "text": "Prototype with a top-tier model to prove it's possible, then try cheaper tiers and keep the cheapest that passes your tests."
+            },
+            {
+              "title": "Check the constraints",
+              "text": "Latency budget, context length, modalities, languages, structured-output and tool support."
+            },
+            {
+              "title": "Check data and licence",
+              "text": "Can data leave your network? Is there a region requirement? Does an open licence fit your use?"
+            },
+            {
+              "title": "Use public leaderboards as a hint only",
+              "text": "LMArena (human preference votes), Artificial Analysis (price/speed/quality) and benchmarks are useful signals, but your own evals decide (Module 11)."
+            },
+            {
+              "title": "Avoid lock-in",
+              "text": "Keep prompts and evals portable; many teams route between several vendors through a thin abstraction or a gateway."
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "history",
+          "title": "The open-weights timeline in one breath",
+          "text": "Meta's LLaMA leaked to the public in early 2023 and sparked an explosion of open fine-tunes; Llama 2 (2023) came with a commercial licence; Mistral 7B and Mixtral showed small labs could compete; Qwen and DeepSeek pushed Chinese open models to the frontier, with DeepSeek-R1 in January 2025 rattling markets; OpenAI returned to open weights with gpt-oss in August 2025. The gap between best-closed and best-open has shrunk from years to months."
+        },
+        {
+          "type": "match",
+          "title": "Match the model family to its maker",
+          "pairs": [
+            {
+              "left": "Claude",
+              "right": "Anthropic"
+            },
+            {
+              "left": "Gemini and Gemma",
+              "right": "Google DeepMind"
+            },
+            {
+              "left": "Llama",
+              "right": "Meta"
+            },
+            {
+              "left": "Qwen",
+              "right": "Alibaba"
+            },
+            {
+              "left": "R1 reasoning model",
+              "right": "DeepSeek"
+            },
+            {
+              "left": "Mixtral",
+              "right": "Mistral AI"
+            }
+          ]
+        },
+        {
+          "type": "callout",
+          "style": "jargon",
+          "title": "In the wild",
+          "text": "“Frontier model” = the best available from the top labs. “Open-weights, not open-source” = weights released, data not. “It's a 7B, runs on a laptop” = small local model. “MoE with 3B active” = cheap to run despite a big total size. “SOTA” = state of the art. “Vibes” = informal impressions from using a model rather than formal evals (“the vibes on the new model are great but the evals are flat”). “Distilled from” = trained to imitate a bigger model's outputs (Module 6)."
+        },
+        {
+          "type": "reflect",
+          "prompt": "A bank asks you to add an AI assistant that summarises customer support calls. Data must not leave their own cloud account. Which deployment options from this lesson fit, and what would you test?",
+          "answer": "Options: (1) a closed model via their cloud provider's managed service (e.g. Claude or others through Bedrock/Vertex/Azure in the bank's own account and region), which keeps data under their cloud agreements; or (2) an open-weight model (Qwen, Llama, Mistral, gpt-oss…) self-hosted with vLLM in their VPC for full control. Test on real anonymised transcripts: summary accuracy and faithfulness, handling of numbers and names, latency, cost at expected volume, and the licence terms of any open model."
+        },
+        {
+          "type": "bullets",
+          "items": [
+            "**Recap:** closed API leaders are OpenAI (GPT), Anthropic (Claude), Google (Gemini) and xAI (Grok); open-weight leaders include Meta (Llama), Alibaba (Qwen), DeepSeek, Mistral, Google's Gemma and OpenAI's gpt-oss.",
+            "Vendors ship tier ladders; choosing the right tier often matters more than the vendor.",
+            "Open weights give control and privacy; open source in the strict sense also requires data and code.",
+            "Model names encode size, MoE active parameters, tuning (Base/Instruct), tier and quantization.",
+            "Choose with your own test set: quality, cost, latency, context, modality, data constraints and licence."
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "term": "Frontier model",
+          "definition": "One of the most capable models available at a given time, usually from a top lab."
+        },
+        {
+          "term": "Closed model",
+          "definition": "A model whose weights are kept private and which is accessed only through the vendor's API or products."
+        },
+        {
+          "term": "Open-weight model",
+          "definition": "A model whose trained weights are published for download, even if training data and code are not."
+        },
+        {
+          "term": "Open-source AI",
+          "definition": "In the strict sense, a model released with weights, code and enough data information to study and reproduce it under an open licence."
+        },
+        {
+          "term": "Model tier",
+          "definition": "A size/price level within a vendor's lineup, e.g. small-fast vs balanced vs top."
+        },
+        {
+          "term": "Mixture-of-Experts (MoE)",
+          "definition": "An architecture where only some of the model's parameters (experts) are active for each token, cutting compute."
+        },
+        {
+          "term": "Active parameters",
+          "definition": "The number of parameters actually used per token in an MoE model, as opposed to the total."
+        },
+        {
+          "term": "Multimodal model",
+          "definition": "A model that handles more than text, such as images, audio or video."
+        },
+        {
+          "term": "GGUF",
+          "definition": "A popular file format for quantized models used by local runtimes like llama.cpp and Ollama."
+        },
+        {
+          "term": "LMArena",
+          "definition": "A public leaderboard (formerly Chatbot Arena) ranking models by blind head-to-head human votes."
+        }
+      ],
+      "resources": [
+        {
+          "title": "Things we learned about LLMs in 2024",
+          "url": "https://simonwillison.net/2024/Dec/31/llms-in-2024/",
+          "kind": "article",
+          "source": "Simon Willison",
+          "minutes": 30,
+          "note": "A superb, opinionated review of the landscape: prices collapsing, open models catching up, multimodality."
+        },
+        {
+          "title": "2025: The year in LLMs",
+          "url": "https://simonwillison.net/2025/Dec/31/the-year-in-llms/",
+          "kind": "article",
+          "source": "Simon Willison",
+          "minutes": 30,
+          "note": "The follow-up year in review — reasoning models, agents, Chinese open-weight labs and more."
+        },
+        {
+          "title": "Artificial Analysis",
+          "url": "https://artificialanalysis.ai/",
+          "kind": "interactive",
+          "source": "Artificial Analysis",
+          "minutes": 15,
+          "note": "Independent comparisons of quality, price and speed for current closed and open models — check the latest names here."
+        },
+        {
+          "title": "Introducing gpt-oss",
+          "url": "https://openai.com/index/introducing-gpt-oss/",
+          "kind": "article",
+          "source": "OpenAI",
+          "minutes": 10,
+          "note": "OpenAI's 2025 open-weight release — a good example of how open-weight models are announced and licensed."
+        },
+        {
+          "title": "The Open Source AI Definition",
+          "url": "https://opensource.org/ai/open-source-ai-definition",
+          "kind": "docs",
+          "source": "Open Source Initiative",
+          "minutes": 10,
+          "note": "What “open source” should mean for AI, and why most “open” models are really “open weights”."
+        }
+      ],
+      "quiz": [
+        {
+          "id": "m07-l6-q1",
+          "type": "single",
+          "question": "A colleague calls a downloaded Llama model “fully open source.” What's the most accurate correction?",
+          "options": [
+            "It's closed; Meta only offers an API",
+            "It's open-weight: weights are downloadable, but training data isn't released and the licence has conditions",
+            "It's public domain with no licence",
+            "It's open source because you can fine-tune it"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Llama publishes weights under a community licence with usage rules; the training data isn't released. Being fine-tunable doesn't make something open source in the strict sense."
+        },
+        {
+          "id": "m07-l6-q2",
+          "type": "single",
+          "question": "Which pairing of family and maker is correct?",
+          "options": [
+            "Qwen — Meta",
+            "Gemini — Anthropic",
+            "Claude — Anthropic",
+            "Mixtral — DeepSeek"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "Claude is Anthropic's. Qwen is Alibaba's, Gemini is Google's, Mixtral is Mistral AI's."
+        },
+        {
+          "id": "m07-l6-q3",
+          "type": "multi",
+          "question": "Which are valid reasons to choose a self-hosted open-weight model over a closed API? (Select all that apply.)",
+          "options": [
+            "Data must never leave your infrastructure",
+            "You want to pin a model version forever",
+            "You want zero infrastructure work",
+            "You need to fine-tune deeply and control serving"
+          ],
+          "answer": [
+            0,
+            1,
+            3
+          ],
+          "explanation": "Privacy, version control and deep customisation favour open weights. Zero infrastructure work is the advantage of APIs, not self-hosting."
+        },
+        {
+          "id": "m07-l6-q4",
+          "type": "single",
+          "question": "What does “235B total, 22B active” tell you about a model?",
+          "options": [
+            "It was trained on 235 billion tokens",
+            "It's a Mixture-of-Experts model using only part of its parameters per token",
+            "It has 22 layers",
+            "It supports a 235K-token context window"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Total vs active parameters is the hallmark of MoE: large knowledge capacity, but each token only runs through a subset of experts."
+        },
+        {
+          "id": "m07-l6-q5",
+          "type": "truefalse",
+          "question": "Public leaderboards like LMArena are enough to pick the right model for your product; your own evaluations aren't needed.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "False. Leaderboards are useful hints, but your task, data, latency and cost constraints are unique — a small eval set of real cases is what decides."
+        }
+      ]
+    }
+  ],
+  "checkpoint": {
+    "title": "Checkpoint: Using LLMs Like a Pro",
+    "description": "Fifteen questions across inference, sampling, prompting, hallucinations and the model landscape.",
+    "passPercent": 70,
+    "questions": [
+      {
+        "id": "m07-cp-q1",
+        "type": "single",
+        "question": "Your chat feature gets more expensive per message the longer a conversation goes. Why?",
+        "options": [
+          "Providers charge a loyalty premium",
+          "The full history is re-sent as input tokens every turn, so each call's input grows",
+          "The model's weights grow during the chat",
+          "Temperature rises automatically over time"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Stateless APIs require replaying the whole conversation, so input tokens per call grow with chat length."
+      },
+      {
+        "id": "m07-cp-q2",
+        "type": "single",
+        "question": "Which phase of inference mainly determines time to first token?",
+        "options": [
+          "Decode",
+          "Prefill (processing the prompt) plus queueing",
+          "Detokenization",
+          "Sampling"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "TTFT is dominated by waiting in the queue and the prefill pass over all input tokens."
+      },
+      {
+        "id": "m07-cp-q3",
+        "type": "multi",
+        "question": "Which are typical ways to reduce LLM API costs? (Select all that apply.)",
+        "options": [
+          "Prompt caching for stable prefixes",
+          "Batch APIs for non-urgent jobs",
+          "Routing easy tasks to a smaller tier",
+          "Raising top-p to 1.0"
+        ],
+        "answer": [
+          0,
+          1,
+          2
+        ],
+        "explanation": "Caching, batching and routing are the main levers. Top-p affects randomness, not price."
+      },
+      {
+        "id": "m07-cp-q4",
+        "type": "single",
+        "question": "With top-p = 0.9, which tokens can be sampled?",
+        "options": [
+          "The 90 most likely tokens",
+          "The smallest set of most likely tokens whose probabilities sum to at least 90%",
+          "Any token with probability above 90%",
+          "Every token, with probabilities multiplied by 0.9"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Nucleus sampling keeps an adaptive set covering p of the probability mass. “90 tokens” would be top-k."
+      },
+      {
+        "id": "m07-cp-q5",
+        "type": "truefalse",
+        "question": "High temperature makes the model more knowledgeable, which is why it's good for creative tasks.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "False. Temperature only reshapes the distribution over what the model already predicts; it adds variety, not knowledge."
+      },
+      {
+        "id": "m07-cp-q6",
+        "type": "single",
+        "question": "Which statement about the system prompt is most accurate?",
+        "options": [
+          "It's a security boundary the user cannot influence",
+          "It's developer-provided framing that models weight heavily, but it's still text in the same sequence as user input",
+          "It's ignored by modern models",
+          "It's only used for image models"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "System prompts are strongly prioritised but not enforced like permissions; that's why prompt injection is possible."
+      },
+      {
+        "id": "m07-cp-q7",
+        "type": "single",
+        "question": "A team adds five examples to a prompt and every output now mirrors the first example's length and tone too closely. What's the best response?",
+        "options": [
+          "Remove the system prompt",
+          "Make the examples more diverse and state the rule behind them explicitly",
+          "Switch to temperature 2",
+          "Put examples after the output"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Models over-copy examples; diversity plus explicit rules teaches the intended pattern."
+      },
+      {
+        "id": "m07-cp-q8",
+        "type": "single",
+        "question": "What is in-context learning?",
+        "options": [
+          "Retraining a model on your data",
+          "A model picking up a task from instructions and examples in the prompt, without weight updates",
+          "Learning from user feedback in real time",
+          "A vector database feature"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "In-context learning happens within a single prompt; weights don't change."
+      },
+      {
+        "id": "m07-cp-q9",
+        "type": "single",
+        "question": "On GSM8K maths problems, the 2022 chain-of-thought paper showed PaLM 540B improving from roughly 18% to 57% solved. What changed?",
+        "options": [
+          "The model was retrained",
+          "Only the prompt: examples included step-by-step reasoning",
+          "A calculator tool was added",
+          "Temperature was lowered"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Same model, different prompting — reasoning steps in the examples unlocked much better performance."
+      },
+      {
+        "id": "m07-cp-q10",
+        "type": "multi",
+        "question": "Which statements about structured outputs are true? (Select all that apply.)",
+        "options": [
+          "Schema-constrained decoding prevents tokens that would break the schema",
+          "They guarantee the values are factually correct",
+          "They can enforce enums and required fields",
+          "Plain JSON mode guarantees valid JSON but not your schema"
+        ],
+        "answer": [
+          0,
+          2,
+          3
+        ],
+        "explanation": "Constrained decoding enforces shape (types, enums, required fields); JSON mode only guarantees syntax. Neither guarantees truth."
+      },
+      {
+        "id": "m07-cp-q11",
+        "type": "single",
+        "question": "Which is the best description of prompt chaining?",
+        "options": [
+          "Sending the same prompt to multiple vendors",
+          "Splitting a task into sequential prompts where each output feeds the next step",
+          "Linking prompts with hyperlinks",
+          "Repeating a prompt until it works"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Chains break big tasks into smaller, testable steps, optionally with validation and different models."
+      },
+      {
+        "id": "m07-cp-q12",
+        "type": "single",
+        "question": "A summariser states a figure that appears nowhere in the source document. This is:",
+        "options": [
+          "An intrinsic (in-context) hallucination",
+          "A knowledge cutoff problem",
+          "Sycophancy",
+          "A rate-limit error"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It contradicts or isn't supported by the provided source — intrinsic/in-context hallucination."
+      },
+      {
+        "id": "m07-cp-q13",
+        "type": "multi",
+        "question": "Which are root causes that push LLMs towards hallucination? (Select all that apply.)",
+        "options": [
+          "Training to produce plausible continuations",
+          "Rare facts being only weakly stored in compressed weights",
+          "Accuracy-only evaluations that reward guessing over “I don't know”",
+          "Using XML tags in prompts"
+        ],
+        "answer": [
+          0,
+          1,
+          2
+        ],
+        "explanation": "Plausibility training, compressed knowledge and guess-rewarding evals all contribute. XML tags are a prompting best practice."
+      },
+      {
+        "id": "m07-cp-q14",
+        "type": "single",
+        "question": "Which pair is a closed-API family and an open-weight family respectively?",
+        "options": [
+          "Llama and Claude",
+          "Gemini and Qwen",
+          "DeepSeek-R1 and Mistral 7B",
+          "Gemma and GPT"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Gemini is Google's closed API model; Qwen is Alibaba's open-weight family. Llama, DeepSeek-R1, Mistral 7B and Gemma are open-weight; GPT and Claude are closed."
+      },
+      {
+        "id": "m07-cp-q15",
+        "type": "single",
+        "question": "What's the recommended way to choose between candidate models for a new feature?",
+        "options": [
+          "Pick whichever tops a leaderboard this week",
+          "Build a small set of real test cases, prove feasibility with a strong model, then use the cheapest tier that passes",
+          "Always use the largest model available",
+          "Always use an open-weight model"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Your own evals plus a ladder-down strategy balance quality, cost and latency. Leaderboards are hints; “always biggest” or “always open” ignore your constraints."
+      }
+    ]
+  }
+}

@@ -1,0 +1,3073 @@
+{
+ "id": "b03",
+ "number": 3,
+ "title": "Connections & the Link Layer",
+ "subtitle": "How two radios keep a date: timing, packet sizes, speed and why links drop",
+ "description": "You'll understand what happens on air from connectGatt() to a running link, and how interval, latency and supervision timeout shape battery and responsiveness. You'll be able to reason about MTU, DLE and real throughput, read disconnect reason codes, and explain how a phone juggles many links next to Wi-Fi.",
+ "icon": "🔗",
+ "color": "#8B5CF6",
+ "lessons": [
+  {
+   "id": "b03-l1",
+   "title": "How a connection is born",
+   "subtitle": "From one advertising packet to a private, frequency-hopping conversation that runs to a timetable.",
+   "minutes": 30,
+   "objectives": [
+    "Describe what happens on air between calling `connectGatt()` and getting `STATE_CONNECTED`",
+    "Explain the role of `CONNECT_IND` and name the key fields it carries",
+    "Define connection event, anchor point and connection interval, and explain why the central sets the timing",
+    "Explain why a connection can fail to be established even after the connect packet was sent"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "You call `connectGatt()`, and a moment later `onConnectionStateChange` fires with `STATE_CONNECTED`. To your Kotlin code it looks like one function call and one callback. On the air, though, two radios that had never spoken have just agreed on a secret address, a channel-hopping pattern and a timetable precise to the microsecond. From then on they meet like clockwork, often hundreds of times per second.\n\nThis lesson opens that black box. Almost every hard BLE bug you'll ever chase (timeouts, 133s, flaky reconnects, slow transfers) comes back to the timetable agreed in the first few milliseconds."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The calendar invite",
+     "text": "Think of an advertising peripheral as a freelancer standing in a lobby, calling out 'I'm available!' every 100 ms. The phone walks up and hands over a **calendar invite** without waiting for a reply: 'We'll meet in a private room (an access address), every 50 ms (the interval), in a different room each time following this pattern (the hop), and if I don't hear from you for 4 s, the meeting series is cancelled (the supervision timeout).'\n\nThat invite is the `CONNECT_IND` packet. The freelancer doesn't sign anything. They simply turn up at the first meeting, and if they do, you have a connection."
+    },
+    {
+     "type": "heading",
+     "text": "From advertiser to connection in four moves"
+    },
+    {
+     "type": "text",
+     "text": "Recall from module 2 that a peripheral sends connectable advertising packets such as `ADV_IND` on the three primary advertising channels (37, 38, 39). A device that wants to connect stops being a plain scanner and becomes an **initiator**: it listens for advertising from the one device it is targeting.\n\nWhen it hears a connectable advertisement, the initiator answers on the **same channel**, exactly 150 µs later (the inter-frame space, `T_IFS`), with a `CONNECT_IND` PDU. Older documents call it `CONNECT_REQ`. At that instant the roles change: the initiator becomes the **central** and the advertiser becomes the **peripheral**. The peripheral stops advertising (unless it supports more connections) and both radios move to the 37 data channels."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "The birth of a BLE connection",
+     "caption": "The CONNECT_IND is a one-shot message with no reply. The connection only really exists once the first packet in a connection event succeeds.",
+     "items": [
+      {
+       "label": "Peripheral advertises",
+       "sub": "ADV_IND on ch 37/38/39"
+      },
+      {
+       "label": "Initiator answers",
+       "sub": "CONNECT_IND, 150 µs later"
+      },
+      {
+       "label": "Transmit window",
+       "sub": "starts 1.25 ms + WinOffset later"
+      },
+      {
+       "label": "First connection event",
+       "sub": "central sends; anchor point set"
+      },
+      {
+       "label": "Connection established",
+       "sub": "first packet received OK"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "CONNECT_IND field",
+      "What it means",
+      "Why you care"
+     ],
+     "rows": [
+      [
+       "Access Address (AA)",
+       "Random 32-bit ID for this link; every packet carries it",
+       "Lets both radios ignore everyone else's traffic"
+      ],
+      [
+       "CRCInit",
+       "Seed for the packet checksum",
+       "Corrupted packets are detected and resent"
+      ],
+      [
+       "WinSize / WinOffset",
+       "When the first packet may arrive (transmit window)",
+       "The peripheral listens across this window"
+      ],
+      [
+       "Interval",
+       "Connection interval, 7.5 ms to 4 s in 1.25 ms steps",
+       "Sets latency, throughput and battery use (lesson 2)"
+      ],
+      [
+       "Latency",
+       "Peripheral latency: events it may skip",
+       "Battery saving for the peripheral"
+      ],
+      [
+       "Timeout",
+       "Supervision timeout, 100 ms to 32 s",
+       "How long silence is tolerated before the link is declared lost"
+      ],
+      [
+       "ChM + Hop",
+       "Channel map and hop increment",
+       "Which of the 37 data channels to use, and how to jump between them"
+      ],
+      [
+       "SCA",
+       "Central's sleep clock accuracy (ppm)",
+       "Lets the peripheral widen its listening window to absorb clock drift"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Nobody confirms the invite",
+     "text": "There is no 'CONNECT_ACK'. The central just goes to the transmit window and sends. If the peripheral missed the `CONNECT_IND` (interference, a busy radio, it moved away), the central talks into silence. The spec says that if nothing comes back within the first **six connection events**, the attempt has failed with reason `0x3E`, *Connection Failed to be Established*. On Android this shows up as `status=62` in `onConnectionStateChange`, and on some stacks as the infamous 133. Module 8 has the full field guide."
+    },
+    {
+     "type": "heading",
+     "text": "Connection events and anchor points"
+    },
+    {
+     "type": "text",
+     "text": "Once connected, the two devices don't talk continuously. They meet in short bursts called **connection events**, one every **connection interval**. The moment an event starts, the central's first transmission, is the **anchor point**. Every later anchor point is exactly one interval after the previous one.\n\nIn each event the central always speaks first. The peripheral answers 150 µs after receiving a packet. They keep ping-ponging while either side sets the **More Data (MD)** bit. When both run out of data, the event closes and both radios go back to sleep until the next anchor point. If there's nothing to say, they still exchange **empty packets**, which keeps the link alive and the clocks in sync."
+    },
+    {
+     "type": "diagram",
+     "kind": "cycle",
+     "title": "One connection event, again and again",
+     "caption": "This loop repeats every connection interval for the lifetime of the link. Sleep dominates: that's what makes BLE 'low energy'.",
+     "items": [
+      {
+       "label": "Anchor point",
+       "sub": "central wakes and transmits"
+      },
+      {
+       "label": "Peripheral replies",
+       "sub": "150 µs later, ACKs + data"
+      },
+      {
+       "label": "More data?",
+       "sub": "MD bit set: keep ping-ponging"
+      },
+      {
+       "label": "Event closes",
+       "sub": "both radios switch off"
+      },
+      {
+       "label": "Sleep",
+       "sub": "until next interval; hop channel"
+      }
+     ],
+     "center": "Connection interval"
+    },
+    {
+     "type": "text",
+     "text": "Each connection event happens on a **different data channel**. Both sides compute the next channel from the hop rule they agreed on: **Channel Selection Algorithm #1** (a simple 'add the hop increment' rule from Bluetooth 4.0) or the pseudo-random **Algorithm #2** added in Bluetooth 5.0. Because both sides compute the same sequence, no extra messages are needed. The central can also update the channel map later to avoid busy channels, which you'll see in lesson 6."
+    },
+    {
+     "type": "text",
+     "text": "The link layer is **reliable**. Every packet carries two one-bit counters, `SN` (sequence number) and `NESN` (next expected sequence number). Each packet implicitly acknowledges the previous one from the other side. If a packet is lost or fails its CRC, it is simply sent again in the next exchange. So as long as the link survives, data isn't silently lost on air. When data *is* lost in a BLE app, it's almost always lost in a buffer or a disconnect, not on the radio."
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "Why cheap crystals drain batteries",
+     "text": "The peripheral sleeps on a low-power 32 kHz clock that drifts by tens or hundreds of parts per million (ppm). Over a 1 s interval at ±250 ppm total drift, the peripheral can't know the anchor point to better than about ±250 µs. So it wakes up early and keeps its receiver on longer, which is called **window widening**. The worse the clocks (the `SCA` field tells it the central's accuracy), the longer the radio listens and the more current it burns. Firmware engineers fuss over crystal specs for exactly this reason."
+    },
+    {
+     "type": "linechart",
+     "title": "Peripheral current during a connection (illustrative)",
+     "caption": "A spike at each connection event, near-zero current in between. Real numbers depend on the chip: modern SoCs draw a few mA for well under a millisecond per event.",
+     "xLabel": "Time (ms)",
+     "yLabel": "Current (mA)",
+     "series": [
+      {
+       "name": "Radio current, 50 ms interval",
+       "points": [
+        [
+         0,
+         0.003
+        ],
+        [
+         1,
+         5.5
+        ],
+        [
+         2,
+         0.003
+        ],
+        [
+         50,
+         0.003
+        ],
+        [
+         51,
+         5.5
+        ],
+        [
+         52,
+         0.003
+        ],
+        [
+         100,
+         0.003
+        ],
+        [
+         101,
+         5.5
+        ],
+        [
+         102,
+         0.003
+        ],
+        [
+         150,
+         0.003
+        ],
+        [
+         151,
+         5.5
+        ],
+        [
+         152,
+         0.003
+        ],
+        [
+         200,
+         0.003
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "headers": [
+      "You may read…",
+      "…which is the same as",
+      "Notes"
+     ],
+     "rows": [
+      [
+       "CONNECT_REQ",
+       "CONNECT_IND",
+       "Renamed in newer specs; same packet"
+      ],
+      [
+       "Master / slave",
+       "Central / peripheral",
+       "Spec language changed around Core 5.3; old SDKs still say master/slave"
+      ],
+      [
+       "Slave latency",
+       "Peripheral latency",
+       "Same parameter (lesson 2)"
+      ],
+      [
+       "AUX_CONNECT_REQ",
+       "Connect from extended advertising",
+       "Bluetooth 5: connect on a secondary channel, answered by AUX_CONNECT_RSP"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "What your Android code sees"
+    },
+    {
+     "type": "text",
+     "text": "When you call `connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)`, the Bluetooth process starts an initiator for that address, waits for an advertisement, sends `CONNECT_IND` and waits for the link to come up. Only then does `onConnectionStateChange(gatt, status, newState)` fire. A **direct** connection (`autoConnect = false`) gives up after roughly 30 seconds on AOSP builds. `autoConnect = true` waits in the background indefinitely. Module 7 covers that choice in depth. For now, notice that **`status` and `newState` are two different things**: always check both."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Watching a connection being born",
+     "code": "val callback = object : BluetoothGattCallback() {\n    override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {\n        Log.d(\"BLE\", \"status=$status newState=$newState\")\n        when {\n            status == BluetoothGatt.GATT_SUCCESS &&\n                newState == BluetoothProfile.STATE_CONNECTED -> {\n                // Link is up; next step is service discovery (module 4)\n                gatt.discoverServices()\n            }\n            else -> gatt.close() // failed or dropped: free the client\n        }\n    }\n}\n\n// Requires BLUETOOTH_CONNECT on API 31+\nval gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)",
+     "caption": "Simplified on purpose. Module 7 adds queuing, timeouts and reconnection."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b03-l1-c1",
+      "type": "single",
+      "question": "Your peripheral's firmware log shows it received a `CONNECT_IND`, but the phone reports `status=62` a moment later. What is the most likely story?",
+      "options": [
+       "The phone rejected the peripheral's security keys",
+       "The peripheral never managed to exchange a packet in the first connection events, so the connection failed to be established",
+       "The phone's app called `disconnect()` too early",
+       "The peripheral's advertising payload was larger than 31 bytes"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "62 is `0x3E`, *Connection Failed to be Established*. The `CONNECT_IND` went out, but the first six connection events didn't produce a successful exchange. Common causes are clock and timing problems on the peripheral, a radio that's busy elsewhere, or a marginal RF environment. Security problems surface later, during pairing or encryption (module 5). An app-side `disconnect()` gives a local-termination status instead. Advertising payload size has nothing to do with it."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Rebuild the handshake",
+     "prompt": "Put the moments of a BLE connection's birth in order.",
+     "items": [
+      "Peripheral sends a connectable advertisement on an advertising channel",
+      "Initiator replies 150 µs later with CONNECT_IND on the same channel",
+      "Both radios move to the data channels and wait for the transmit window",
+      "Central sends the first packet, which sets the first anchor point",
+      "Peripheral answers and the connection is established",
+      "Both sleep, hop to the next channel and meet again one interval later"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "BLE puts the central in charge of all timing: it picks the interval, starts every connection event and decides the channel map. Why is that a smart design for a coin-cell sensor talking to a phone?",
+     "answer": "The expensive jobs, scanning, keeping accurate time and deciding what happens when, all sit on the phone, which has a big battery and a good clock. The sensor only has to wake at a known moment, listen briefly, answer, and sleep again. It never has to scan or arbitrate. That asymmetry is the reason a peripheral can live for years on a coin cell. The price is that the peripheral has little control: it can *ask* for different parameters (lesson 2) but the central decides."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**It never got past the connect request**' means the `CONNECT_IND` went out but the link never came up, so look for 62/0x3E. '**What's the interval?**' is the first question a firmware engineer asks about any BLE complaint. '**Check the anchor points in the sniffer**' means look at event timing in a Wireshark/nRF Sniffer trace (module 12). '**It's a 32k crystal issue**' blames clock drift for missed events. You'll also hear people say '**the link**' for the connection and '**the conn event**' for a connection event."
+    },
+    {
+     "type": "flashcards",
+     "title": "Lock in the vocabulary",
+     "cards": [
+      {
+       "front": "Initiator",
+       "back": "A device that's trying to connect: it listens for a specific advertiser and sends CONNECT_IND. It becomes the central."
+      },
+      {
+       "front": "CONNECT_IND",
+       "back": "The one-shot link-layer packet that creates a connection and carries all its parameters. Formerly CONNECT_REQ."
+      },
+      {
+       "front": "Access Address",
+       "back": "A random 32-bit identifier that marks every packet of one connection."
+      },
+      {
+       "front": "Connection event",
+       "back": "A short burst in which central and peripheral exchange packets. One per connection interval."
+      },
+      {
+       "front": "Anchor point",
+       "back": "The start of a connection event: the central's first transmission."
+      },
+      {
+       "front": "Window widening",
+       "back": "The peripheral waking early to absorb clock drift. It costs current."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "A connection is born when an initiator answers a connectable advertisement with **CONNECT_IND**, 150 µs later on the same channel.",
+      "CONNECT_IND carries the access address, interval, latency, supervision timeout, channel map and hop. Nobody acknowledges it.",
+      "The link only exists once the first connection events succeed. Six silent events → `0x3E` (Android status 62).",
+      "Devices meet in **connection events** at **anchor points**, one per interval, hopping to a new data channel each time.",
+      "The link layer ACKs and retransmits every packet. Data loss usually happens in buffers or disconnects, not on air.",
+      "The central owns the timetable, so the peripheral can sleep almost all the time."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Initiator",
+     "definition": "A device in the process of connecting: it scans for one target advertiser and sends the CONNECT_IND. Once connected, it is the central."
+    },
+    {
+     "term": "CONNECT_IND",
+     "definition": "The link-layer PDU, sent on an advertising channel, that creates a connection and defines its parameters. Older name: CONNECT_REQ."
+    },
+    {
+     "term": "Access Address",
+     "definition": "A 32-bit value chosen by the central that identifies every packet belonging to one connection."
+    },
+    {
+     "term": "Connection event",
+     "definition": "A period in which central and peripheral exchange one or more packets. Events repeat every connection interval."
+    },
+    {
+     "term": "Anchor point",
+     "definition": "The start of a connection event, defined by the central's first packet. It is the reference both sides time against."
+    },
+    {
+     "term": "Transmit window",
+     "definition": "The time window after CONNECT_IND in which the central sends the first packet of the connection."
+    },
+    {
+     "term": "Channel Selection Algorithm",
+     "definition": "The rule (#1 from BT 4.0, #2 from BT 5.0) both sides use to compute the data channel for each connection event."
+    },
+    {
+     "term": "SN / NESN",
+     "definition": "One-bit sequence and next-expected-sequence counters in every link-layer packet. They give acknowledgements and retransmission."
+    },
+    {
+     "term": "Window widening",
+     "definition": "Extra listening time the peripheral adds around the expected anchor point to absorb sleep-clock drift."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Bluetooth LE Fundamentals, Lesson 3: Bluetooth LE connections",
+     "url": "https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-3-bluetooth-le-connections/",
+     "kind": "course",
+     "source": "Nordic DevAcademy",
+     "minutes": 60,
+     "note": "Free course lesson on the connection process and parameters, with hands-on exercises on an nRF board."
+    },
+    {
+     "title": "Bluetooth Low Energy (BLE) Connection Intervals and Events",
+     "url": "https://novelbits.io/ble-connection-intervals/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 15,
+     "note": "Clear walkthrough of connection events, anchor points and intervals with timing diagrams."
+    },
+    {
+     "title": "Understanding BLE Connections: Advertising, Scanning and Connection Parameters",
+     "url": "https://punchthrough.com/ble-connection-parameters-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 20,
+     "note": "Practical, app-developer view of how devices find each other and connect, and what the parameters cost."
+    },
+    {
+     "title": "Bluetooth Low Energy: A Primer",
+     "url": "https://interrupt.memfault.com/blog/bluetooth-low-energy-a-primer",
+     "kind": "article",
+     "source": "Memfault Interrupt",
+     "minutes": 25,
+     "note": "Firmware-engineer-friendly tour of the link layer, including packets, events and the stack."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b03-l1-q1",
+     "type": "single",
+     "question": "Which device decides the connection interval written into `CONNECT_IND`?",
+     "options": [
+      "The peripheral, based on its advertising interval",
+      "The central (initiator), though the peripheral can later ask for changes",
+      "Both devices negotiate it in a two-way handshake before CONNECT_IND",
+      "The Bluetooth SIG fixes it at 30 ms"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The initiator, which becomes the central, writes all parameters into CONNECT_IND. There's no negotiation beforehand: the peripheral can only request updates once connected (lesson 2). The advertising interval has nothing to do with the connection interval, and the spec allows a whole range of values (7.5 ms to 4 s)."
+    },
+    {
+     "id": "b03-l1-q2",
+     "type": "single",
+     "question": "A colleague says, 'BLE drops packets all the time, so our notifications get lost on air.' What's the most accurate response?",
+     "options": [
+      "True: BLE is a fire-and-forget radio protocol",
+      "Partly true: notifications are acknowledged only if you use indications",
+      "Mostly false: the link layer ACKs and retransmits every packet, so loss usually comes from overflowing buffers or a disconnect",
+      "True, but only on the 2M PHY"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Every link-layer packet is acknowledged with the SN/NESN bits and retransmitted until it gets through or the link dies. Notifications lack an *application-level* acknowledgement (module 4), but they're still reliable at the link layer. Real-world loss happens when a stack's queue overflows or the connection drops mid-stream. The PHY doesn't change this."
+    },
+    {
+     "id": "b03-l1-q3",
+     "type": "single",
+     "question": "What is an anchor point?",
+     "options": [
+      "The channel where advertising happens",
+      "The start of a connection event, marked by the central's first packet, which repeats every connection interval",
+      "The handle of the first attribute in the GATT table",
+      "The moment the peripheral sends its last advertisement"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The anchor point is the timing reference of each connection event: the central transmits first, and both sides schedule the next event one interval later. It has nothing to do with GATT handles or advertising channels."
+    },
+    {
+     "id": "b03-l1-q4",
+     "type": "single",
+     "question": "Why does a peripheral with a poor-accuracy 32 kHz sleep clock tend to use more energy while connected?",
+     "options": [
+      "It must send larger packets",
+      "It has to wake earlier and listen longer around each anchor point (window widening) to absorb clock drift",
+      "It has to advertise during the connection",
+      "It must re-send CONNECT_IND every interval"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The less accurate the clocks, the bigger the uncertainty about when the next anchor point will arrive. So the receiver is switched on earlier and kept on longer. Packet size, advertising and CONNECT_IND aren't affected by clock accuracy in this way, and CONNECT_IND is only sent once."
+    },
+    {
+     "id": "b03-l1-q5",
+     "type": "single",
+     "question": "`onConnectionStateChange` fires with `status=0` and `newState=STATE_CONNECTED`. Which statement is true?",
+     "options": [
+      "The link is up; service discovery hasn't happened yet",
+      "The device is bonded and encrypted",
+      "All characteristics have been discovered",
+      "The MTU has been negotiated to 517"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "STATE_CONNECTED only means the link-layer connection exists. You still have to call `discoverServices()` before using GATT (module 4). Bonding, encryption and MTU are separate procedures that may or may not happen afterwards (lesson 3 and module 5)."
+    }
+   ]
+  },
+  {
+   "id": "b03-l2",
+   "title": "Connection parameters: interval, latency, timeout",
+   "subtitle": "Three numbers that decide battery life, responsiveness and how fast a dead link is noticed, and the politics of who gets to set them.",
+   "minutes": 30,
+   "objectives": [
+    "Explain connection interval, peripheral latency and supervision timeout, with their legal ranges",
+    "Predict how changing each parameter affects battery, latency and throughput",
+    "Describe how a peripheral requests new parameters and how the central applies them",
+    "Use Android's `requestConnectionPriority()` sensibly and know its limits"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Two products share the same chip and the same firmware. One runs a year on a coin cell and the other is flat in nine days. The difference? Three numbers in the connection: **interval**, **peripheral latency** and **supervision timeout**.\n\nThey also decide how snappy your app feels, how fast a firmware update runs and how long a user waits before the app notices the device has gone. Get comfortable with them and you can hold your own in any firmware design review."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "The manager's check-in meetings",
+     "text": "Picture a manager (the central) and a remote employee (the peripheral).\n\n**Interval**: how often the check-in call is scheduled, say every 50 ms.\n**Peripheral latency**: permission for the employee to skip up to N calls when they have nothing to report. The manager still dials in every time, so if the employee *does* have news, they can join the next call.\n**Supervision timeout**: how long the manager waits without hearing anything at all before declaring the employee missing and cancelling the meeting series."
+    },
+    {
+     "type": "heading",
+     "text": "The three parameters"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Parameter",
+      "Range (Core spec)",
+      "Units",
+      "Bigger value means"
+     ],
+     "rows": [
+      [
+       "Connection interval",
+       "7.5 ms – 4 s",
+       "1.25 ms steps",
+       "Less power, higher latency, lower throughput"
+      ],
+      [
+       "Peripheral latency",
+       "0 – 499 events",
+       "Connection events",
+       "Peripheral can sleep longer when idle, while central-to-peripheral messages may wait longer"
+      ],
+      [
+       "Supervision timeout",
+       "100 ms – 32 s",
+       "10 ms steps",
+       "Slower detection of a lost link, but more tolerance of interference"
+      ]
+     ]
+    },
+    {
+     "type": "text",
+     "text": "The parameters aren't independent. The supervision timeout must be longer than **(1 + latency) × interval × 2**. Otherwise a peripheral legally skipping events could look 'dead'. For example, with a 100 ms interval and latency 4, the peripheral can be silent for 500 ms, so the timeout must exceed 1 s.\n\nPeripheral latency is a one-way deal. The **peripheral** may skip events when it has nothing to send, but the central must still show up at every anchor point. That's how the peripheral can wake up and send urgent data on the next event without waiting."
+    },
+    {
+     "type": "linechart",
+     "title": "How interval and latency shape a peripheral's average current (illustrative)",
+     "caption": "Shape, not datasheet values: average current falls steeply as the interval grows, then flattens as sleep current dominates. Peripheral latency gives a similar saving while keeping a short interval available for urgent data.",
+     "xLabel": "Connection interval (ms)",
+     "yLabel": "Average current (µA)",
+     "series": [
+      {
+       "name": "Latency 0",
+       "points": [
+        [
+         7.5,
+         620
+        ],
+        [
+         15,
+         315
+        ],
+        [
+         30,
+         160
+        ],
+        [
+         50,
+         98
+        ],
+        [
+         100,
+         50
+        ],
+        [
+         250,
+         22
+        ],
+        [
+         500,
+         12
+        ],
+        [
+         1000,
+         7
+        ]
+       ]
+      },
+      {
+       "name": "Latency 4",
+       "points": [
+        [
+         7.5,
+         128
+        ],
+        [
+         15,
+         66
+        ],
+        [
+         30,
+         35
+        ],
+        [
+         50,
+         22
+        ],
+        [
+         100,
+         13
+        ],
+        [
+         250,
+         7
+        ],
+        [
+         500,
+         5
+        ],
+        [
+         1000,
+         4
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Bluetooth 6.2 goes much shorter",
+     "text": "For most of BLE's history 7.5 ms was the floor. **Bluetooth Core 6.2 (2025)** adds *Shorter Connection Intervals*, down to **375 µs** in 125 µs steps, aimed at gaming mice, keyboards and audio-adjacent HID. It's opt-in: both sides must support it, connections still start at 7.5 ms or more and then switch over, and it relies on *connection subrating* (Bluetooth 5.3). Don't expect phones to offer it widely yet, but you'll hear it in roadmap meetings."
+    },
+    {
+     "type": "heading",
+     "text": "Who decides, and how to negotiate"
+    },
+    {
+     "type": "text",
+     "text": "The **central always decides**. It puts the first values in `CONNECT_IND` and is the only side that can change them on air, using the `LL_CONNECTION_UPDATE_IND` control PDU. That PDU names an **instant**, a future connection event counter, at which both sides switch to the new values together.\n\nThe peripheral can only **ask**, in three ways: an **L2CAP Connection Parameter Update Request** (the original Bluetooth 4.0 method), the link-layer **Connection Parameters Request procedure** (`LL_CONNECTION_PARAM_REQ`, Bluetooth 4.1+), or by publishing its wishes in the **Peripheral Preferred Connection Parameters** characteristic (`0x2A04`) in the GAP service. Phones generally ignore the last one."
+    },
+    {
+     "type": "diagram",
+     "kind": "flow",
+     "title": "How a parameter update happens",
+     "caption": "The peripheral proposes a range and the central picks values (or refuses). Both switch at the same agreed instant, so they never fall out of step.",
+     "items": [
+      {
+       "label": "Peripheral asks",
+       "sub": "L2CAP request or LL_CONNECTION_PARAM_REQ"
+      },
+      {
+       "label": "Central host decides",
+       "sub": "accept, adjust or reject"
+      },
+      {
+       "label": "LL_CONNECTION_UPDATE_IND",
+       "sub": "new values + an instant"
+      },
+      {
+       "label": "Instant arrives",
+       "sub": "both switch on the same event"
+      },
+      {
+       "label": "New timetable",
+       "sub": "interval / latency / timeout"
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Phones have opinions",
+     "text": "A peripheral asking for a 7.5 ms interval with latency 0 won't necessarily get it. Phone stacks clamp requests to their own policies, and they're juggling Wi-Fi, audio and other links (lesson 6). Apple publishes explicit rules in its *Accessory Design Guidelines*: for example, the interval should be at least 15 ms, the supervision timeout between 2 and 6 s, and `Interval Max × (Latency + 1) × 3 < Timeout`. Requests that break the rules may be rejected. Firmware that follows Apple's rules usually works on Android too, which is why many teams design to them."
+    },
+    {
+     "type": "heading",
+     "text": "Android: you ask for a priority, not numbers"
+    },
+    {
+     "type": "text",
+     "text": "Android apps can't set exact values. Instead, `BluetoothGatt.requestConnectionPriority(priority)` lets you ask for one of a few presets, and the stack chooses the numbers. The ranges below are the commonly cited AOSP defaults, and OEMs may change them. **BALANCED** is the default when you ask for nothing, and the docs describe it as the SIG-recommended parameters."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Constant",
+      "Typical AOSP interval",
+      "Use it for"
+     ],
+     "rows": [
+      [
+       "CONNECTION_PRIORITY_HIGH",
+       "≈ 11.25–15 ms",
+       "Short bursts: firmware update, log download, initial sync"
+      ],
+      [
+       "CONNECTION_PRIORITY_BALANCED",
+       "≈ 30–50 ms",
+       "Default for normal interaction"
+      ],
+      [
+       "CONNECTION_PRIORITY_LOW_POWER",
+       "≈ 100–125 ms",
+       "Long idle connections where latency doesn't matter"
+      ],
+      [
+       "CONNECTION_PRIORITY_DCK",
+       "Lower latency than BALANCED",
+       "Digital car key use cases only (newer API levels)"
+      ]
+     ]
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Speed up for a transfer, then calm down",
+     "code": "suspend fun BleDevice.downloadLogs() {\n    gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)\n    try {\n        transferAllChunks()          // your queued GATT operations\n    } finally {\n        // The docs ask you to return to BALANCED when done\n        gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED)\n    }\n}",
+     "caption": "The call returns a boolean meaning 'request accepted for processing', not 'parameters applied'. The peripheral can also push its own update afterwards."
+    },
+    {
+     "type": "text",
+     "text": "Two more details matter in practice. First, the *peripheral* can still request an update after you've set a priority, and the latest negotiation wins. Many 'my HIGH priority didn't work' stories are really firmware asking for 100 ms a second later. Second, recent Android versions also expose `requestSubrateMode()` for Bluetooth 5.3 **connection subrating**, which lets a link drop to a slow rhythm while idle and return to a fast one instantly without a full renegotiation. Module 7 covers the Android side in depth."
+    },
+    {
+     "type": "compare",
+     "left": {
+      "title": "Short interval (7.5–15 ms)",
+      "points": [
+       "Low latency: commands land within a few ms",
+       "High throughput: many events per second",
+       "More radio wake-ups: higher current on both sides",
+       "Harder for the phone to schedule alongside other links"
+      ]
+     },
+     "right": {
+      "title": "Long interval (100 ms – 1 s+)",
+      "points": [
+       "Commands can wait up to one interval",
+       "Low throughput",
+       "Tiny average current: years on a coin cell",
+       "Easy to schedule; fine for idle sensors"
+      ]
+     }
+    },
+    {
+     "type": "match",
+     "title": "Which knob does that?",
+     "pairs": [
+      {
+       "left": "Device must react to app commands within 20 ms",
+       "right": "Short connection interval"
+      },
+      {
+       "left": "Sensor is idle 99% of the time but must send alarms fast",
+       "right": "Peripheral latency"
+      },
+      {
+       "left": "App must notice the device left within 2 s",
+       "right": "Supervision timeout"
+      },
+      {
+       "left": "Firmware wants slower intervals after setup",
+       "right": "Connection Parameter Update Request"
+      },
+      {
+       "left": "App does a big download right now",
+       "right": "requestConnectionPriority(HIGH)"
+      }
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b03-l2-c1",
+      "type": "single",
+      "question": "Firmware proposes interval 100 ms, peripheral latency 9 and supervision timeout 1.5 s. What's wrong?",
+      "options": [
+       "Nothing, it's valid",
+       "The interval is too long for BLE",
+       "The timeout must exceed (1 + 9) × 100 ms × 2 = 2 s, so 1.5 s is invalid",
+       "Peripheral latency can't exceed 4"
+      ],
+      "answer": [
+       2
+      ],
+      "explanation": "With latency 9 the peripheral may stay silent for 10 intervals (1 s), and the rule requires the timeout to be more than twice that: over 2 s. A 100 ms interval is perfectly legal (the range runs up to 4 s), and latency can go up to 499."
+     }
+    },
+    {
+     "type": "reflect",
+     "prompt": "You're designing a smart door lock: it sits idle for hours, but when a user taps 'Unlock' the bolt must move within about 300 ms. Which parameters would you propose, and why?",
+     "answer": "One good answer is a moderate interval (say 30–45 ms) with a modest **peripheral latency** (say 4–5) and a supervision timeout of a few seconds that satisfies the rule. While idle, the lock skips most events and saves battery. But latency cuts both ways: a command *to* the lock can wait until the lock next listens, up to (latency + 1) × interval. With 40 ms and latency 5 that's 240 ms, which is inside the 300 ms budget. Firmware can also set latency to 0 while a phone is actively in the 'unlock' screen. A very long interval (1 s) would save more energy but make unlock feel sluggish. 7.5 ms with no latency would feel instant but drain the battery. Many locks also drop the connection entirely when idle and rely on fast advertising to reconnect. Both designs are legitimate trade-offs."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**Bump the connection interval**' usually means make it *longer* to save power. 'Drop it' or 'tighten it' means shorter. '**Slave latency**' still appears in older SDKs and datasheets. '**The phone rejected our conn param update**' is a classic firmware complaint, and the answer is usually 'follow Apple's rules'. '**Supervision timeout fired**' means the link was declared lost (lesson 5). '**Go HIGH for DFU, back to BALANCED after**' is standard Android advice."
+    },
+    {
+     "type": "flashcards",
+     "title": "Flash the parameters",
+     "cards": [
+      {
+       "front": "Connection interval",
+       "back": "Time between anchor points. 7.5 ms – 4 s in 1.25 ms steps (shorter with BT 6.2 SCI)."
+      },
+      {
+       "front": "Peripheral latency",
+       "back": "Number of connection events the peripheral may skip when idle. 0–499."
+      },
+      {
+       "front": "Supervision timeout",
+       "back": "Silence allowed before the link is declared lost. 100 ms – 32 s; must exceed (1 + latency) × interval × 2."
+      },
+      {
+       "front": "LL_CONNECTION_UPDATE_IND",
+       "back": "The central's link-layer command that applies new parameters at an agreed instant."
+      },
+      {
+       "front": "Instant",
+       "back": "The future connection event counter at which both sides switch to new parameters."
+      },
+      {
+       "front": "requestConnectionPriority()",
+       "back": "Android's coarse knob: HIGH, BALANCED, LOW_POWER (and DCK). The stack picks the actual numbers."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Interval** sets the rhythm. **Latency** lets the peripheral skip idle events. **Timeout** says how long silence is tolerated.",
+      "Rule of thumb: timeout > (1 + latency) × interval × 2.",
+      "The central decides and applies changes at an **instant**. The peripheral can only request them (L2CAP or LL procedure, or PPCP).",
+      "Phones clamp requests. Apple's design guidelines are the de facto compatibility target.",
+      "On Android, use `requestConnectionPriority(HIGH)` for bursts and return to BALANCED afterwards.",
+      "Bluetooth 6.2 Shorter Connection Intervals (down to 375 µs) is coming, but it's opt-in and not on phones yet."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Connection interval",
+     "definition": "Time between two consecutive connection events (anchor points). 7.5 ms to 4 s in 1.25 ms steps in classic BLE."
+    },
+    {
+     "term": "Peripheral latency",
+     "definition": "How many consecutive connection events the peripheral may skip when it has no data. Formerly 'slave latency'."
+    },
+    {
+     "term": "Supervision timeout",
+     "definition": "Maximum time without a valid packet before a connection is considered lost (reason 0x08)."
+    },
+    {
+     "term": "Connection Parameter Update Request",
+     "definition": "An L2CAP signalling message a peripheral uses to ask the central for new connection parameters."
+    },
+    {
+     "term": "LL_CONNECTION_PARAM_REQ",
+     "definition": "Link-layer procedure (Bluetooth 4.1+) for requesting new connection parameters, usable by either side."
+    },
+    {
+     "term": "Instant",
+     "definition": "A connection event counter value at which a link-layer change (such as new parameters) takes effect on both sides."
+    },
+    {
+     "term": "PPCP",
+     "definition": "Peripheral Preferred Connection Parameters characteristic (0x2A04) in the GAP service. Phones generally ignore it."
+    },
+    {
+     "term": "Connection subrating",
+     "definition": "Bluetooth 5.3 feature that lets a connection use only every Nth event while idle and return to full rate quickly."
+    },
+    {
+     "term": "Shorter Connection Intervals (SCI)",
+     "definition": "Bluetooth 6.2 feature allowing intervals down to 375 µs between devices that both support it."
+    }
+   ],
+   "resources": [
+    {
+     "title": "How To Optimize BLE Connection Parameters",
+     "url": "https://punchthrough.com/ble-connection-parameters-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 20,
+     "note": "Trade-offs between advertising, scanning and connection parameters from a product team's point of view."
+    },
+    {
+     "title": "Using the correct Bluetooth LE Advertising and Connection Parameters for a stable connection (QA1931)",
+     "url": "https://developer.apple.com/library/archive/qa/qa1931/_index.html",
+     "kind": "docs",
+     "source": "Apple",
+     "minutes": 10,
+     "note": "Apple's parameter rules for accessories. Older note, but the rules shape firmware that works on both platforms."
+    },
+    {
+     "title": "BluetoothGatt API reference",
+     "url": "https://developer.android.com/reference/android/bluetooth/BluetoothGatt",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 15,
+     "note": "Official docs for requestConnectionPriority, the priority constants and requestSubrateMode."
+    },
+    {
+     "title": "Bluetooth LE Shorter Connection Intervals: hands-on with nRF54L15",
+     "url": "https://novelbits.io/ble-shorter-connection-intervals-hands-on-nrf54l15/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 20,
+     "note": "Practical look at the Bluetooth 6.2 sub-millisecond intervals and their requirements."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b03-l2-q1",
+     "type": "single",
+     "question": "Your peripheral uses interval 50 ms and peripheral latency 10. The app writes a command to it. What is the worst-case delay before the command reaches the peripheral at the link layer (ignoring retransmissions)?",
+     "options": [
+      "About 550 ms, because the peripheral may skip 10 events",
+      "About 50 ms, because the central still transmits at every anchor point and latency only lets the peripheral skip listening when idle",
+      "About 5 s",
+      "Zero, writes bypass connection events"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Careful, this one is subtle. Peripheral latency lets the peripheral skip *listening* too, so a packet the central sends during skipped events isn't received until the peripheral next wakes, up to (latency + 1) × interval ≈ 550 ms. What latency guarantees is that the *peripheral* can transmit on any event if it has data. That's why latency suits devices that mostly send (sensors with alarms), and why it can hurt the responsiveness of commands sent *to* the device. Firmware can also choose to wake early when it expects traffic."
+    },
+    {
+     "id": "b03-l2-q2",
+     "type": "single",
+     "question": "Who can send `LL_CONNECTION_UPDATE_IND` to actually change the connection parameters?",
+     "options": [
+      "Either device at any time",
+      "Only the peripheral",
+      "Only the central",
+      "Only the GATT server"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Only the central applies new parameters, using LL_CONNECTION_UPDATE_IND with an instant. The peripheral can *request* changes, but the central decides. GATT server and client roles are independent of central/peripheral (module 1), so 'GATT server' is a distractor."
+    },
+    {
+     "id": "b03-l2-q3",
+     "type": "single",
+     "question": "Your Android app calls `requestConnectionPriority(CONNECTION_PRIORITY_HIGH)`, but a sniffer shows the interval back at 100 ms a second later. What is the most likely explanation?",
+     "options": [
+      "Android ignores the call on all devices",
+      "The peripheral's firmware sent its own connection parameter update request afterwards, and the central accepted it",
+      "HIGH priority only applies to Classic Bluetooth",
+      "The call requires root"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Parameter changes are 'last negotiation wins'. Firmware that requests slow parameters after connecting, often from an SDK default, quietly undoes the app's request. Android doesn't ignore the call, and it's for LE connections and needs no special privileges."
+    },
+    {
+     "id": "b03-l2-q4",
+     "type": "multi",
+     "question": "Which two statements about supervision timeout are correct?",
+     "options": [
+      "It must be longer than (1 + peripheral latency) × interval × 2",
+      "It's how long the central waits for a GATT response before failing",
+      "A longer timeout tolerates brief interference but detects a real link loss more slowly",
+      "It can be at most 4 s"
+     ],
+     "answer": [
+      0,
+      2
+     ],
+     "explanation": "The timeout is about link-layer silence, not GATT operations (ATT has its own 30 s transaction timeout, module 4). Its range is 100 ms to 32 s. The trade-off is resilience versus how fast the app learns the device is gone."
+    },
+    {
+     "id": "b03-l2-q5",
+     "type": "single",
+     "question": "Why do many firmware teams design their connection parameters around Apple's accessory guidelines even for Android-first products?",
+     "options": [
+      "Android uses Apple's Bluetooth stack",
+      "The Bluetooth SIG requires it for qualification",
+      "iOS is stricter, so parameters that satisfy Apple's rules tend to be accepted on both platforms",
+      "Apple's rules give the highest throughput"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Apple publishes explicit constraints (for example interval ≥ 15 ms and timeout 2–6 s) and may reject requests that break them. Android stacks are generally more lenient, so the stricter rule set is the safe common ground. It isn't a SIG qualification requirement, Android has its own stack, and the rules aren't about maximising throughput."
+    }
+   ]
+  },
+  {
+   "id": "b03-l3",
+   "title": "ATT MTU and Data Length Extension",
+   "subtitle": "Why '20 bytes' became a BLE legend, and why the two 'packet size' knobs live in different layers.",
+   "minutes": 30,
+   "objectives": [
+    "Explain the default 23-byte ATT MTU and where the famous 20-byte payload comes from",
+    "Describe the MTU exchange and Data Length Extension (DLE), and which layer each belongs to",
+    "Calculate how an ATT packet is split into link-layer packets for a given MTU and DLE",
+    "Know Android's `requestMtu()` behaviour, including the Android 14 change to 517"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Ask anyone who built a BLE app around 2015 and they'll tell you: 'You can only send 20 bytes at a time.' Whole protocols were designed around that limit, with tiny chunks and elaborate reassembly.\n\nThe limit was never really '20 bytes'. It came from two *separate* defaults in two *different* layers: the ATT MTU (23 bytes) and the link-layer payload (27 bytes). Today both can be raised, but they're raised by different procedures, by different parts of the stack, and they can disagree. Understanding the difference is the key to both throughput (lesson 4) and some nasty interoperability bugs."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Letters and delivery vans",
+     "text": "The **ATT MTU** is the biggest *letter* the two sides agree to write to each other. The **link-layer payload** (what DLE raises) is how much fits in each *delivery van*.\n\nA long letter can still be sent in small vans: the post office (L2CAP) cuts it into pieces and reassembles it at the other end. Bigger vans with short letters waste space. You get the best results when one letter fills exactly one van."
+    },
+    {
+     "type": "heading",
+     "text": "The layers, and where the bytes go"
+    },
+    {
+     "type": "diagram",
+     "kind": "stack",
+     "title": "How an ATT payload is wrapped on its way to the antenna",
+     "caption": "Each layer adds a header. Encryption adds a 4-byte MIC to the link-layer payload. Lesson 3 of module 1 introduced these layers.",
+     "items": [
+      {
+       "label": "ATT PDU",
+       "sub": "opcode 1 B + handle 2 B + value"
+      },
+      {
+       "label": "L2CAP",
+       "sub": "+ 4 B header (length + channel ID)"
+      },
+      {
+       "label": "Link Layer PDU",
+       "sub": "+ 2 B header; payload 27 B, or 251 (DLE)"
+      },
+      {
+       "label": "Air packet",
+       "sub": "+ preamble, access address, CRC"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "**ATT MTU** (Maximum Transmission Unit) is the largest ATT packet the two devices agree to handle. The default and minimum is **23 bytes**. A notification or write carries a 1-byte opcode and a 2-byte handle, leaving **23 − 3 = 20 bytes** of your data. That's the legend.\n\nThe **link-layer payload** in Bluetooth 4.0/4.1 was at most **27 bytes**. Take away the 4-byte L2CAP header and you have exactly 23 bytes, one default ATT packet. The two defaults were designed to fit together perfectly."
+    },
+    {
+     "type": "heading",
+     "text": "Raising the ATT MTU: the exchange"
+    },
+    {
+     "type": "text",
+     "text": "The GATT **client** starts an *Exchange MTU* procedure by sending its receive MTU. The server replies with its own, and both use the **smaller** of the two. It can happen only **once per connection**, and only the client can start it. Bigger MTUs cost the peripheral RAM for buffers, so firmware picks a value it can afford. 247 is very common (you'll see why below), and 517 is the maximum phones ask for.\n\nWhy 517? The largest attribute value allowed is 512 bytes, and the biggest ATT header that wraps a full value (a Prepare Write: opcode + handle + offset) is 5 bytes. 512 + 5 = 517."
+    },
+    {
+     "type": "heading",
+     "text": "Raising the link-layer payload: Data Length Extension"
+    },
+    {
+     "type": "text",
+     "text": "**Data Length Extension (DLE)**, added in **Bluetooth 4.2**, lets the two *controllers* agree on link-layer payloads up to **251 bytes**, using `LL_LENGTH_REQ` / `LL_LENGTH_RSP`. Each direction is negotiated separately, both in bytes (`maxTxOctets`) and in air time (`maxTxTime`).\n\nDLE is a link-layer feature, so it's invisible to GATT. There's **no public Android API** for it. On modern phones the stack and controller negotiate it automatically when the peripheral supports it. On the firmware side it's usually a config flag plus enough buffer memory. When a firmware engineer says '**DLE is off**', they mean every link-layer packet is still capped at 27 bytes, whatever the MTU."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "ATT MTU",
+      "LL payload (DLE)",
+      "L2CAP frame (MTU + 4)",
+      "Link-layer packets per full ATT PDU",
+      "Comment"
+     ],
+     "rows": [
+      [
+       "23",
+       "27 (no DLE)",
+       "27",
+       "1",
+       "The classic 20-byte world"
+      ],
+      [
+       "247",
+       "27 (no DLE)",
+       "251",
+       "10",
+       "Big MTU, small vans: fragmentation overhead"
+      ],
+      [
+       "247",
+       "251",
+       "251",
+       "1",
+       "The sweet spot: one ATT PDU = one LL packet"
+      ],
+      [
+       "517",
+       "251",
+       "521",
+       "3 (251 + 251 + 19)",
+       "Fine, but the last packet is mostly empty"
+      ],
+      [
+       "185",
+       "251",
+       "189",
+       "1",
+       "A typical iPhone MTU fits in one packet"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "insight",
+     "title": "Why 247 is a magic number",
+     "text": "251 (max DLE payload) − 4 (L2CAP header) = **247**. With MTU 247, one full ATT packet travels in exactly one link-layer packet. Your app payload per write or notification is then 247 − 3 = **244 bytes**. That's why so many firmware SDKs default to MTU 247 and why '244-byte chunks' come up so often in DFU and streaming code."
+    },
+    {
+     "type": "barchart",
+     "title": "Application bytes per write or notification",
+     "caption": "What fits in a single ATT write command or notification for common MTU values (MTU − 3).",
+     "bars": [
+      {
+       "label": "MTU 23",
+       "value": 20
+      },
+      {
+       "label": "MTU 185",
+       "value": 182
+      },
+      {
+       "label": "MTU 247",
+       "value": 244
+      },
+      {
+       "label": "MTU 517",
+       "value": 514
+      }
+     ],
+     "unit": "bytes"
+    },
+    {
+     "type": "heading",
+     "text": "Android and iOS behaviour"
+    },
+    {
+     "type": "text",
+     "text": "On Android you call `gatt.requestMtu(517)` (or a smaller number), and the result arrives in `onMtuChanged(gatt, mtu, status)`. The `mtu` you get there is the **negotiated** value, which is what you must use for chunking.\n\n**Android 14 changed the rules.** When the first GATT client on a connection requests an MTU, the stack now asks for **517** whatever value you passed, and it ignores later requests on that connection. The negotiated MTU is still the minimum of 517 and the server's value, so correct firmware is fine. But firmware that *advertises* a big MTU and then can't handle full-size packets, or code that assumed 'I asked for 185 so I'll get 185', broke. Nordic's DevZone has several such reports from OTA update flows."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "Request, then trust only the callback",
+     "code": "// After onServicesDiscovered, as one operation in your queue (module 7)\ngatt.requestMtu(517)\n\noverride fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {\n    if (status == BluetoothGatt.GATT_SUCCESS) {\n        maxChunk = mtu - 3          // bytes per write command / notification\n    } else {\n        maxChunk = 20               // stay with the default 23-byte MTU\n    }\n    queue.next()\n}",
+     "caption": "Never hard-code the chunk size. Derive it from the negotiated MTU."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "What it looks like in logcat (illustrative)",
+     "code": "D/BluetoothGatt: configureMTU() - device: XX:XX:XX:XX:3A:7F mtu: 517\nD/BluetoothGatt: onConfigureMTU() - Device=XX:XX:XX:XX:3A:7F mtu=247 status=0",
+     "caption": "Asked for 517, the server supports 247, so the negotiated MTU is 247."
+    },
+    {
+     "type": "text",
+     "text": "iOS doesn't let you request an MTU at all. Core Bluetooth negotiates it automatically on connection, and you query `maximumWriteValueLength(for: .withoutResponse)` to learn how much fits. Many iPhones end up around 185, but don't hard-code that either. Module 9 compares the platforms."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Writes bigger than MTU − 3",
+     "text": "With a **write request** (`WRITE_TYPE_DEFAULT`), Android and iOS will quietly split values longer than MTU − 3 into a *long write* (Prepare Write + Execute Write, module 4), as long as the attribute is 512 bytes or less and the firmware supports queued writes. With a **write command** (no response) there's no such help: the value must fit in MTU − 3, and anything larger fails. If your 'big write works with response but not without', this is why."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b03-l3-c1",
+      "type": "single",
+      "question": "A peripheral supports DLE (251) and the negotiated ATT MTU is 23. What do you get?",
+      "options": [
+       "244-byte notifications",
+       "20-byte notifications, each in one link-layer packet that's mostly empty",
+       "Notifications fail because MTU and DLE disagree",
+       "DLE automatically raises the MTU to 247"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "DLE and MTU are independent. Without an MTU exchange, ATT payloads stay at 20 bytes. Bigger vans don't make bigger letters. Nothing fails, and neither procedure changes the other."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Which layer owns it?",
+     "pairs": [
+      {
+       "left": "ATT MTU",
+       "right": "Host: ATT / GATT"
+      },
+      {
+       "left": "Data Length Extension",
+       "right": "Controller: link layer"
+      },
+      {
+       "left": "Fragmentation of a big ATT PDU",
+       "right": "L2CAP"
+      },
+      {
+       "left": "requestMtu() / onMtuChanged()",
+       "right": "Android app API"
+      },
+      {
+       "left": "LL_LENGTH_REQ / LL_LENGTH_RSP",
+       "right": "Link-layer control PDUs"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your firmware colleague says: 'We enabled MTU 247 but throughput barely improved.' What's the first thing you'd check, and why?",
+     "answer": "Check whether **DLE** is actually active, using a sniffer, the controller logs or nRF Connect. With MTU 247 but no DLE, every 251-byte L2CAP frame is chopped into ten 27-byte link-layer packets, each with its own header, 150 µs gaps and acknowledgements. You've saved some ATT headers but you're still paying almost all the link-layer overhead. After that, check the connection interval and how many packets fit per event (lesson 4), and whether the app is using write commands or slow write requests."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**What MTU did we negotiate?**' is usually the first throughput question. '**DLE is off**' or '**we're stuck at 27-byte PDUs**' points to the link layer. '**244-byte chunks**' assumes MTU 247. '**Android 14 forces 517**' refers to the behaviour change above. '**ATT_MTU**' (with the underscore) is how the spec writes it. People often say just '**the MTU**' when they really mean the *payload* (MTU − 3), so ask which one they mean."
+    },
+    {
+     "type": "flashcards",
+     "title": "MTU and DLE in one breath",
+     "cards": [
+      {
+       "front": "ATT MTU",
+       "back": "Largest ATT packet both sides accept. Default 23; negotiated once per connection by the client; effective value = min(client, server)."
+      },
+      {
+       "front": "Payload per write or notification",
+       "back": "ATT MTU − 3 (opcode + handle). 20 bytes by default."
+      },
+      {
+       "front": "Data Length Extension",
+       "back": "Bluetooth 4.2 link-layer feature raising the LL payload from 27 up to 251 bytes. Negotiated by the controllers."
+      },
+      {
+       "front": "517",
+       "back": "The largest MTU phones ask for: 512-byte max attribute + 5-byte Prepare Write header. Android 14+ always asks for it."
+      },
+      {
+       "front": "247",
+       "back": "251 − 4: the MTU at which one ATT PDU fills exactly one DLE packet."
+      },
+      {
+       "front": "L2CAP fragmentation",
+       "back": "Splitting an ATT PDU bigger than the LL payload across several link-layer packets."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Two separate size limits: **ATT MTU** (host, default 23) and **LL payload** (controller, 27 → 251 with DLE).",
+      "App bytes per notification or write command = **MTU − 3**.",
+      "The client starts the MTU exchange once per connection, and both sides use the minimum value.",
+      "DLE is negotiated by the controllers with no Android API. MTU 247 + DLE 251 = one ATT PDU per LL packet.",
+      "Android 14+ requests 517 on the first `requestMtu()` and ignores later calls. Always chunk by the value from `onMtuChanged`.",
+      "iOS negotiates MTU automatically. Use `maximumWriteValueLength(for:)`."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "ATT MTU",
+     "definition": "Maximum size of an ATT PDU that client and server agree on. Default 23 bytes; raised with the Exchange MTU procedure."
+    },
+    {
+     "term": "Exchange MTU",
+     "definition": "The ATT procedure, started once by the client, in which both sides state their receive MTU. The smaller value applies."
+    },
+    {
+     "term": "Data Length Extension (DLE)",
+     "definition": "Bluetooth 4.2 feature that lets the link layer carry up to 251-byte payloads per packet instead of 27."
+    },
+    {
+     "term": "LL payload",
+     "definition": "The data part of a link-layer packet: 27 bytes by default, up to 251 with DLE (plus a 4-byte MIC when encrypted)."
+    },
+    {
+     "term": "L2CAP",
+     "definition": "The layer between ATT and the link layer that multiplexes channels and fragments or reassembles PDUs."
+    },
+    {
+     "term": "Fragmentation",
+     "definition": "Splitting one higher-layer PDU across multiple link-layer packets when it doesn't fit in one."
+    },
+    {
+     "term": "onMtuChanged",
+     "definition": "Android callback that reports the negotiated MTU after `requestMtu()`."
+    },
+    {
+     "term": "maximumWriteValueLength",
+     "definition": "iOS CBPeripheral method that returns how many bytes fit in a single write of a given type."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Maximizing BLE Throughput Part 2: Use Larger ATT MTU",
+     "url": "https://punchthrough.com/maximizing-ble-throughput-part-2-use-larger-att-mtu-2/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "Walks through the MTU exchange and why a larger MTU helps."
+    },
+    {
+     "title": "Maximizing BLE Throughput Part 3: Data Length Extension (DLE)",
+     "url": "https://punchthrough.com/maximizing-ble-throughput-part-3-data-length-extension-dle-2/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "Explains DLE and its interplay with MTU. The series notes that some phone-specific details are dated."
+    },
+    {
+     "title": "Android 14 behavior changes: all apps (MTU set to 517)",
+     "url": "https://developer.android.com/about/versions/14/behavior-changes-all",
+     "kind": "docs",
+     "source": "Android Developers",
+     "minutes": 10,
+     "note": "The official description of the Android 14 MTU change and Google's advice for firmware."
+    },
+    {
+     "title": "A Practical Guide to BLE Throughput",
+     "url": "https://interrupt.memfault.com/blog/ble-throughput-primer",
+     "kind": "article",
+     "source": "Memfault Interrupt",
+     "minutes": 30,
+     "note": "Packet-by-packet breakdown of every layer's overhead, including DLE."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b03-l3-q1",
+     "type": "single",
+     "question": "The phone asks for MTU 517, the peripheral replies 247. What is the maximum payload of one notification?",
+     "options": [
+      "514 bytes",
+      "247 bytes",
+      "244 bytes",
+      "20 bytes"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "The effective MTU is min(517, 247) = 247, and a notification spends 3 bytes on opcode and handle: 244 bytes of data. 514 assumes the phone's value wins. 247 forgets the header. 20 is the default with no exchange."
+    },
+    {
+     "id": "b03-l3-q2",
+     "type": "multi",
+     "question": "Which statements about Data Length Extension are correct?",
+     "options": [
+      "It was introduced in Bluetooth 4.2",
+      "It raises the link-layer payload from 27 up to 251 bytes",
+      "Android apps enable it by calling `requestMtu()`",
+      "It's negotiated by the controllers, independently of the ATT MTU"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "DLE is a 4.2 link-layer feature negotiated with LL_LENGTH_REQ/RSP. `requestMtu()` triggers the ATT MTU exchange, a different layer. Android has no public DLE API, because the stack and controller handle it."
+    },
+    {
+     "id": "b03-l3-q3",
+     "type": "single",
+     "question": "After upgrading to Android 14, a team's OTA update fails: they used to call `requestMtu(185)` and their firmware breaks on bigger packets, though it claims MTU 512. What happened?",
+     "options": [
+      "Android 14 disabled DLE",
+      "Android 14 now requests 517 on the first `requestMtu()`, so the negotiated MTU became min(517, 512) = 512, which the firmware can't really handle",
+      "Android 14 limits MTU to 23",
+      "OTA requires iOS"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Android 14 ignores the requested value and asks for 517. Because the firmware *claims* 512, the link now runs at 512 and exposes a firmware bug that the old 185 request hid. The fix is for the firmware to advertise only what it can handle (or for the app to cap its chunks below the firmware's real limit). DLE and the 23-byte floor are unrelated."
+    },
+    {
+     "id": "b03-l3-q4",
+     "type": "single",
+     "question": "Why does MTU 247 pair well with DLE 251?",
+     "options": [
+      "247 is the maximum MTU allowed",
+      "A 247-byte ATT PDU plus the 4-byte L2CAP header is exactly 251 bytes, so it fits in one link-layer packet",
+      "Phones refuse MTUs above 247",
+      "It disables encryption overhead"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "247 + 4 = 251, a perfect fit with no fragmentation. The maximum MTU phones request is 517, phones accept larger values, and encryption still adds its MIC at the link layer."
+    },
+    {
+     "id": "b03-l3-q5",
+     "type": "truefalse",
+     "question": "True or false: on iOS your app calls a method to request a larger ATT MTU after connecting.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "False. Core Bluetooth negotiates the MTU automatically, and apps can't request a value. You query `maximumWriteValueLength(for:)` to find out how much fits. On Android you request it explicitly."
+    }
+   ]
+  },
+  {
+   "id": "b03-l4",
+   "title": "Throughput: the real math",
+   "subtitle": "Why a '2 Mbps radio' moves your firmware image at 30 KB/s, and which levers actually help.",
+   "minutes": 30,
+   "objectives": [
+    "Calculate the theoretical application throughput of a BLE link from PHY, DLE, MTU and timing",
+    "Explain why write commands and notifications beat write requests and indications for bulk data",
+    "Name the factors on phones that keep real throughput below the theory",
+    "Plan a throughput tuning checklist for an Android app and its firmware"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Marketing says Bluetooth 5 runs at 2 Mbps. Your firmware update moves 200 KB in a minute, about 27 kbit/s. Somewhere 98% of the speed went missing, and your product manager wants to know where.\n\nThe answer isn't one villain but a stack of small taxes: gaps between packets, acknowledgements, headers, how many packets fit in a connection event, how often events happen, and how your app sends data. In this lesson you'll do the math once, properly, and then you'll know which levers are worth pulling."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "Trucks at a traffic light",
+     "text": "Imagine a road with a traffic light. The **PHY** is the speed limit. **DLE** is the size of each truck. The **MTU** is the size of the parcels you pack. The **connection interval** is how often the light turns green, and **packets per event** is how many trucks get through each green phase. Between every truck there's a mandatory gap (`T_IFS`, 150 µs), and every truck must wait for a thumbs-up from the other side (the link-layer ACK) before the next one goes.\n\nA faster speed limit helps only if you also have big trucks, full parcels and long green phases."
+    },
+    {
+     "type": "heading",
+     "text": "Step 1: the cost of one packet"
+    },
+    {
+     "type": "text",
+     "text": "Every data packet is followed by 150 µs of silence, a (usually empty) acknowledgement packet from the other side, then another 150 µs. On the 1M PHY one byte takes 8 µs on air.\n\nWithout DLE, a full link-layer packet takes 328 µs, the empty ACK 80 µs, so one round costs 328 + 150 + 80 + 150 = **708 µs** for just 20 bytes of app data (with the default MTU). With DLE and MTU 247 the data packet grows to about 2,120 µs, so one round costs about **2,500 µs** but carries **244** app bytes. On the 2M PHY everything on air takes half as long, but the 150 µs gaps don't shrink. That's why 2M doesn't quite double throughput."
+    },
+    {
+     "type": "steps",
+     "title": "Doing the math for one setup (2M PHY, DLE 251, MTU 247)",
+     "steps": [
+      {
+       "title": "1. Air time of a data packet",
+       "text": "≈ 262 bytes on air × 4 µs/byte ≈ 1,048 µs."
+      },
+      {
+       "title": "2. Add the gaps and the ACK",
+       "text": "+ 150 µs + ≈ 44 µs empty packet + 150 µs ≈ 1,392 µs per round."
+      },
+      {
+       "title": "3. App bytes per round",
+       "text": "MTU 247 − 3 = 244 bytes, sent as write commands or notifications."
+      },
+      {
+       "title": "4. Best case per second",
+       "text": "244 × 8 bits / 1,392 µs ≈ 1.4 Mbit/s, if the event never ends."
+      },
+      {
+       "title": "5. Reality check",
+       "text": "Events end early (phone scheduling, other links, Wi-Fi), so multiply by the fraction of each interval actually used."
+      }
+     ]
+    },
+    {
+     "type": "barchart",
+     "title": "Theoretical maximum application throughput",
+     "caption": "Back-of-the-envelope numbers using write commands or notifications and a connection event that fills the whole interval. Real phones get noticeably less.",
+     "bars": [
+      {
+       "label": "1M, no DLE, MTU 23",
+       "value": 226
+      },
+      {
+       "label": "1M + DLE, MTU 247",
+       "value": 781
+      },
+      {
+       "label": "2M + DLE, MTU 247",
+       "value": 1400
+      },
+      {
+       "label": "Coded S=8 + DLE",
+       "value": 100
+      }
+     ],
+     "unit": "kbit/s"
+    },
+    {
+     "type": "heading",
+     "text": "Step 2: packets per event and the interval"
+    },
+    {
+     "type": "text",
+     "text": "Throughput ≈ **packets per event × app bytes per packet ÷ connection interval**. A short interval with only one or two packets per event is slow. A long interval where the event keeps going (the More Data bit) can be fast, if both sides let the event run.\n\nThat 'if' is the catch on phones. The phone's controller decides how long it will keep a connection event open, because it's also scheduling Wi-Fi, other BLE links, scanning and maybe audio. Old blog posts quote hard caps like '4 packets per event on iOS, 6 on Android'. Those were true for specific older devices, and modern phones with DLE do much better, but the principle remains: **the phone, not the spec, sets your ceiling**."
+    },
+    {
+     "type": "heading",
+     "text": "Step 3: how your app sends matters most"
+    },
+    {
+     "type": "text",
+     "text": "A **write request** waits for a write response before the next write can go. Usually that means **one write per connection event at best**, sometimes one every two events. A **write command** (write without response) and a **notification** have no app-level reply, so the stack can pack many of them into one event. **Indications** behave like write requests: one in flight at a time.\n\nAt a 15 ms interval and 244-byte payloads, write requests top out around 244 bytes / 15 ms ≈ **130 kbit/s**. Write commands on the same link can go several times faster."
+    },
+    {
+     "type": "linechart",
+     "title": "Write requests vs write commands (illustrative)",
+     "caption": "Write requests are capped at about one per event, so they slow down as the interval grows. Write commands can fill each event, so they depend more on how long the phone keeps events open than on the interval itself. Shapes only, not measurements.",
+     "xLabel": "Connection interval (ms)",
+     "yLabel": "App throughput (kbit/s)",
+     "series": [
+      {
+       "name": "Write request, 244 B, 1 per event",
+       "points": [
+        [
+         7.5,
+         260
+        ],
+        [
+         15,
+         130
+        ],
+        [
+         30,
+         65
+        ],
+        [
+         50,
+         39
+        ],
+        [
+         100,
+         20
+        ]
+       ]
+      },
+      {
+       "name": "Write command, 2M + DLE, phone-limited events",
+       "points": [
+        [
+         7.5,
+         700
+        ],
+        [
+         15,
+         850
+        ],
+        [
+         30,
+         900
+        ],
+        [
+         50,
+         880
+        ],
+        [
+         100,
+         800
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Write without response still needs flow control",
+     "text": "'Without response' doesn't mean 'fire and forget as fast as the CPU can loop'. The stack has a finite buffer. On Android, wait for `onCharacteristicWrite` before sending the next write even for `WRITE_TYPE_NO_RESPONSE`, because the callback means 'handed to the stack, ready for more'. On API 33+, `writeCharacteristic(...)` returns a status code, and `BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY` means slow down. On iOS, check `canSendWriteWithoutResponse` and wait for `peripheralIsReady(toSendWriteWithoutResponse:)`. Skip this and packets are silently dropped or the app stalls."
+    },
+    {
+     "type": "code",
+     "language": "kotlin",
+     "title": "A minimal paced sender (API 33+)",
+     "code": "suspend fun sendChunks(gatt: BluetoothGatt, ch: BluetoothGattCharacteristic, data: ByteArray, mtu: Int) {\n    val chunk = mtu - 3\n    for (offset in data.indices step chunk) {\n        val part = data.copyOfRange(offset, minOf(offset + chunk, data.size))\n        while (true) {\n            val rc = gatt.writeCharacteristic(ch, part,\n                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)\n            if (rc == BluetoothStatusCodes.SUCCESS) break\n            if (rc != BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY) error(\"write failed: $rc\")\n            delay(5)        // stack busy: back off briefly\n        }\n        writeCompleted.receive()  // signalled from onCharacteristicWrite\n    }\n}",
+     "caption": "Sketch only. A real app runs this inside its single GATT operation queue (module 7)."
+    },
+    {
+     "type": "heading",
+     "text": "The levers, and who holds them"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Lever",
+      "Typical gain",
+      "Who controls it",
+      "Android knob"
+     ],
+     "rows": [
+      [
+       "ATT MTU 247+",
+       "Large (fewer headers, fewer operations)",
+       "Both: firmware sets max, phone requests",
+       "requestMtu()"
+      ],
+      [
+       "DLE 251",
+       "Large (≈ 3–4× on 1M)",
+       "Controllers; firmware must enable",
+       "None (automatic)"
+      ],
+      [
+       "2M PHY",
+       "Up to ≈ 1.8×",
+       "Both must support BT 5 2M",
+       "setPreferredPhy() (module 7)"
+      ],
+      [
+       "Write command / notifications",
+       "Large vs requests/indications",
+       "App and firmware protocol design",
+       "WRITE_TYPE_NO_RESPONSE"
+      ],
+      [
+       "Short interval / long events",
+       "Medium, phone-dependent",
+       "Central (phone); firmware can request",
+       "requestConnectionPriority(HIGH)"
+      ],
+      [
+       "Peripheral processing speed",
+       "Often the real bottleneck",
+       "Firmware (flash erase, CPU)",
+       "None: measure it"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "example",
+     "title": "The flash is the bottleneck",
+     "text": "A classic DFU post-mortem: the team tuned MTU, DLE, 2M and HIGH priority and the update still ran at 20 KB/s. A sniffer showed the peripheral NAK-ing at the link layer while it erased flash pages, which takes tens of milliseconds per page on many MCUs. Their fix wasn't Bluetooth at all. They erased ahead of time and buffered two pages. **Always measure both ends** before blaming the radio."
+    },
+    {
+     "type": "text",
+     "text": "So what do real phones achieve? It varies by model, OS version, radio conditions and the firmware. A rough guide: older phones or links without DLE often land around **50–150 kbit/s**, and well-tuned modern Android links with 2M PHY, DLE and a big MTU can reach **several hundred kbit/s to around 1 Mbit/s** in good conditions. Treat any number you read online, including these, as a hypothesis to measure on your own device matrix. If you need far more, module 11 covers L2CAP connection-oriented channels and other big-data techniques."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b03-l4-c1",
+      "type": "single",
+      "question": "Your app streams sensor configs to a device using write requests (WRITE_TYPE_DEFAULT) at a 30 ms interval with MTU 247. It tops out near 60 kbit/s. Which change will most likely give the biggest jump?",
+      "options": [
+       "Increase the MTU to 517",
+       "Switch to write commands (WRITE_TYPE_NO_RESPONSE) with proper flow control and an app-level check at the end",
+       "Lengthen the connection interval to 100 ms",
+       "Turn off DLE"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Write requests allow roughly one write per event, so the interval is the ceiling: 244 B / 30 ms ≈ 65 kbit/s, which matches what you see. Write commands can pack many packets into each event. A bigger MTU helps a little but keeps the one-per-event limit. A longer interval or disabling DLE makes things worse."
+     }
+    },
+    {
+     "type": "order",
+     "title": "Tune a slow transfer",
+     "prompt": "Order these steps the way an experienced engineer would tackle a slow BLE transfer.",
+     "items": [
+      "Measure the baseline throughput on a real phone and log the negotiated MTU, PHY and interval",
+      "Make sure MTU and DLE are large on both ends (MTU 247+, DLE 251)",
+      "Switch bulk data to write commands / notifications with flow control",
+      "Request 2M PHY and HIGH connection priority during the transfer",
+      "Check the peripheral's processing (flash, CPU) with a sniffer or firmware logs",
+      "Return to BALANCED priority after the transfer"
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "A product manager asks: 'The chip says 2 Mbps. Why can't we promise 2 Mbps to customers?' Give a two-sentence answer they'll understand.",
+     "answer": "2 Mbps is how fast the radio switches bits on and off. Every packet also needs headers, a mandatory pause and an acknowledgement, and the phone shares its radio with Wi-Fi and other devices. So the usable data rate is a fraction of that: in theory about 1.4 Mbps, and in practice often a few hundred kbit/s, which is why we promise what we measure on real phones."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**What's our effective throughput?**' means app bytes per second, not radio speed. '**Use write-without-response**' or '**WwR**' is the standard advice for bulk data. '**Are we filling the connection event?**' asks whether packets per event is the limit. '**Go 2M**' means switch PHY. '**Flow control**' means pacing writes to avoid buffer overflow. '**It's flash-bound, not radio-bound**' is the firmware engineer's polite way of saying stop tuning Bluetooth."
+    },
+    {
+     "type": "flashcards",
+     "title": "Throughput cheat sheet",
+     "cards": [
+      {
+       "front": "T_IFS",
+       "back": "The mandatory 150 µs gap between packets. It doesn't shrink on 2M."
+      },
+      {
+       "front": "Throughput formula",
+       "back": "Packets per event × app bytes per packet ÷ connection interval."
+      },
+      {
+       "front": "Write request ceiling",
+       "back": "About one write per connection event, because each waits for its response."
+      },
+      {
+       "front": "Write command",
+       "back": "Write without response: many per event, but still needs flow control."
+      },
+      {
+       "front": "2M + DLE + MTU 247",
+       "back": "≈ 1.4 Mbit/s theoretical. Real phones get less."
+      },
+      {
+       "front": "ERROR_GATT_WRITE_REQUEST_BUSY",
+       "back": "Android 13+ status meaning the stack's write buffer is full: wait and retry."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Radio speed ≠ throughput: gaps, ACKs and headers eat most of it.",
+      "Theoretical app maximum is ≈ 226 kbit/s (1M, no DLE), ≈ 780 kbit/s (1M + DLE) and ≈ 1.4 Mbit/s (2M + DLE).",
+      "Write requests and indications are capped at about one per event. Use write commands and notifications for bulk data.",
+      "Write without response still needs pacing: `onCharacteristicWrite`, `ERROR_GATT_WRITE_REQUEST_BUSY`, `canSendWriteWithoutResponse`.",
+      "The phone decides how much of each event you get. Measure on real devices.",
+      "Check the peripheral too: flash and CPU are frequent hidden bottlenecks."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Throughput",
+     "definition": "Application data delivered per second, after all protocol overhead. Not the same as the PHY bit rate."
+    },
+    {
+     "term": "T_IFS",
+     "definition": "Inter-frame space: the mandatory 150 µs gap between consecutive packets in a connection event."
+    },
+    {
+     "term": "More Data (MD) bit",
+     "definition": "A link-layer header flag saying 'I have more to send', which keeps the connection event going."
+    },
+    {
+     "term": "Write request",
+     "definition": "ATT write that requires a Write Response from the server. Reliable at app level but slow for bulk data."
+    },
+    {
+     "term": "Write command",
+     "definition": "ATT write without response. Many can be sent per connection event. Also called write without response."
+    },
+    {
+     "term": "LE 2M PHY",
+     "definition": "Bluetooth 5 PHY with double the symbol rate of LE 1M, giving shorter packets and higher throughput."
+    },
+    {
+     "term": "Flow control",
+     "definition": "Pacing transmissions so the sender doesn't overrun the stack's or the receiver's buffers."
+    }
+   ],
+   "resources": [
+    {
+     "title": "A Practical Guide to BLE Throughput",
+     "url": "https://interrupt.memfault.com/blog/ble-throughput-primer",
+     "kind": "article",
+     "source": "Memfault Interrupt",
+     "minutes": 30,
+     "note": "The packet-timing math in this lesson, worked through layer by layer, with an optimisation checklist."
+    },
+    {
+     "title": "Bluetooth 5 Speed: Calculate & Maximize Bluetooth LE Throughput",
+     "url": "https://novelbits.io/bluetooth-5-speed-maximum-throughput/",
+     "kind": "article",
+     "source": "Novel Bits",
+     "minutes": 20,
+     "note": "Step-by-step calculation for 1M, 2M and Coded PHYs, including DLE and MTU effects."
+    },
+    {
+     "title": "BLE Write Requests vs. Write Commands",
+     "url": "https://punchthrough.com/ble-write-requests-vs-write-commands/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 15,
+     "note": "When to use each write type on Android and iOS, and the flow-control gotchas."
+    },
+    {
+     "title": "Maximizing BLE Throughput Part 4: Everything You Need to Know",
+     "url": "https://punchthrough.com/ble-throughput-part-4/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 20,
+     "note": "A summary of the levers, with notes on phone limits (some details are dated, as the article says)."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b03-l4-q1",
+     "type": "single",
+     "question": "Why does moving from the 1M to the 2M PHY give less than a 2× throughput gain?",
+     "options": [
+      "2M uses a larger CRC",
+      "The 150 µs inter-frame spaces and protocol overhead don't shrink when the bit rate doubles",
+      "2M disables DLE",
+      "2M halves the ATT MTU"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Only the on-air time of each packet halves. The fixed gaps (T_IFS) and much of the scheduling overhead stay the same, so the gain is closer to 1.8×. 2M is compatible with DLE and doesn't touch the MTU, and the CRC is the same size."
+    },
+    {
+     "id": "b03-l4-q2",
+     "type": "single",
+     "question": "A firmware engineer complains that your app's notifications 'arrive in bursts of one per 30 ms'. You're using indications. What's going on?",
+     "options": [
+      "Indications need a confirmation before the next can be sent, so you get about one per connection event",
+      "Notifications are always limited to one per event",
+      "The MTU is too large",
+      "Android drops notifications"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Indications are acknowledged at the ATT level (Handle Value Confirmation), so only one can be outstanding. Notifications don't have that limit and can be packed into an event. MTU size and Android dropping packets aren't the cause here."
+    },
+    {
+     "id": "b03-l4-q3",
+     "type": "single",
+     "question": "On Android, what does it mean when `writeCharacteristic()` returns `ERROR_GATT_WRITE_REQUEST_BUSY` (API 33+)?",
+     "options": [
+      "The peripheral rejected the write",
+      "The characteristic doesn't support writes",
+      "The stack can't accept another write right now; wait for the previous operation to complete and retry",
+      "Bluetooth is turned off"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "It's a local flow-control signal: there's already an operation in flight or the buffer is full. It isn't an error from the peripheral (that would come back as an ATT status in the callback), and it doesn't mean the characteristic lacks write support or that Bluetooth is off."
+    },
+    {
+     "id": "b03-l4-q4",
+     "type": "multi",
+     "question": "Which of these are levers an Android app can pull directly to raise throughput?",
+     "options": [
+      "`requestMtu()`",
+      "`setPreferredPhy()` for 2M",
+      "Enable DLE with a public API",
+      "`requestConnectionPriority(CONNECTION_PRIORITY_HIGH)`"
+     ],
+     "answer": [
+      0,
+      1,
+      3
+     ],
+     "explanation": "MTU, PHY preference and connection priority all have public APIs. DLE doesn't: the stack and controller negotiate it automatically when both sides support it."
+    },
+    {
+     "id": "b03-l4-q5",
+     "type": "single",
+     "question": "You tuned everything on the radio side, but a firmware update still crawls. A sniffer shows the peripheral NAK-ing packets in bursts. What should you investigate next?",
+     "options": [
+      "The phone's screen brightness",
+      "The peripheral's processing: flash erase/write timing and buffers",
+      "The advertising interval",
+      "The CCCD value"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Link-layer NAKs in bursts mean the receiver can't accept data, typically because it's busy erasing or writing flash, or its buffers are full. Advertising interval and CCCDs have no effect during a connected transfer."
+    }
+   ]
+  },
+  {
+   "id": "b03-l5",
+   "title": "Disconnections: reasons and HCI error codes",
+   "subtitle": "Every disconnect carries a reason code. Learn to read it and you'll know who hung up, and why.",
+   "minutes": 30,
+   "objectives": [
+    "Explain how the supervision timeout detects link loss",
+    "Interpret the common HCI disconnect reasons 0x08, 0x13, 0x16, 0x22 and 0x3E and how they appear on Android",
+    "Diagnose typical causes of link loss: range, the human body, firmware resets, timing and interference",
+    "Decide on an appropriate app reaction for each class of disconnect"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "'It disconnects randomly' is the most common BLE bug report in history. It's also almost never random. Every BLE disconnection carries a **reason code**, a single byte from the Bluetooth Core spec's HCI error code table, and Android hands it straight to you as the `status` in `onConnectionStateChange`.\n\nOnce you can read those codes, 'random disconnects' turns into precise statements like 'the device stopped answering for 4 seconds' or 'our own app closed the link'. That's half the debugging done."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "How did the phone call end?",
+     "text": "**0x13**: the other person said goodbye and hung up. **0x16**: *you* hung up. **0x08**: the line went silent and eventually the network gave up. **0x3E**: the call never really connected. **0x22**: you asked a question and they never answered.\n\nEach ending needs a different response: call back immediately, call back later, or check whether the other person's phone is broken."
+    },
+    {
+     "type": "heading",
+     "text": "How the supervision timeout works"
+    },
+    {
+     "type": "text",
+     "text": "Both devices run a **supervision timer**. It restarts every time a valid packet (correct access address and CRC) arrives. If the timer reaches the supervision timeout (lesson 2), the link is declared lost, and each side reports reason **0x08, Connection Timeout**, to its host. Neither side sends anything; there's no-one to send to. They just stop.\n\nThis is why a peripheral that crashes, browns out or walks out of range produces a disconnect *seconds later*, not instantly. With a 5 s timeout, the app learns about the loss 5 s after the last good packet."
+    },
+    {
+     "type": "linechart",
+     "title": "The supervision timer (illustrative)",
+     "caption": "The timer resets on every good packet. When packets stop (here at about 2.3 s, say the device resets), the timer climbs until it reaches the timeout and the link is declared lost.",
+     "xLabel": "Time (s)",
+     "yLabel": "Time since last good packet (ms)",
+     "series": [
+      {
+       "name": "Supervision timer",
+       "points": [
+        [
+         0,
+         0
+        ],
+        [
+         0.5,
+         50
+        ],
+        [
+         0.5,
+         0
+        ],
+        [
+         1,
+         50
+        ],
+        [
+         1,
+         0
+        ],
+        [
+         1.5,
+         50
+        ],
+        [
+         1.5,
+         0
+        ],
+        [
+         2,
+         50
+        ],
+        [
+         2,
+         0
+        ],
+        [
+         2.3,
+         30
+        ],
+        [
+         3,
+         700
+        ],
+        [
+         4,
+         1700
+        ],
+        [
+         5,
+         2700
+        ],
+        [
+         6,
+         3700
+        ],
+        [
+         6.3,
+         4000
+        ]
+       ]
+      },
+      {
+       "name": "Timeout = 4 s",
+       "points": [
+        [
+         0,
+         4000
+        ],
+        [
+         6.3,
+         4000
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "The reason codes you'll actually see"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "HCI reason",
+      "Android status",
+      "Name",
+      "What it usually means"
+     ],
+     "rows": [
+      [
+       "0x08",
+       "8",
+       "Connection Timeout",
+       "Supervision timeout: out of range, device reset or crash, heavy interference, body blocking"
+      ],
+      [
+       "0x13",
+       "19",
+       "Remote User Terminated Connection",
+       "The peer chose to disconnect (firmware called disconnect, idle timeout, or the other phone/app closed)"
+      ],
+      [
+       "0x16",
+       "22",
+       "Connection Terminated by Local Host",
+       "Your side's stack closed the link (your app's disconnect, last client closed, or an OS decision)"
+      ],
+      [
+       "0x22",
+       "34",
+       "LL Response Timeout",
+       "The peer didn't answer a link-layer control procedure (e.g. an encryption or parameter update) within 40 s"
+      ],
+      [
+       "0x3E",
+       "62",
+       "Connection Failed to be Established",
+       "CONNECT_IND sent but the first events never succeeded"
+      ],
+      [
+       "0x3B",
+       "59",
+       "Unacceptable Connection Parameters",
+       "Parameters couldn't be agreed; often bad parameter-update requests"
+      ],
+      [
+       "0x3D",
+       "61",
+       "Terminated due to MIC Failure",
+       "Encrypted packet failed its integrity check: key mismatch or corrupted bond (module 5)"
+      ],
+      [
+       "—",
+       "133",
+       "GATT_ERROR (Android-specific)",
+       "A generic Android stack error, not an HCI code. Has many causes: module 8"
+      ]
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Read it from both ends",
+     "text": "The same disconnect looks different on each side. If your Android app calls `disconnect()`, the phone usually reports a local or success status, while the **peripheral** logs 0x13 (the *remote* user terminated). When firmware calls disconnect, the *phone* sees 19. Always ask the firmware team for their reason code too: the pair of codes tells the full story."
+    },
+    {
+     "type": "code",
+     "language": "text",
+     "title": "Reading disconnects in logcat (illustrative)",
+     "code": "D/BluetoothGatt: onClientConnectionState() - status=8 clientIf=7 device=XX:XX:XX:XX:3A:7F\n   -> 0x08: supervision timeout, the device went quiet\nD/BluetoothGatt: onClientConnectionState() - status=19 clientIf=7 device=XX:XX:XX:XX:3A:7F\n   -> 0x13: firmware chose to disconnect\nD/BluetoothGatt: onClientConnectionState() - status=62 clientIf=7 device=XX:XX:XX:XX:3A:7F\n   -> 0x3E: never got established, so retry\nD/BluetoothGatt: onClientConnectionState() - status=133 clientIf=7 device=XX:XX:XX:XX:3A:7F\n   -> GATT_ERROR: generic Android failure (module 8)",
+     "caption": "Exact log formats vary by Android version and OEM, but the status number is what matters."
+    },
+    {
+     "type": "diagram",
+     "kind": "tree",
+     "title": "Triage a disconnect",
+     "caption": "Start from the status code. The branch tells you where to look next.",
+     "root": {
+      "label": "Disconnected",
+      "sub": "read status in onConnectionStateChange",
+      "children": [
+       {
+        "label": "Never connected",
+        "sub": "62 (0x3E), 133 at connect",
+        "children": [
+         {
+          "label": "Retry with backoff",
+          "sub": "check RF, peripheral timing"
+         }
+        ]
+       },
+       {
+        "label": "Someone chose to",
+        "sub": "19 (0x13) or 22 (0x16)",
+        "children": [
+         {
+          "label": "Peer: check firmware",
+          "sub": "idle timeout? reboot? other app?"
+         },
+         {
+          "label": "Local: check your app",
+          "sub": "leaked close()? OS killed process?"
+         }
+        ]
+       },
+       {
+        "label": "Link died",
+        "sub": "8 (0x08), 34 (0x22)",
+        "children": [
+         {
+          "label": "Range, body, RF noise",
+          "sub": "or firmware crash / brown-out"
+         }
+        ]
+       },
+       {
+        "label": "Security problem",
+        "sub": "61 (0x3D), auth/key errors",
+        "children": [
+         {
+          "label": "Bond mismatch",
+          "sub": "re-pair; see module 5"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "heading",
+     "text": "The usual suspects behind 0x08"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "**Range and the human body.** 2.4 GHz is absorbed by water, and people are mostly water. A phone in a back pocket and a sensor on the opposite wrist can lose the link in a way a desk test never shows.",
+      "**Firmware crash, watchdog reset or brown-out.** The device reboots, so the phone hears silence and then times out. Look for a reboot counter or reset reason in firmware logs. A battery sagging under radio current spikes is a classic.",
+      "**Timing bugs.** A peripheral that blocks its radio (a long flash erase with interrupts off) misses its connection events. Miss enough and the timer fires.",
+      "**Interference and crowded air.** Wi-Fi, microwave ovens, hundreds of devices at a trade show. The link layer retries, but a long enough bad patch kills the link.",
+      "**Clock problems.** A bad 32 kHz crystal or wrong SCA setting makes the peripheral miss anchor points, especially at long intervals."
+     ]
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Disconnects you caused yourself",
+     "text": "Not every drop is the radio. On Android, the link can go down because your app (or another app) called `close()` on the last `BluetoothGatt` for that device, because your process was killed by the OS or an OEM battery manager, or because Bluetooth was toggled. Those show up as local terminations or as the callback simply never arriving because your process is gone. Modules 7 and 8 cover lifecycle and OEM killers."
+    },
+    {
+     "type": "heading",
+     "text": "Reacting in the app"
+    },
+    {
+     "type": "text",
+     "text": "A good app maps reason codes to **actions**, not just error messages. 0x13 from firmware that powers down when idle is normal, so stay quiet and reconnect when the user needs the device. 0x08 means the device was probably walked away from: show 'Device out of range' and reconnect in the background (`autoConnect = true` or a scan-then-connect loop, module 7). 0x3E and 133 at connect time are usually transient, so retry with backoff. Security failures need user action, such as re-pairing. And always `close()` the old `BluetoothGatt` before reconnecting."
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b03-l5-c1",
+      "type": "single",
+      "question": "Users report that a wristband 'disconnects every few minutes' while running. Firmware logs show no disconnect calls, and the phone logs status=8. What's the best first hypothesis?",
+      "options": [
+       "The app is calling disconnect()",
+       "The link is timing out, likely from body blocking or range while running, or a firmware reset; check reset logs and RF in a realistic setup",
+       "The bond is corrupted",
+       "The MTU is too large"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "Status 8 is a supervision timeout, so the link went silent. During running, body blocking and arm movement change the RF path dramatically, and a brown-out from the battery under motion is also possible. An app-side disconnect would show a local termination, a bond problem would show security errors, and the MTU doesn't cause timeouts."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the reason code",
+     "pairs": [
+      {
+       "left": "0x08 / status 8",
+       "right": "Supervision timeout: link went silent"
+      },
+      {
+       "left": "0x13 / status 19",
+       "right": "Peer chose to disconnect"
+      },
+      {
+       "left": "0x16 / status 22",
+       "right": "Local host terminated the link"
+      },
+      {
+       "left": "0x3E / status 62",
+       "right": "Connection never got established"
+      },
+      {
+       "left": "0x22 / status 34",
+       "right": "Peer didn't answer an LL procedure"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "Your support team asks for a one-line message to show users for each disconnect type. Draft messages for status 8, 19 and 62, and say what the app should do in the background for each.",
+     "answer": "**8:** 'Lost connection, the device may be out of range. We'll reconnect when it's nearby.' In the background, start a background reconnect (autoConnect or a filtered scan) and keep the UI calm. **19:** usually say nothing if the firmware deliberately sleeps. If unexpected, show 'Device ended the connection.' Reconnect when the user next needs it, and log it for firmware. **62:** 'Couldn't connect, retrying…' Retry automatically with exponential backoff, a few times, then ask the user to move closer or restart the device. In all cases, close the old BluetoothGatt first."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**We got an 8**' or '**supervision timeout**' means the link went silent. '**Remote terminated**' or '**a 13**' means the peer hung up. '**Local host terminated**' means 22. '**It's a 62, it never established**'. '**LL response timeout**' (0x22) often comes up in encryption or parameter-update bugs. Firmware people say '**the link dropped**', and Android people say '**we lost the gatt**'. '**Is it brown-out?**' asks whether the battery voltage dipped and reset the chip."
+    },
+    {
+     "type": "flashcards",
+     "title": "Disconnect codes",
+     "cards": [
+      {
+       "front": "0x08 (8)",
+       "back": "Connection Timeout: supervision timer expired, no valid packets for the timeout period."
+      },
+      {
+       "front": "0x13 (19)",
+       "back": "Remote User Terminated Connection: the peer deliberately disconnected."
+      },
+      {
+       "front": "0x16 (22)",
+       "back": "Connection Terminated by Local Host: your side's stack ended the link."
+      },
+      {
+       "front": "0x3E (62)",
+       "back": "Connection Failed to be Established: the connection never got going after CONNECT_IND."
+      },
+      {
+       "front": "0x22 (34)",
+       "back": "LL Response Timeout: the peer didn't respond to a link-layer control procedure."
+      },
+      {
+       "front": "133",
+       "back": "GATT_ERROR: Android's generic catch-all. Not an HCI code. Module 8."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Every disconnect carries an HCI **reason code**. Android passes it as `status` in `onConnectionStateChange` (in decimal).",
+      "**0x08/8**: link went silent past the supervision timeout. **0x13/19**: peer hung up. **0x16/22**: local side hung up. **0x3E/62**: never established. **0x22/34**: LL procedure unanswered.",
+      "0x08 causes: range, body blocking, firmware crash or brown-out, radio blocked by long tasks, interference, bad clocks.",
+      "Read disconnects from **both ends**: the peer's code is the mirror image of yours.",
+      "Map codes to actions: silent reconnect, retry with backoff, or ask the user to re-pair.",
+      "133 is Android-specific and has its own deep-dive in module 8."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "HCI error code",
+     "definition": "A one-byte status defined in the Bluetooth Core spec (Vol 1, Part F) and used for disconnect reasons and command failures."
+    },
+    {
+     "term": "Supervision timer",
+     "definition": "A timer on each side that restarts on every valid packet. When it hits the supervision timeout, the link is lost (0x08)."
+    },
+    {
+     "term": "Connection Timeout (0x08)",
+     "definition": "Disconnect reason meaning no valid packets were received for the supervision timeout period."
+    },
+    {
+     "term": "Remote User Terminated (0x13)",
+     "definition": "Disconnect reason meaning the peer intentionally ended the connection."
+    },
+    {
+     "term": "Local Host Terminated (0x16)",
+     "definition": "Disconnect reason meaning the local host ended the connection."
+    },
+    {
+     "term": "Connection Failed to be Established (0x3E)",
+     "definition": "Reason used when a connection doesn't get going within the first connection events after CONNECT_IND."
+    },
+    {
+     "term": "LL Response Timeout (0x22)",
+     "definition": "Reason used when the peer doesn't respond to a link-layer control procedure in time."
+    },
+    {
+     "term": "Brown-out",
+     "definition": "A dip in supply voltage that resets a microcontroller. A common hidden cause of 'random' disconnects."
+    }
+   ],
+   "resources": [
+    {
+     "title": "TI BLE Stack: Disconnect Reasons",
+     "url": "https://software-dl.ti.com/simplelink/esd/simplelink_cc13x0_sdk/4.10.02.04/exports/docs/blestack/blestack-api/group__Disconnect__Reasons.html",
+     "kind": "docs",
+     "source": "Texas Instruments",
+     "minutes": 5,
+     "note": "A compact list of HCI disconnect reason codes as a firmware SDK exposes them."
+    },
+    {
+     "title": "NimBLE Host Return Codes",
+     "url": "https://mynewt.apache.org/latest/network/ble_hs/ble_hs_return_codes.html",
+     "kind": "docs",
+     "source": "Apache Mynewt / NimBLE",
+     "minutes": 10,
+     "note": "Full tables of HCI and ATT error codes with descriptions, useful when talking to ESP32/NimBLE firmware teams."
+    },
+    {
+     "title": "The Ultimate Guide To Managing Your BLE Connection",
+     "url": "https://punchthrough.com/manage-ble-connection/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 20,
+     "note": "Connection lifecycle, unexpected disconnects and reconnection strategy from the app side."
+    },
+    {
+     "title": "ESP-Techpedia: BLE problem quick check",
+     "url": "https://docs.espressif.com/projects/esp-techpedia/en/latest/esp-friends/advanced-development/ble-application-note/troubleshooting.html",
+     "kind": "docs",
+     "source": "Espressif",
+     "minutes": 15,
+     "note": "Espressif's troubleshooting notes for connection failures and disconnects, from the firmware side."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b03-l5-q1",
+     "type": "single",
+     "question": "Your app reports status 19 every night at 2 a.m. for a smart plug. What does this tell you first?",
+     "options": [
+      "The phone's Bluetooth crashed",
+      "The plug's firmware deliberately ended the connection, so look for a scheduled task or reboot on the device",
+      "The plug moved out of range",
+      "Encryption failed"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "19 is 0x13, Remote User Terminated: the peer chose to disconnect. A regular time points to a scheduled job, such as an OTA check or nightly reboot. Out of range would be 8, encryption issues would show as security-related codes, and a phone-side crash would look different (local termination or no callback at all)."
+    },
+    {
+     "id": "b03-l5-q2",
+     "type": "single",
+     "question": "Why does an app often learn about a crashed peripheral several seconds after the crash?",
+     "options": [
+      "Android polls devices every 5 seconds",
+      "No one sends a disconnect packet; the link is only declared lost when the supervision timeout expires",
+      "The peripheral sends a delayed goodbye packet",
+      "Notifications are buffered for 5 seconds"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "A crashed device can't say goodbye. The phone only notices the silence once its supervision timer reaches the agreed timeout, often several seconds. Android doesn't poll, and there's no delayed goodbye or notification buffering involved."
+    },
+    {
+     "id": "b03-l5-q3",
+     "type": "multi",
+     "question": "Which statements about status 133 are true?",
+     "options": [
+      "It's the HCI code 0x85 defined for timeouts in the Core spec",
+      "It's Android's generic GATT_ERROR, with many possible causes",
+      "It deserves separate treatment from codes like 8 or 19, because it doesn't tell you who hung up",
+      "It always means the device is out of range"
+     ],
+     "answer": [
+      1,
+      2
+     ],
+     "explanation": "133 (0x85) is GATT_ERROR from Android's stack, not an HCI disconnect reason from the Core spec. It's a catch-all with many causes (module 8), so unlike 8/19/22 it doesn't directly tell you what happened, and out of range is only one possibility."
+    },
+    {
+     "id": "b03-l5-q4",
+     "type": "single",
+     "question": "A sensor worn on the wrist disconnects often with status 8 when the phone is in a back pocket, but never on the desk. What is the most likely cause?",
+     "options": [
+      "The ATT MTU is too large",
+      "Body blocking: 2.4 GHz is absorbed by the human body, so the link fades past the supervision timeout",
+      "The phone's screen is off",
+      "The sensor's advertising interval is too long"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The difference between the desk and the body is the RF path. Water-rich tissue absorbs 2.4 GHz energy. MTU and advertising interval don't cause timeouts in an established link, and screen state doesn't directly change the connection."
+    },
+    {
+     "id": "b03-l5-q5",
+     "type": "single",
+     "question": "When your Android app calls `gatt.disconnect()`, what does the peripheral's firmware typically log as the reason?",
+     "options": [
+      "0x08 Connection Timeout",
+      "0x13 Remote User Terminated Connection",
+      "0x3E Connection Failed to be Established",
+      "0x3D MIC Failure"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "From the peripheral's point of view the *remote* side (the phone) chose to end the link: 0x13. 0x08 would mean silence, 0x3E means the link never started, and 0x3D is an encryption integrity failure."
+    }
+   ]
+  },
+  {
+   "id": "b03-l6",
+   "title": "Many devices, one radio: multiple connections, power and coexistence",
+   "subtitle": "Your phone is juggling earbuds, a watch, Wi-Fi and your sensor on one antenna. Learn how it copes and how to be a good citizen.",
+   "minutes": 30,
+   "objectives": [
+    "Explain how a central schedules connection events for several peripherals on one radio",
+    "Estimate realistic limits for simultaneous connections on phones and peripherals",
+    "Reason about a peripheral's power budget from its connection parameters",
+    "Explain Wi-Fi/Bluetooth coexistence and adaptive frequency hopping, and their effect on your app"
+   ],
+   "blocks": [
+    {
+     "type": "text",
+     "text": "Your user's phone is streaming music to earbuds, syncing a smartwatch, sitting on Wi-Fi, and now your app wants to connect to a heart-rate strap *and* a bike power meter. Every one of those shares **one 2.4 GHz radio and usually one antenna**.\n\nNone of this is in your app's code, yet all of it shows up in your bug reports as 'slow', 'laggy' or 'disconnects when I'm on a video call'. This lesson gives you the mental model to explain those reports and design around them."
+    },
+    {
+     "type": "callout",
+     "style": "analogy",
+     "title": "One receptionist, many standing appointments",
+     "text": "Think of the phone's radio as a receptionist with one appointment book. Each BLE connection is a **standing appointment** that repeats every interval. Wi-Fi is a loud client who shows up constantly and expects to be served. Scanning is the walk-in queue. Classic audio to earbuds is a VIP with a strict schedule.\n\nThe receptionist can only serve one at a time. When appointments overlap, someone waits, and if a BLE peripheral misses enough appointments, its supervision timer runs out."
+    },
+    {
+     "type": "heading",
+     "text": "How a central juggles several links"
+    },
+    {
+     "type": "text",
+     "text": "A central gives each connection its own anchor points and tries to place connection events so they don't overlap. Controller firmware does this with a scheduler: Nordic's documentation, for example, describes fitting new links into gaps between existing events and recommends intervals with a common factor so events don't collide.\n\nWhen events *do* collide, the controller picks a winner by priority and the loser's event is **skipped**. A skipped event isn't an error in itself, since the link layer will catch up next time. But throughput drops, latency jumps, and enough consecutive skips hit the supervision timeout. More links also means shorter events each, because one long event would starve the others."
+    },
+    {
+     "type": "diagram",
+     "kind": "hub",
+     "title": "Everything competing for the phone's 2.4 GHz radio",
+     "caption": "The controller and a coexistence arbiter time-share the radio between all of these. Your BLE link gets the slots that are left.",
+     "center": "Phone's 2.4 GHz radio",
+     "items": [
+      {
+       "label": "Wi-Fi (2.4 GHz)",
+       "sub": "shares the antenna on combo chips"
+      },
+      {
+       "label": "Classic audio",
+       "sub": "A2DP / HFP to earbuds, strict timing"
+      },
+      {
+       "label": "BLE link: watch",
+       "sub": "its own interval"
+      },
+      {
+       "label": "BLE link: your device",
+       "sub": "its own interval"
+      },
+      {
+       "label": "BLE scanning",
+       "sub": "scan windows for discovery"
+      },
+      {
+       "label": "LE Audio / other",
+       "sub": "isochronous channels, newer phones"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "How many connections can a phone handle?"
+    },
+    {
+     "type": "text",
+     "text": "There's no single number, and anyone quoting one with confidence is guessing. What's known: for many Android versions the AOSP stack had a compile-time cap of **7 simultaneous LE connections** (`GATT_MAX_PHY_CHANNEL`). Recent AOSP makes the limit configurable per device, with a higher compile-time ceiling. Below that, the **controller chip's** memory and scheduler set the real limit, and each OEM configures it differently. Apple doesn't publish a number for iOS.\n\nIn practice, budget for **a handful of active links per phone**, remember that the user's watch and earbuds already use some, and test your worst case on real devices. There's also a separate table of GATT client registrations shared by *all apps* on the phone. Leaking `BluetoothGatt` objects without `close()` eventually exhausts it, and then you get 133s. That story is in module 8."
+    },
+    {
+     "type": "callout",
+     "style": "warning",
+     "title": "Most peripherals accept one connection",
+     "text": "Many low-cost peripherals support exactly **one** connection, and they stop advertising while connected. If 'the device doesn't show up in the scan', check whether something is already connected to it: another phone, a tablet, the OS's own companion app, or *your own app* running in the background. This is one of the most common support tickets in BLE products."
+    },
+    {
+     "type": "heading",
+     "text": "The peripheral's power budget"
+    },
+    {
+     "type": "text",
+     "text": "For a battery peripheral, average current is roughly: **sleep current + (charge per connection event ÷ effective interval)**, where the effective interval includes peripheral latency. A coin cell like a CR2032 holds roughly 200–230 mAh. At an average of 10 µA that's about two and a half years. At 100 µA it's about three months.\n\nThe phone's choices (interval, how often it reconnects, how long it keeps the link) directly set your device's battery life. That's why firmware engineers care so much about what your app does."
+    },
+    {
+     "type": "barchart",
+     "title": "Estimated coin-cell life for different connection behaviours (illustrative)",
+     "caption": "Rough estimates for a ~220 mAh CR2032 and a modern low-power SoC. They assume a few µA sleep current and a few µC per event. Self-discharge caps real coin-cell life at several years. Real devices vary widely, so use an energy profiler (e.g. Nordic's Power Profiler Kit) to measure.",
+     "bars": [
+      {
+       "label": "Connected, 15 ms",
+       "value": 3
+      },
+      {
+       "label": "Connected, 50 ms",
+       "value": 9
+      },
+      {
+       "label": "Connected, 500 ms",
+       "value": 48
+      },
+      {
+       "label": "1 s + latency 4",
+       "value": 96
+      },
+      {
+       "label": "Advertising 1 s, no link",
+       "value": 36
+      }
+     ],
+     "unit": "months"
+    },
+    {
+     "type": "callout",
+     "style": "tip",
+     "title": "Be a good central",
+     "text": "Your app's habits are the peripheral's battery life and other apps' radio time. Connect when you need data and disconnect when you're done, unless the product needs a live link. Return to BALANCED or LOW_POWER priority after bursts. Stop scanning once you've found your device, because scanning steals airtime from every connection. Don't hold links to devices the user isn't using. One connection manager per device in your app (module 10) prevents duplicate links."
+    },
+    {
+     "type": "heading",
+     "text": "Coexistence: BLE and Wi-Fi on the same band"
+    },
+    {
+     "type": "text",
+     "text": "2.4 GHz Wi-Fi channels 1, 6 and 11 are each about 20 MHz wide, so each one overlaps around a quarter of BLE's 37 data channels. BLE's three primary advertising channels (37, 38, 39 at 2402, 2426 and 2480 MHz) were deliberately placed in the gaps around those common Wi-Fi channels.\n\nInside a phone, Wi-Fi and Bluetooth usually live on one **combo chip** sharing an antenna. A coexistence arbiter (often called **PTA**, packet traffic arbitration) decides who transmits in each moment. Heavy Wi-Fi traffic, like a video call or a big download, wins a lot of those moments, so BLE events get shortened or skipped."
+    },
+    {
+     "type": "text",
+     "text": "BLE fights back with **adaptive frequency hopping**. The central keeps a **channel map** of which data channels to use and can update it with an `LL_CHANNEL_MAP_IND` when some channels get noisy. Both sides switch at an agreed instant, as with parameter updates. The hop sequence then skips the bad channels. At least two channels must stay in use, and in practice many more do. You can't control any of this from an app, but you can recognise its symptoms."
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Symptom users report",
+      "Likely coexistence cause",
+      "What helps"
+     ],
+     "rows": [
+      [
+       "Laggy BLE during video calls",
+       "Wi-Fi traffic wins arbitration",
+       "Tolerate latency; avoid relying on tight timing"
+      ],
+      [
+       "Slower transfers with earbuds playing",
+       "Classic audio has strict, high-priority slots",
+       "Expect lower throughput; schedule bulk transfers"
+      ],
+      [
+       "Disconnects at trade shows or gyms",
+       "Crowded 2.4 GHz plus body blocking",
+       "Longer supervision timeout; robust reconnect"
+      ],
+      [
+       "Discovery slow while connected to many devices",
+       "Scanning gets fewer radio slots",
+       "Filtered scans; prefer known-device reconnect"
+      ],
+      [
+       "Fine at the office, bad at home",
+       "Different Wi-Fi channels and load",
+       "Test in realistic RF environments"
+      ]
+     ]
+    },
+    {
+     "type": "check",
+     "question": {
+      "id": "b03-l6-c1",
+      "type": "single",
+      "question": "A user says your bike sensor 'drops out' only while they're on a video call over Wi-Fi with Bluetooth earbuds. What's the most plausible explanation?",
+      "options": [
+       "The sensor's firmware has a memory leak triggered by calls",
+       "The phone's radio is time-shared: Wi-Fi and earbud audio take priority, so BLE events are skipped until the supervision timeout fires",
+       "Video calls disable BLE on Android",
+       "The ATT MTU changes during calls"
+      ],
+      "answer": [
+       1
+      ],
+      "explanation": "This is coexistence. One combo chip and antenna serve Wi-Fi, Classic audio and BLE, and the arbiter favours the real-time traffic. Skipped events add up, and with a short supervision timeout the link drops. A longer timeout and a robust reconnect help. Android doesn't disable BLE during calls, and the MTU is fixed for the connection."
+     }
+    },
+    {
+     "type": "match",
+     "title": "Match the term",
+     "pairs": [
+      {
+       "left": "PTA",
+       "right": "Arbitration between Wi-Fi and Bluetooth on a shared radio"
+      },
+      {
+       "left": "Channel map",
+       "right": "Which of the 37 data channels a connection may use"
+      },
+      {
+       "left": "LL_CHANNEL_MAP_IND",
+       "right": "Central's command to update the channel map at an instant"
+      },
+      {
+       "left": "GATT_MAX_PHY_CHANNEL",
+       "right": "AOSP cap on simultaneous LE connections (historically 7)"
+      },
+      {
+       "left": "Skipped connection event",
+       "right": "An event lost to a scheduling collision"
+      }
+     ]
+    },
+    {
+     "type": "reflect",
+     "prompt": "You're building a fitness app that connects to a heart-rate strap, a power meter and a cadence sensor at once, while the user streams music to earbuds. What design choices reduce the risk of dropouts?",
+     "answer": "Keep links light. Use moderate intervals (e.g. BALANCED) instead of HIGH, since these sensors send small data about once a second. Allow a generous supervision timeout so short coexistence gaps don't kill links. Stop scanning as soon as all sensors are connected. Use notifications (cheap) instead of polling reads. Reconnect each sensor independently with backoff, using one connection manager per device. Make the UI tolerant of a missed second of data instead of treating it as an error. Finally, test with earbuds playing and Wi-Fi busy, on several phone brands."
+    },
+    {
+     "type": "callout",
+     "style": "jargon",
+     "title": "In the wild",
+     "text": "'**We're starving the scheduler**' means too many links or too-short intervals for the central. '**Coex**' is coexistence, as in '**it's a coex issue with Wi-Fi**'. '**PTA**' comes from chip vendors. '**AFH**' is adaptive frequency hopping. '**The channel map is down to 8 channels**' means heavy interference. '**It's single-link firmware**' means the device accepts one connection at a time. '**What's the average current?**' or '**what's the µA budget?**' is how firmware engineers talk about battery life."
+    },
+    {
+     "type": "flashcards",
+     "title": "Juggling cards",
+     "cards": [
+      {
+       "front": "Connection scheduling",
+       "back": "The central places each link's events in time so they don't overlap. Collisions cause skipped events."
+      },
+      {
+       "front": "Coexistence (coex)",
+       "back": "Sharing the 2.4 GHz radio and antenna between Wi-Fi, Classic and BLE, usually via PTA arbitration."
+      },
+      {
+       "front": "Adaptive frequency hopping",
+       "back": "Avoiding noisy channels by updating the connection's channel map."
+      },
+      {
+       "front": "Average current",
+       "back": "Sleep current plus event charge spread over the effective interval. Sets battery life."
+      },
+      {
+       "front": "Single-link peripheral",
+       "back": "A device that accepts one connection and stops advertising while connected."
+      },
+      {
+       "front": "Android connection cap",
+       "back": "Historically 7 LE links in AOSP. Now configurable, with the controller often the real limit."
+      }
+     ]
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "One radio, many tenants: BLE links, scanning, Wi-Fi and Classic audio all time-share the phone's 2.4 GHz radio.",
+      "The central schedules each link's events. Collisions cause skipped events, which mean lower throughput and possible timeouts.",
+      "Phones handle a handful of links (AOSP historically capped at 7). Many peripherals accept only one connection.",
+      "Peripheral battery life is set by connection behaviour: interval, latency and how long you stay connected.",
+      "Wi-Fi coexistence (PTA) and adaptive frequency hopping explain many 'laggy during calls' reports.",
+      "Be a good central: stop scanning when connected, use HIGH only for bursts, disconnect when done."
+     ]
+    }
+   ],
+   "terms": [
+    {
+     "term": "Coexistence (coex)",
+     "definition": "Techniques that let Wi-Fi and Bluetooth share one 2.4 GHz radio or antenna without destroying each other's traffic."
+    },
+    {
+     "term": "PTA",
+     "definition": "Packet Traffic Arbitration: a hardware/firmware arbiter that decides whether Wi-Fi or Bluetooth may use the radio at each moment."
+    },
+    {
+     "term": "Combo chip",
+     "definition": "A single chip providing both Wi-Fi and Bluetooth, typical in phones, usually sharing an antenna."
+    },
+    {
+     "term": "Channel map",
+     "definition": "The set of BLE data channels a connection is allowed to hop across."
+    },
+    {
+     "term": "Adaptive frequency hopping (AFH)",
+     "definition": "Excluding noisy channels from the hop sequence by updating the channel map."
+    },
+    {
+     "term": "LL_CHANNEL_MAP_IND",
+     "definition": "Link-layer control PDU with which the central applies a new channel map at an instant."
+    },
+    {
+     "term": "Average current",
+     "definition": "The time-weighted current of a device, which together with battery capacity sets battery life."
+    },
+    {
+     "term": "Multilink",
+     "definition": "Firmware term for a device that keeps several BLE connections at once."
+    }
+   ],
+   "resources": [
+    {
+     "title": "Connection timing as a Central (SoftDevice S140)",
+     "url": "https://docs.nordicsemi.com/r/bundle/sds_s140/page/sds/s1xx/multilink_scheduling/central_connection_timing.html",
+     "kind": "docs",
+     "source": "Nordic Semiconductor",
+     "minutes": 15,
+     "note": "How a real controller places multiple central links in time and why intervals should share a common factor."
+    },
+    {
+     "title": "Bluetooth LE Fundamentals, Lesson 3: Bluetooth LE connections",
+     "url": "https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-3-bluetooth-le-connections/",
+     "kind": "course",
+     "source": "Nordic DevAcademy",
+     "minutes": 60,
+     "note": "Free course lesson covering connection parameters and channel hopping, with exercises."
+    },
+    {
+     "title": "Silicon Labs: Bluetooth LE Fundamentals: Connections",
+     "url": "https://docs.silabs.com/bluetooth/latest/bluetooth-fundamentals-connections/",
+     "kind": "docs",
+     "source": "Silicon Labs",
+     "minutes": 20,
+     "note": "Vendor overview of connections, parameters and multiple-connection behaviour."
+    },
+    {
+     "title": "Understanding BLE Connections: Advertising, Scanning and Connection Parameters",
+     "url": "https://punchthrough.com/ble-connection-parameters-guide/",
+     "kind": "article",
+     "source": "Punch Through",
+     "minutes": 20,
+     "note": "Includes the power trade-offs of advertising and connection choices and how phones share their radio."
+    }
+   ],
+   "quiz": [
+    {
+     "id": "b03-l6-q1",
+     "type": "single",
+     "question": "A user can't find your peripheral in the scan list, though it was fine yesterday. It supports only one connection. What's the first thing to check?",
+     "options": [
+      "Whether the phone's Wi-Fi is on",
+      "Whether another phone, tablet or your own app in the background is still connected to it, which stops it advertising",
+      "Whether the ATT MTU is 517",
+      "Whether the device uses CCCD 0x2902"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "A single-link peripheral stops advertising while connected, so it disappears from scans. A forgotten connection, often your own background service or a second device, is the usual culprit. Wi-Fi, MTU and CCCD are unrelated to discoverability."
+    },
+    {
+     "id": "b03-l6-q2",
+     "type": "multi",
+     "question": "Which statements about Android connection limits are accurate?",
+     "options": [
+      "Many Android versions capped simultaneous LE connections at 7 in AOSP",
+      "Every Android phone supports exactly 20 connections",
+      "The controller chip and OEM configuration also limit the real number",
+      "Leaking BluetoothGatt objects can exhaust a shared client table and cause errors"
+     ],
+     "answer": [
+      0,
+      2,
+      3
+     ],
+     "explanation": "The historical AOSP cap was 7, recent versions make it configurable, and the controller often sets the practical limit. There's no universal number like 20. Leaked GATT clients eat a shared table and lead to failures such as 133 (module 8)."
+    },
+    {
+     "id": "b03-l6-q3",
+     "type": "single",
+     "question": "Why were BLE's primary advertising channels 37, 38 and 39 placed at 2402, 2426 and 2480 MHz?",
+     "options": [
+      "To match Wi-Fi channels 1, 6 and 11 exactly",
+      "To sit in the gaps around the most common Wi-Fi channels and reduce interference",
+      "Because those are the only legal frequencies",
+      "To allow 2M PHY advertising"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "They were placed to avoid the centre of Wi-Fi channels 1, 6 and 11, the most common 2.4 GHz Wi-Fi channels. They aren't the only legal frequencies, and the choice has nothing to do with the 2M PHY."
+    },
+    {
+     "id": "b03-l6-q4",
+     "type": "single",
+     "question": "A peripheral's average current drops from 100 µA to 10 µA after a firmware change. Roughly how does a ~220 mAh coin cell's life change?",
+     "options": [
+      "From about 3 months to about 2.5 years",
+      "From about 3 days to about 30 days",
+      "No change, because battery life depends on the advertising interval only",
+      "From about 1 year to about 1.1 years"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "220 mAh / 0.1 mA ≈ 2,200 h ≈ 3 months. 220 mAh / 0.01 mA ≈ 22,000 h ≈ 2.5 years. Battery life scales inversely with average current, and connection behaviour, not only advertising, sets that current."
+    },
+    {
+     "id": "b03-l6-q5",
+     "type": "single",
+     "question": "What does a central do when it detects that some data channels are constantly noisy?",
+     "options": [
+      "Switches the link to Classic Bluetooth",
+      "Updates the connection's channel map with LL_CHANNEL_MAP_IND so the hop sequence avoids them",
+      "Raises the ATT MTU",
+      "Asks the user to move away from Wi-Fi"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "This is adaptive frequency hopping: the central sends a new channel map that takes effect at an instant, and both sides stop using the bad channels. LE links can't switch to Classic, MTU is unrelated, and no user prompt is involved."
+    }
+   ]
+  }
+ ],
+ "checkpoint": {
+  "title": "Checkpoint: Connections & the Link Layer",
+  "description": "Fifteen questions covering connection setup, parameters, MTU/DLE, throughput, disconnect codes and coexistence.",
+  "passPercent": 70,
+  "questions": [
+   {
+    "id": "b03-cp-q1",
+    "type": "single",
+    "question": "What happens immediately after an initiator receives a connectable advertisement from its target?",
+    "options": [
+     "It sends a SCAN_REQ and waits for a SCAN_RSP",
+     "It sends CONNECT_IND on the same advertising channel 150 µs later",
+     "It sends an Exchange MTU request",
+     "It waits for the peripheral to send a connection request"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "The initiator answers a connectable advertisement with CONNECT_IND after T_IFS (150 µs) on the same channel. SCAN_REQ is active scanning, not connecting. MTU exchange happens later at the ATT layer, and peripherals don't initiate connections."
+   },
+   {
+    "id": "b03-cp-q2",
+    "type": "single",
+    "question": "Which field is NOT carried in CONNECT_IND?",
+    "options": [
+     "Access Address",
+     "Connection interval",
+     "ATT MTU",
+     "Channel map and hop increment"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "CONNECT_IND carries link-layer parameters: access address, CRC init, transmit window, interval, latency, timeout, channel map, hop and sleep clock accuracy. ATT MTU is negotiated later, by the GATT client, at the ATT layer."
+   },
+   {
+    "id": "b03-cp-q3",
+    "type": "single",
+    "question": "An Android app reports status 62 right after connecting. What does this indicate?",
+    "options": [
+     "Supervision timeout on an established link",
+     "The connection failed to be established: the first connection events after CONNECT_IND never succeeded",
+     "The peer deliberately disconnected",
+     "Insufficient encryption"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "62 = 0x3E, Connection Failed to be Established. A timeout on an established link is 8, a peer disconnect is 19, and encryption problems are separate security errors."
+   },
+   {
+    "id": "b03-cp-q4",
+    "type": "truefalse",
+    "question": "True or false: with peripheral latency 4, the central may also skip up to 4 connection events when it has nothing to send.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "False. Peripheral latency is a peripheral-only permission. The central must transmit at every anchor point so that a peripheral which wakes with data can always be heard."
+   },
+   {
+    "id": "b03-cp-q5",
+    "type": "single",
+    "question": "Which parameter set is valid according to the supervision timeout rule?",
+    "options": [
+     "Interval 50 ms, latency 9, timeout 0.8 s",
+     "Interval 30 ms, latency 0, timeout 2 s",
+     "Interval 1 s, latency 4, timeout 6 s",
+     "Interval 100 ms, latency 20, timeout 3 s"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "The rule is timeout > (1 + latency) × interval × 2. Option B: (1)(30)(2) = 60 ms < 2 s ✓. A needs > 1 s, C needs > 10 s, and D needs > 4.2 s."
+   },
+   {
+    "id": "b03-cp-q6",
+    "type": "single",
+    "question": "On Android, how does an app influence the connection interval?",
+    "options": [
+     "By calling setConnectionInterval(ms)",
+     "By calling requestConnectionPriority() with a preset such as HIGH or BALANCED; the stack chooses the actual values",
+     "By writing to the PPCP characteristic",
+     "It can't influence it at all"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Android exposes coarse presets through requestConnectionPriority(). There's no public setConnectionInterval(). PPCP is something the peripheral publishes, not something the phone writes, and phones generally ignore it."
+   },
+   {
+    "id": "b03-cp-q7",
+    "type": "multi",
+    "question": "A peripheral wants a longer interval to save power. Which mechanisms can it use?",
+    "options": [
+     "L2CAP Connection Parameter Update Request",
+     "LL Connection Parameters Request procedure (Bluetooth 4.1+)",
+     "Sending LL_CONNECTION_UPDATE_IND itself",
+     "Changing its advertising interval"
+    ],
+    "answer": [
+     0,
+     1
+    ],
+    "explanation": "The peripheral can request changes through L2CAP signalling or the LL procedure. Only the central sends LL_CONNECTION_UPDATE_IND. The advertising interval doesn't affect an existing connection."
+   },
+   {
+    "id": "b03-cp-q8",
+    "type": "single",
+    "question": "With an ATT MTU of 23, why is the maximum notification payload 20 bytes?",
+    "options": [
+     "The link layer reserves 3 bytes for CRC",
+     "The ATT notification uses 1 byte of opcode and 2 bytes of attribute handle",
+     "L2CAP reserves 3 bytes for the channel",
+     "The CCCD takes 3 bytes"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "MTU − 3: the opcode (1 B) and handle (2 B) of the Handle Value Notification. CRC and L2CAP headers are outside the ATT MTU, and the CCCD is a separate attribute."
+   },
+   {
+    "id": "b03-cp-q9",
+    "type": "single",
+    "question": "Your firmware enabled MTU 247, but the controller doesn't support DLE. What happens to a 244-byte notification?",
+    "options": [
+     "It's rejected",
+     "It's split by L2CAP into multiple 27-byte link-layer packets",
+     "It's truncated to 20 bytes",
+     "It's sent as an indication instead"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "The ATT PDU is valid, and L2CAP fragments the 251-byte frame into ten link-layer packets of up to 27 bytes. It works, but with far more overhead than with DLE."
+   },
+   {
+    "id": "b03-cp-q10",
+    "type": "single",
+    "question": "What changed in Android 14 regarding MTU?",
+    "options": [
+     "Apps can no longer call requestMtu()",
+     "The stack requests 517 when the first GATT client requests an MTU, and ignores later requests on that connection",
+     "The default MTU became 247 without any request",
+     "DLE was disabled"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Since Android 14 the first requestMtu() on a connection triggers a 517 request whatever value was passed, and later requests are ignored. The negotiated MTU is still min(517, server MTU). requestMtu() still exists, and nothing changed about DLE or the 23-byte default."
+   },
+   {
+    "id": "b03-cp-q11",
+    "type": "single",
+    "question": "Which combination gives the highest theoretical application throughput?",
+    "options": [
+     "1M PHY, no DLE, write requests",
+     "1M PHY, DLE, write requests",
+     "2M PHY, DLE, MTU 247, write commands",
+     "Coded PHY S=8, DLE, notifications"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "2M plus full-size packets plus unacknowledged operations (write commands or notifications) gives about 1.4 Mbit/s in theory. Write requests cap you at about one write per event, and Coded S=8 trades speed for range (about 125 kbit/s raw)."
+   },
+   {
+    "id": "b03-cp-q12",
+    "type": "single",
+    "question": "Why should an Android app wait for onCharacteristicWrite even when using WRITE_TYPE_NO_RESPONSE?",
+    "options": [
+     "Because the peripheral sends a write response anyway",
+     "Because the callback signals the stack is ready for the next write; flooding it causes dropped data or busy errors",
+     "Because no-response writes are converted to indications",
+     "It shouldn't; the callback never fires for no-response writes"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "For write commands there's no ATT response, but Android still uses the callback as local flow control. API 33+ also returns ERROR_GATT_WRITE_REQUEST_BUSY when you push too hard. No-response writes are never converted to indications."
+   },
+   {
+    "id": "b03-cp-q13",
+    "type": "single",
+    "question": "A firmware log says 'disconnected, reason 0x13' right after your app called gatt.disconnect(). Is that expected?",
+    "options": [
+     "Yes: from the peripheral's view the remote user (the phone) terminated the connection",
+     "No: it should be 0x16",
+     "No: it means a supervision timeout",
+     "No: it means encryption failed"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "0x13 is Remote User Terminated Connection, which is exactly what the peripheral sees when the phone hangs up. 0x16 is what the side that terminated reports locally, 0x08 is a timeout, and encryption failures use other codes."
+   },
+   {
+    "id": "b03-cp-q14",
+    "type": "multi",
+    "question": "Which of the following can cause a status 8 (0x08) disconnect?",
+    "options": [
+     "The peripheral rebooting because of a brown-out",
+     "The user walking out of range",
+     "The app calling close() on its BluetoothGatt",
+     "The peripheral's radio being blocked by a long flash erase"
+    ],
+    "answer": [
+     0,
+     1,
+     3
+    ],
+    "explanation": "All three, reboot, range and a blocked radio, make the link go silent until the supervision timeout fires. Calling close() is a deliberate local action and shows as a local termination (or no callback at all), not 0x08."
+   },
+   {
+    "id": "b03-cp-q15",
+    "type": "single",
+    "question": "During video calls, a user's BLE sensor lags and sometimes drops. Which mechanism best explains this?",
+    "options": [
+     "The video app holds a BLE wakelock",
+     "Wi-Fi and Bluetooth share the phone's radio and antenna; coexistence arbitration (PTA) favours Wi-Fi, so BLE connection events are shortened or skipped",
+     "Android lowers the ATT MTU during calls",
+     "The sensor's CCCD is reset"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Combo chips time-share one radio. Heavy Wi-Fi traffic wins arbitration, BLE events get skipped, and enough skipped events trigger a supervision timeout. The MTU is fixed per connection, and CCCDs aren't affected by calls."
+   }
+  ]
+ }
+}

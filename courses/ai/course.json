@@ -1,0 +1,71 @@
+{
+ "id": "ai",
+ "title": "AI Masterclass",
+ "short": "AI",
+ "subtitle": "ML, LLMs, RAG & agents — from zero to hero",
+ "description": "Understand machine learning, large language models, embeddings, RAG and agents well enough to follow any AI conversation. No code — concepts, diagrams and jargon.",
+ "icon": "🧠",
+ "color": "#7C5CFF",
+ "color2": "#22D3EE",
+ "welcome": "Welcome to your AI Masterclass. 30 minutes a day — from zero to hero.",
+ "keepGoing": "Keep the streak alive. Every lesson makes the AI conversation make more sense.",
+ "glossaryTitle": "Speak AI fluently",
+ "blitzSubtitle": "10 rapid-fire terms. Speak AI fluently.",
+ "tags": [
+  "Machine learning",
+  "LLMs",
+  "Embeddings",
+  "RAG",
+  "Agents"
+ ],
+ "levels": [
+  {
+   "title": "Curious Human",
+   "emoji": "🌱"
+  },
+  {
+   "title": "Data Dabbler",
+   "emoji": "🔍"
+  },
+  {
+   "title": "Pattern Spotter",
+   "emoji": "🧩"
+  },
+  {
+   "title": "Gradient Descender",
+   "emoji": "⛰️"
+  },
+  {
+   "title": "Neuron Wrangler",
+   "emoji": "🧠"
+  },
+  {
+   "title": "Token Whisperer",
+   "emoji": "🔤"
+  },
+  {
+   "title": "Vector Voyager",
+   "emoji": "🧭"
+  },
+  {
+   "title": "Attention Seeker",
+   "emoji": "⚡"
+  },
+  {
+   "title": "Prompt Crafter",
+   "emoji": "✍️"
+  },
+  {
+   "title": "RAG Ranger",
+   "emoji": "📚"
+  },
+  {
+   "title": "Agent Architect",
+   "emoji": "🤖"
+  },
+  {
+   "title": "AI Hero",
+   "emoji": "🦸"
+  }
+ ]
+}

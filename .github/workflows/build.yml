@@ -1,0 +1,65 @@
+name: Build
+
+# Every push: validate courses, pack .mcourse files, build the Windows installer.
+# A tag like v1.2.0 also publishes a GitHub Release with the installer and all course files.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  courses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate and pack courses
+        run: python3 tools/pack_course.py -o dist/courses
+      - uses: actions/upload-artifact@v4
+        with:
+          name: courses
+          path: dist/courses/*.mcourse
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Version from tag
+        id: ver
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "v=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT; else echo "v=1.0.${GITHUB_RUN_NUMBER}" >> $GITHUB_OUTPUT; fi
+      - name: Build MSI
+        run: ./gradlew :composeApp:packageMsi "-PappVersion=${{ steps.ver.outputs.v }}" --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: composeApp/build/compose/binaries/main/msi/*.msi
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [courses, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/*.msi
+            out/*.mcourse
+          generate_release_notes: true
