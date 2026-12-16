@@ -107,3 +107,5 @@ Dev switches (environment variables):
 - `MASTERCLASS_COURSE=ble` opens a course; `MASTERCLASS_SCREEN=lesson:b01-l1|course|tests|stats|glossary` picks a screen.
 - `MASTERCLASS_CHECK=1` prints content stats; with `MASTERCLASS_INSTALL=a.mcourse,…` it imports files first;
   `MASTERCLASS_SIMULATE=1` runs the game loop on a throwaway profile.
+- `MASTERCLASS_SCROLL_BENCH=1` (with `MASTERCLASS_SCREEN=lesson:…`) scrolls the lesson down and up, prints frame times and
+  how many times lesson blocks recomposed, then exits. Scrolling should not recompose blocks.

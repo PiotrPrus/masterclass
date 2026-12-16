@@ -16,6 +16,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -77,6 +83,7 @@ fun LessonScreen(state: AppState, lessonId: String) {
     }
     LaunchedEffect(lessonId) {
         System.getenv("MASTERCLASS_SCROLL")?.toIntOrNull()?.let { delay(800); scroll.scrollTo(it) } // dev helper
+        if (System.getenv("MASTERCLASS_SCROLL_BENCH") == "1") { delay(1500); scrollBenchmark(scroll) } // dev helper
     }
     DisposableEffect(lessonId) { onDispose { state.addStudyTime((elapsed % 30).toLong()) } }
 
@@ -94,10 +101,9 @@ fun LessonScreen(state: AppState, lessonId: String) {
             val bookmarked = lessonId in state.progress.bookmarks
             Text(if (bookmarked) "🔖" else "📑", fontSize = 18.sp, modifier = Modifier.clickable { state.toggleBookmark(lessonId) }.padding(8.dp))
             Spacer(Modifier.width(8.dp))
-            Chip("⏱ %d:%02d / %d min".format(elapsed / 60, elapsed % 60, lesson.minutes), if (elapsed >= lesson.minutes * 60) C.success else C.primary2)
+            StudyTimerChip({ elapsed }, lesson.minutes)
         }
-        val frac = if (scroll.maxValue > 0) scroll.value.toFloat() / scroll.maxValue else 0f
-        ProgressBar(frac, Modifier.fillMaxWidth(), color = accent, color2 = C.primary2, height = 4.dp, track = C.bg2)
+        ScrollProgressBar(scroll, accent, C.primary2, C.bg2)
 
         Box(Modifier.weight(1f)) {
             Page(scroll = scroll, maxWidth = 900, padding = PaddingValues(horizontal = 40.dp, vertical = 30.dp)) {
@@ -112,7 +118,11 @@ fun LessonScreen(state: AppState, lessonId: String) {
                 Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     // dev helper: MASTERCLASS_ONLY=1,9 renders only those block indices
                     val only = remember { System.getenv("MASTERCLASS_ONLY")?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.toSet() }
-                    lesson.blocks.forEachIndexed { i, b -> if (only == null || i in only) RenderBlock(b, i, ctx) }
+                    // Each block gets its own graphics layer: scrolling then moves cached drawings
+                    // instead of redrawing every diagram, chart and text block on every frame.
+                    lesson.blocks.forEachIndexed { i, b ->
+                        if (only == null || i in only) Box(Modifier.fillMaxWidth().graphicsLayer()) { RenderBlock(b, i, ctx) }
+                    }
                 }
                 if (lesson.terms.isNotEmpty()) {
                     Spacer(Modifier.height(40.dp))
@@ -161,6 +171,41 @@ fun LessonScreen(state: AppState, lessonId: String) {
             }
         }
     }
+}
+
+/** Dev helper: scrolls the lesson down and up at 30 px per frame and prints frame times, then exits. */
+private suspend fun scrollBenchmark(scroll: ScrollState) {
+    val gaps = mutableListOf<Long>()
+    var last = 0L
+    suspend fun frame() = androidx.compose.runtime.withFrameNanos { t -> if (last != 0L) gaps += (t - last) / 1000; last = t }
+    repeat(2) { pass ->
+        while (if (pass == 0) scroll.value < scroll.maxValue else scroll.value > 0) {
+            scroll.scrollBy(if (pass == 0) 30f else -30f); frame()
+        }
+    }
+    val sorted = gaps.sorted()
+    fun pct(p: Double) = sorted[((sorted.size - 1) * p).toInt()] / 1000.0
+    println("scroll bench: frames=${gaps.size} p50=${pct(0.5)}ms p95=${pct(0.95)}ms p99=${pct(0.99)}ms max=${pct(1.0)}ms over33ms=${gaps.count { it > 33_000 }} blockRecompositions=${app.masterclass.ui.blocks.DevStats.blockCompositions}")
+    kotlin.system.exitProcess(0)
+}
+
+/** Reads the timer in its own scope, so the tick each second recomposes only this chip, not the lesson. */
+@Composable
+private fun StudyTimerChip(elapsed: () -> Int, minutes: Int) {
+    val e = elapsed()
+    Chip("⏱ %d:%02d / %d min".format(e / 60, e % 60, minutes), if (e >= minutes * 60) C.success else C.primary2)
+}
+
+/** Reading progress bar. Reads the scroll position only while drawing: scrolling never recomposes the lesson. */
+@Composable
+private fun ScrollProgressBar(scroll: ScrollState, color: Color, color2: Color, track: Color) {
+    val brush = remember(color, color2) { Brush.horizontalGradient(listOf(color, color2)) }
+    Box(
+        Modifier.fillMaxWidth().height(4.dp).background(track).drawBehind {
+            val frac = if (scroll.maxValue > 0) scroll.value.toFloat() / scroll.maxValue else 0f
+            if (frac > 0f) drawRoundRect(brush, size = Size(size.width * frac, size.height), cornerRadius = CornerRadius(size.height / 2))
+        }
+    )
 }
 
 @Composable

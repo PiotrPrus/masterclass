@@ -40,8 +40,12 @@ class BlockContext(
     val onNote: (String, String) -> Unit,
 )
 
+/** Dev counters printed by the scroll benchmarks. */
+object DevStats { var blockCompositions = 0 }
+
 @Composable
 fun RenderBlock(b: Block, index: Int, ctx: BlockContext) {
+    DevStats.blockCompositions++
     val key = "${ctx.lessonId}#$index"
     val accent = ctx.accent
     when (b.type) {
